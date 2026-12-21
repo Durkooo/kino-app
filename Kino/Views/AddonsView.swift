@@ -7,6 +7,8 @@ struct AddonsView: View {
     @State private var urlText = ""
     @State private var busy = false
     @State private var message: String?
+    @State private var report: [String] = []
+    @State private var testing = false
 
     var body: some View {
         NavigationStack {
@@ -40,6 +42,20 @@ struct AddonsView: View {
                             tmdbKey = ""
                         }
                         .disabled(tmdbKey.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                }
+                Section("Diagnostika addonov") {
+                    Button(testing ? "Testujem…" : "Otestovať addony") {
+                        testing = true
+                        report = []
+                        Task {
+                            report = await AddonDiagnostics.run(addons.addons)
+                            testing = false
+                        }
+                    }
+                    .disabled(testing)
+                    ForEach(Array(report.enumerated()), id: \.offset) { _, line in
+                        Text(line).font(.caption.monospaced()).foregroundStyle(line.hasPrefix("■") ? .primary : .secondary)
                     }
                 }
                 Section("Nainštalované (synchronizujú sa cez iCloud)") {
