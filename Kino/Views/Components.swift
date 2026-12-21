@@ -28,6 +28,22 @@ extension View {
     }
 }
 
+/// Výrazný fokus na Apple TV: biely obrys, zväčšenie a tieň. Na iOS sa správa ako obyčajné tlačidlo.
+struct FocusRingButtonStyle: ButtonStyle {
+    var cornerRadius: CGFloat = 14
+    @Environment(\.isFocused) private var focused
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius)
+                    .strokeBorder(Color.white, lineWidth: focused ? 6 : 0))
+            .scaleEffect(focused ? 1.08 : (configuration.isPressed ? 0.97 : 1))
+            .shadow(color: .black.opacity(focused ? 0.6 : 0), radius: 18, y: 10)
+            .animation(.easeOut(duration: 0.15), value: focused)
+    }
+}
+
 struct PosterView: View {
     let title: String
     let url: String?

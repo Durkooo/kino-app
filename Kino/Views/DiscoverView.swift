@@ -171,7 +171,7 @@ struct DiscoverView: View {
                                     .strokeBorder(selected ? Color.blue : Color.white.opacity(0.15),
                                                   lineWidth: selected ? 3 : 1))
                     }
-                    .posterButtonStyle()
+                    .buttonStyle(FocusRingButtonStyle())
                 }
             }
             .padding(.horizontal, Metrics.edge)
@@ -199,10 +199,14 @@ struct DiscoverView: View {
 
     private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(selected ? "✓ \(title)" : title).lineLimit(1)
+            Text(selected ? "✓ \(title)" : title)
+                .lineLimit(1)
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 20).padding(.vertical, 10)
+                .background(selected ? Color.blue : Color.gray.opacity(0.35), in: Capsule())
         }
-        .buttonStyle(.bordered)
-        .tint(selected ? .blue : .gray)
+        .buttonStyle(FocusRingButtonStyle(cornerRadius: 40))
     }
 
     private func open(_ item: TMDBItem) {
