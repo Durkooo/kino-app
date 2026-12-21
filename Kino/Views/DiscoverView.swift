@@ -68,6 +68,9 @@ struct DiscoverView: View {
                 }
 
                 chipRow {
+                    chip("SK › CZ › EN", selected: model.languageOrder) {
+                        Task { await model.setLanguageOrder(!model.languageOrder) }
+                    }
                     ForEach(DiscoverModel.Sort.allCases) { s in
                         chip(s.label, selected: model.sort == s) { Task { await model.setSort(s) } }
                     }

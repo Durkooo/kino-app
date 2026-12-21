@@ -194,6 +194,11 @@ final class DiscoverModel: ObservableObject {
     @Published private(set) var selectedGenres: Set<Int> = []
     @Published private(set) var sort: Sort = .popular
 
+    /// Poradie podľa pôvodného jazyka: najprv SK, potom CZ, potom EN (iné jazyky sa neponúkajú).
+    @Published private(set) var languageOrder = true
+    private static let languages = ["sk", "cs", "en"]
+    private var langIndex = 0
+
     var credential = ""
     var region = "SK"
 
@@ -230,6 +235,11 @@ final class DiscoverModel: ObservableObject {
         await reload()
     }
 
+    func setLanguageOrder(_ on: Bool) async {
+        languageOrder = on
+        await reload()
+    }
+
     func setSort(_ s: Sort) async {
         sort = s
         await reload()
@@ -252,6 +262,7 @@ final class DiscoverModel: ObservableObject {
         let gen = generation
         page = 0
         totalPages = 1
+        langIndex = 0
         results = []
         error = nil
         await fetchNext(gen)
@@ -263,9 +274,14 @@ final class DiscoverModel: ObservableObject {
         Task { await fetchNext(gen) }
     }
 
+    private var hasMore: Bool {
+        if page < totalPages { return true }
+        return languageOrder && langIndex + 1 < Self.languages.count
+    }
+
     private func fetchNext(_ gen: Int) async {
         if loading && loadingGen == gen { return }
-        guard page < totalPages else { return }
+        guard hasMore else { return }
         loading = true
         loadingGen = gen
         defer {
@@ -275,11 +291,29 @@ final class DiscoverModel: ObservableObject {
             }
         }
 
+        // Ak je jazyk (napr. SK) prázdny alebo malý, pokračujeme rovno ďalším, nech sa zoznam nezasekne.
+        var added = 0
+        while added < 12 && hasMore {
+            if page >= totalPages {
+                langIndex += 1
+                page = 0
+                totalPages = 1
+            }
+            guard let n = await fetchPage(gen) else { return }
+            added += n
+        }
+    }
+
+    /// Vráti počet pridaných titulov, alebo nil pri chybe či zastaranom načítaní.
+    private func fetchPage(_ gen: Int) async -> Int? {
         var q: [String: String] = [
             "language": "sk-SK",
             "include_adult": "false",
             "page": String(page + 1),
         ]
+        if languageOrder {
+            q["with_original_language"] = Self.languages[langIndex]
+        }
         switch sort {
         case .popular:
             q["sort_by"] = "popularity.desc"
@@ -302,15 +336,18 @@ final class DiscoverModel: ObservableObject {
 
         do {
             let r = try await TMDBClient.get(TMDBPage.self, path: "discover/\(kind)", query: q, credential: credential)
-            guard gen == generation else { return }
+            guard gen == generation else { return nil }
             page = r.page
             totalPages = min(r.totalPages, 500)
             var seen = Set(results.map(\.id))
-            results += r.results.compactMap(\.value).filter { $0.posterPath != nil && seen.insert($0.id).inserted }
+            let fresh = r.results.compactMap(\.value).filter { $0.posterPath != nil && seen.insert($0.id).inserted }
+            results += fresh
+            return fresh.count
         } catch {
             if gen == generation {
                 self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             }
+            return nil
         }
     }
 
