@@ -78,3 +78,21 @@ packages:
   VLCKitSPM:
     url: https://github.com/tylerjonesio/vlckit-spm
     from: 3.6.0
+
+schemes:
+  Kino-iOS:
+    build:
+      targets:
+        Kino-iOS: all
+    run:
+      config: Debug
+    archive:
+      config: Release
+  Kino-tvOS:
+    build:
+      targets:
+        Kino-tvOS: all
+    run:
+      config: Debug
+    archive:
+      config: Release
