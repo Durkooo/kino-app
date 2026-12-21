@@ -170,7 +170,7 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
 
     // MARK: Interné
 
-    func mediaPlayerStateChanged(_ aNotification: Notification!) {
+    func mediaPlayerStateChanged(_ aNotification: Notification) {
         DispatchQueue.main.async { [weak self] in self?.handleState() }
     }
 
