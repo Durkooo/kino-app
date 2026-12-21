@@ -1,0 +1,80 @@
+name: Kino
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    tvOS: "17.0"
+    iOS: "17.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "3"
+    DEVELOPMENT_TEAM: "446W2RT2BW"
+    # Rovnaký Bundle ID pre iOS aj tvOS (jeden záznam v App Store Connect).
+    PRODUCT_BUNDLE_IDENTIFIER: com.tv.kino
+    PRODUCT_NAME: Kino
+
+targets:
+  Kino-tvOS:
+    type: application
+    platform: tvOS
+    dependencies:
+      - package: VLCKitSPM
+    sources:
+      - Kino
+      - Resources-tvOS
+    info:
+      path: Plists/Info-tvOS.plist
+      properties:
+        CFBundleDisplayName: Kino
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+    entitlements:
+      path: Plists/Kino-tvOS.entitlements
+      properties:
+        com.apple.developer.ubiquity-kvstore-identifier: $(TeamIdentifierPrefix)$(CFBundleIdentifier)
+    settings:
+      base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
+        TARGETED_DEVICE_FAMILY: "3"
+
+  Kino-iOS:
+    type: application
+    platform: iOS
+    dependencies:
+      - package: VLCKitSPM
+    sources:
+      - Kino
+      - Resources-iOS
+    info:
+      path: Plists/Info-iOS.plist
+      properties:
+        CFBundleDisplayName: Kino
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIBackgroundModes:
+          - audio
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+    entitlements:
+      path: Plists/Kino-iOS.entitlements
+      properties:
+        com.apple.developer.ubiquity-kvstore-identifier: $(TeamIdentifierPrefix)$(CFBundleIdentifier)
+    settings:
+      base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
+
+packages:
+  VLCKitSPM:
+    url: https://github.com/tylerjonesio/vlckit-spm
+    from: 3.6.0

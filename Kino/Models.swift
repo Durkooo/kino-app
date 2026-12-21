@@ -1,0 +1,239 @@
+import Foundation
+
+// MARK: - Addon manifest (Stremio addon protocol)
+
+struct AddonManifest: Codable, Hashable {
+    var id: String
+    var name: String
+    var version: String?
+    var description: String?
+    var logo: String?
+    var resources: [ResourceDecl]
+    var types: [String]?
+    var catalogs: [CatalogDecl]?
+    var idPrefixes: [String]?
+
+    /// Či addon poskytuje daný resource (meta/stream/...) pre daný typ a id.
+    func supports(resource: String, type: String, id: String) -> Bool {
+        guard let r = resources.first(where: { $0.name == resource }) else { return false }
+        if let t = r.types ?? types, !t.contains(type) { return false }
+        if let p = r.idPrefixes ?? idPrefixes, !p.isEmpty, !p.contains(where: { id.hasPrefix($0) }) { return false }
+        return true
+    }
+}
+
+/// Resource môže byť v manifeste string ("stream") alebo objekt {name, types, idPrefixes}.
+struct ResourceDecl: Codable, Hashable {
+    var name: String
+    var types: [String]?
+    var idPrefixes: [String]?
+
+    private struct Full: Codable {
+        var name: String
+        var types: [String]?
+        var idPrefixes: [String]?
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if let s = try? c.decode(String.self) {
+            name = s; types = nil; idPrefixes = nil
+        } else {
+            let f = try c.decode(Full.self)
+            name = f.name; types = f.types; idPrefixes = f.idPrefixes
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        try Full(name: name, types: types, idPrefixes: idPrefixes).encode(to: encoder)
+    }
+}
+
+struct CatalogDecl: Codable, Hashable {
+    var type: String
+    var id: String
+    var name: String?
+    var extra: [ExtraDecl]?
+    var extraRequired: [String]?
+    var extraSupported: [String]?
+
+    struct ExtraDecl: Codable, Hashable {
+        var name: String
+        var isRequired: Bool?
+        var options: [String]?
+    }
+
+    private var requiredNames: [String] {
+        (extra ?? []).filter { $0.isRequired == true }.map(\.name) + (extraRequired ?? [])
+    }
+
+    var supportsSearch: Bool {
+        (extra ?? []).contains { $0.name == "search" } || (extraSupported ?? []).contains("search")
+    }
+
+    /// Katalóg vhodný na domovskú obrazovku (bez povinných extra parametrov).
+    var isHomeCatalog: Bool { requiredNames.isEmpty }
+
+    /// Katalóg vhodný na vyhľadávanie (jediný povinný parameter je search).
+    var isSearchCatalog: Bool { supportsSearch && requiredNames.allSatisfy { $0 == "search" } }
+}
+
+struct InstalledAddon: Codable, Hashable, Identifiable {
+    var manifestURL: URL
+    var manifest: AddonManifest
+    var id: String { manifest.id }
+}
+
+// MARK: - Meta
+
+struct Video: Codable, Hashable, Identifiable {
+    var id: String
+    var title: String?
+    var name: String?
+    var season: Int?
+    var episode: Int?
+    var number: Int?
+    var released: String?
+    var thumbnail: String?
+    var overview: String?
+
+    var displayTitle: String { title ?? name ?? "Epizóda \(episodeNumber)" }
+    var episodeNumber: Int { episode ?? number ?? 0 }
+}
+
+struct MetaItem: Codable, Hashable, Identifiable {
+    var id: String
+    var type: String
+    var name: String
+    var poster: String?
+    var background: String?
+    var logo: String?
+    var description: String?
+    var releaseInfo: String?
+    var runtime: String?
+    var genres: [String]?
+    var imdbRating: String?
+    var videos: [Video]?
+
+    enum CodingKeys: String, CodingKey {
+        case id, type, name, poster, background, logo, description, releaseInfo, runtime, genres, imdbRating, videos
+    }
+
+    init(id: String, type: String, name: String, poster: String? = nil) {
+        self.id = id; self.type = type; self.name = name; self.poster = poster
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        type = (try? c.decode(String.self, forKey: .type)) ?? "movie"
+        name = (try? c.decode(String.self, forKey: .name)) ?? ""
+        poster = try? c.decode(String.self, forKey: .poster)
+        background = try? c.decode(String.self, forKey: .background)
+        logo = try? c.decode(String.self, forKey: .logo)
+        description = try? c.decode(String.self, forKey: .description)
+        releaseInfo = try? c.decode(String.self, forKey: .releaseInfo)
+        runtime = try? c.decode(String.self, forKey: .runtime)
+        genres = try? c.decode([String].self, forKey: .genres)
+        if let s = try? c.decode(String.self, forKey: .imdbRating) {
+            imdbRating = s
+        } else if let d = try? c.decode(Double.self, forKey: .imdbRating) {
+            imdbRating = String(d)
+        } else {
+            imdbRating = nil
+        }
+        videos = (try? c.decode([Lossy<Video>].self, forKey: .videos))?.compactMap(\.value)
+    }
+}
+
+// MARK: - Streams
+
+struct StreamItem: Codable, Hashable {
+    var name: String?
+    var title: String?
+    var description: String?
+    var url: String?
+    var ytId: String?
+    var infoHash: String?
+    var externalUrl: String?
+    var behaviorHints: Hints?
+
+    struct Hints: Codable, Hashable {
+        var notWebReady: Bool?
+        var filename: String?
+        var proxyHeaders: ProxyHeaders?
+
+        struct ProxyHeaders: Codable, Hashable {
+            var request: [String: String]?
+        }
+    }
+
+    /// Prehrať vieme len priame URL (HTTP/HLS).
+    var isPlayable: Bool { url != nil }
+}
+
+// MARK: - Odpovede addonov
+
+struct Lossy<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
+}
+
+struct CatalogResponse: Decodable {
+    let metas: [Lossy<MetaItem>]
+}
+
+struct MetaResponse: Decodable {
+    let meta: MetaItem
+}
+
+struct StreamResponse: Decodable {
+    let streams: [Lossy<StreamItem>]
+}
+
+// MARK: - UI modely
+
+struct CatalogRow: Identifiable {
+    let id: String
+    let title: String
+    var items: [MetaItem]
+}
+
+struct StreamGroup: Identifiable {
+    let addon: InstalledAddon
+    let streams: [StreamItem]
+    var id: String { addon.id }
+}
+
+/// Čo sa práve prehráva / hľadá (film alebo konkrétna epizóda).
+struct PlaybackTarget: Identifiable, Hashable {
+    let metaId: String
+    let type: String
+    let name: String
+    let poster: String?
+    let videoId: String
+    let season: Int?
+    let episode: Int?
+    var id: String { videoId }
+
+    var subtitle: String? {
+        guard let s = season, let e = episode else { return nil }
+        return "S\(s)E\(e)"
+    }
+}
+
+struct PlayerSession: Identifiable {
+    let id = UUID()
+    let stream: StreamItem
+    let target: PlaybackTarget
+}
+
+func typeLabel(_ type: String) -> String {
+    switch type {
+    case "movie": return "Filmy"
+    case "series": return "Seriály"
+    case "channel": return "Kanály"
+    case "tv": return "TV"
+    default: return type.capitalized
+    }
+}

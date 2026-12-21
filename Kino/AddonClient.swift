@@ -1,0 +1,73 @@
+import Foundation
+
+enum AddonClient {
+    static let session: URLSession = {
+        let c = URLSessionConfiguration.default
+        c.timeoutIntervalForRequest = 15
+        return URLSession(configuration: c)
+    }()
+
+    /// Prijme aj `stremio://` odkazy.
+    static func normalize(_ text: String) -> URL? {
+        var s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.hasPrefix("stremio://") { s = "https://" + s.dropFirst("stremio://".count) }
+        return URL(string: s)
+    }
+
+    static func baseString(_ manifestURL: URL) -> String {
+        var s = manifestURL.absoluteString
+        if s.hasSuffix("/manifest.json") { s.removeLast("/manifest.json".count) }
+        return s
+    }
+
+    private static let valueAllowed: CharacterSet = {
+        var s = CharacterSet.urlPathAllowed
+        s.remove(charactersIn: "/?&=#+")
+        return s
+    }()
+
+    private static func enc(_ s: String) -> String {
+        s.addingPercentEncoding(withAllowedCharacters: valueAllowed) ?? s
+    }
+
+    static func resourceURL(_ addon: InstalledAddon, resource: String, type: String, id: String,
+                            extras: [(String, String)] = []) -> URL? {
+        var s = "\(baseString(addon.manifestURL))/\(resource)/\(enc(type))/\(enc(id))"
+        for (k, v) in extras { s += "/\(enc(k))=\(enc(v))" }
+        s += ".json"
+        return URL(string: s)
+    }
+
+    private static func get<T: Decodable>(_ type: T.Type, _ url: URL) async throws -> T {
+        let (data, resp) = try await session.data(from: url)
+        if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) {
+            throw URLError(.badServerResponse)
+        }
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+
+    static func fetchManifest(_ url: URL) async throws -> AddonManifest {
+        try await get(AddonManifest.self, url)
+    }
+
+    static func catalog(_ addon: InstalledAddon, _ cat: CatalogDecl, search: String? = nil) async throws -> [MetaItem] {
+        var extras: [(String, String)] = []
+        if let q = search { extras.append(("search", q)) }
+        guard let url = resourceURL(addon, resource: "catalog", type: cat.type, id: cat.id, extras: extras) else {
+            throw URLError(.badURL)
+        }
+        let r = try await get(CatalogResponse.self, url)
+        var seen = Set<String>()
+        return r.metas.compactMap(\.value).filter { seen.insert($0.id).inserted }
+    }
+
+    static func meta(_ addon: InstalledAddon, type: String, id: String) async throws -> MetaItem {
+        guard let url = resourceURL(addon, resource: "meta", type: type, id: id) else { throw URLError(.badURL) }
+        return try await get(MetaResponse.self, url).meta
+    }
+
+    static func streams(_ addon: InstalledAddon, type: String, id: String) async throws -> [StreamItem] {
+        guard let url = resourceURL(addon, resource: "stream", type: type, id: id) else { throw URLError(.badURL) }
+        return try await get(StreamResponse.self, url).streams.compactMap(\.value)
+    }
+}
