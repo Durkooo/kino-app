@@ -131,6 +131,29 @@ final class AddonStore: ObservableObject {
         return nil
     }
 
+    /// Streamy zo všetkých addonov. Ak addon nepozná IMDb ID, film nájde podľa názvu a roka.
+    func streams(for target: PlaybackTarget) async -> [StreamGroup] {
+        let type = target.type, id = target.videoId
+        let candidates = addons.filter { $0.manifest.resources.contains { $0.name == "stream" } }
+        return await withTaskGroup(of: (Int, StreamGroup?).self) { group in
+            for (i, addon) in candidates.enumerated() {
+                group.addTask {
+                    var s: [StreamItem] = []
+                    if addon.manifest.supports(resource: "stream", type: type, id: id) {
+                        s = (try? await AddonClient.streams(addon, type: type, id: id)) ?? []
+                    }
+                    if s.isEmpty, id.hasPrefix("tt") {
+                        s = await SourceBridge.streams(addon: addon, target: target)
+                    }
+                    return s.isEmpty ? (i, nil) : (i, StreamGroup(addon: addon, streams: s))
+                }
+            }
+            var out: [(Int, StreamGroup)] = []
+            for await (i, g) in group { if let g { out.append((i, g)) } }
+            return out.sorted { $0.0 < $1.0 }.map(\.1)
+        }
+    }
+
     func streams(type: String, id: String) async -> [StreamGroup] {
         let candidates = addons.filter { $0.manifest.supports(resource: "stream", type: type, id: id) }
         return await withTaskGroup(of: (Int, StreamGroup?).self) { group in

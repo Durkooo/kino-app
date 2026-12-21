@@ -29,10 +29,8 @@ enum AddonDiagnostics {
             if let c = search.first {
                 out.append("  test hľadania „matrix“: " + (await probe(addon: a, cat: c, search: "matrix")))
             }
-            if m.supports(resource: "stream", type: "movie", id: "tt0133093") {
+            if m.resources.contains(where: { $0.name == "stream" }) {
                 out.append("  test streamov (Matrix, tt0133093): " + (await probeStreams(a)))
-            } else if m.resources.contains(where: { $0.name == "stream" }) {
-                out.append("  streamy: addon nepodporuje IMDb ID (tt…), takže k filmom z Cinemeta/TMDB sa nezobrazia")
             } else {
                 out.append("  streamy: addon ich neposkytuje")
             }
@@ -55,6 +53,22 @@ enum AddonDiagnostics {
     }
 
     private static func probeStreams(_ addon: InstalledAddon) async -> String {
+        if !addon.manifest.supports(resource: "stream", type: "movie", id: "tt0133093") {
+            return await probeBridge(addon)
+        }
+        let direct = await probeDirect(addon)
+        if direct.hasPrefix("0 ") { return direct + "; " + (await probeBridge(addon)) }
+        return direct
+    }
+
+    private static func probeBridge(_ addon: InstalledAddon) async -> String {
+        let t = PlaybackTarget(metaId: "tt0133093", type: "movie", name: "The Matrix", poster: nil,
+                               videoId: "tt0133093", season: nil, episode: nil, year: 1999)
+        let n = await SourceBridge.streams(addon: addon, target: t).count
+        return n == 0 ? "podľa názvu: 0 zdrojov" : "podľa názvu: \(n) zdrojov ✓"
+    }
+
+    private static func probeDirect(_ addon: InstalledAddon) async -> String {
         guard let url = AddonClient.resourceURL(addon, resource: "stream", type: "movie", id: "tt0133093") else {
             return "chybná adresa"
         }

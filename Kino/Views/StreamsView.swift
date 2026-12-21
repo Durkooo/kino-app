@@ -43,7 +43,7 @@ struct StreamsView: View {
         .navigationTitle([target.name, target.subtitle].compactMap { $0 }.joined(separator: " "))
         .task {
             loading = true
-            ranked = RankedStreams.build(from: await addons.streams(type: target.type, id: target.videoId))
+            ranked = RankedStreams.build(from: await addons.streams(for: target))
             loading = false
         }
         .fullScreenCover(item: $session) { s in

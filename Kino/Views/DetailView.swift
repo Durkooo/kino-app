@@ -13,6 +13,9 @@ struct DetailView: View {
 
     private var shown: MetaItem { meta ?? item }
     private var videos: [Video] { shown.videos ?? [] }
+    private var releaseYear: Int? {
+        shown.releaseInfo.flatMap { Int($0.prefix(4)) }
+    }
     private var isSeries: Bool { shown.type == "series" && !videos.isEmpty }
 
     private var seasons: [Int] { Set(videos.compactMap(\.season)).sorted() }
@@ -188,12 +191,12 @@ struct DetailView: View {
             }
         } else {
             target = PlaybackTarget(metaId: item.id, type: shown.type, name: shown.name, poster: shown.poster,
-                                    videoId: item.id, season: nil, episode: nil)
+                                    videoId: item.id, season: nil, episode: nil, year: releaseYear)
         }
     }
 
     private func start(episode ep: Video) {
         target = PlaybackTarget(metaId: item.id, type: shown.type, name: shown.name, poster: shown.poster,
-                                videoId: ep.id, season: ep.season ?? 1, episode: ep.episodeNumber)
+                                videoId: ep.id, season: ep.season ?? 1, episode: ep.episodeNumber, year: releaseYear)
     }
 }

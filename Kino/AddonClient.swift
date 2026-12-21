@@ -14,10 +14,23 @@ enum AddonClient {
         return URL(string: s)
     }
 
+    /// Základná adresa addonu bez `/manifest.json` a bez query (napr. `?userId=…`).
     static func baseString(_ manifestURL: URL) -> String {
-        var s = manifestURL.absoluteString
+        guard var c = URLComponents(url: manifestURL, resolvingAgainstBaseURL: false) else {
+            return manifestURL.absoluteString
+        }
+        c.query = nil
+        c.fragment = nil
+        var s = c.string ?? manifestURL.absoluteString
         if s.hasSuffix("/manifest.json") { s.removeLast("/manifest.json".count) }
         return s
+    }
+
+    /// Query z adresy manifestu (nastavenia addonu), ktorá sa pridáva ku každej požiadavke.
+    static func queryString(_ manifestURL: URL) -> String? {
+        guard let q = URLComponents(url: manifestURL, resolvingAgainstBaseURL: false)?.percentEncodedQuery,
+              !q.isEmpty else { return nil }
+        return q
     }
 
     private static let valueAllowed: CharacterSet = {
@@ -32,7 +45,10 @@ enum AddonClient {
 
     static func resourceURL(_ addon: InstalledAddon, resource: String, type: String, id: String,
                             extras: [(String, String)] = []) -> URL? {
-        resourceURL(base: baseString(addon.manifestURL), resource: resource, type: type, id: id, extras: extras)
+        guard let url = resourceURL(base: baseString(addon.manifestURL), resource: resource, type: type, id: id,
+                                    extras: extras) else { return nil }
+        guard let q = queryString(addon.manifestURL) else { return url }
+        return URL(string: url.absoluteString + "?" + q)
     }
 
     /// Extra parametre sa podľa protokolu spájajú do jedného segmentu: `a=1&b=2`.

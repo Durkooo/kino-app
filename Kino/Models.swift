@@ -223,6 +223,8 @@ struct PlaybackTarget: Identifiable, Hashable {
     let videoId: String
     let season: Int?
     let episode: Int?
+    /// Rok vydania (na párovanie s addonmi, ktoré nepoužívajú IMDb ID).
+    var year: Int? = nil
     var id: String { videoId }
 
     var subtitle: String? {
