@@ -11,3 +11,12 @@ fi
 
 brew install xcodegen
 xcodegen generate
+
+# Xcode Cloud vyžaduje Package.resolved (automatické riešenie balíkov je vypnuté).
+RESOLVED_DIR="Kino.xcodeproj/project.xcworkspace/xcshareddata/swiftpm"
+mkdir -p "$RESOLVED_DIR"
+cp ci_scripts/Package.resolved "$RESOLVED_DIR/Package.resolved"
+
+# Poistka: ak by súbor nestačil, povoľ automatické riešenie balíkov.
+defaults write com.apple.dt.Xcode IDEDisableAutomaticPackageResolution -bool NO
+defaults write com.apple.dt.Xcode IDEPackageOnlyUseVersionsFromResolvedFile -bool NO
