@@ -1,0 +1,102 @@
+import Foundation
+
+struct SubtitleHit {
+    let url: URL
+    /// Titulky sme hľadali podľa kontrolného súčtu súboru (presne k tejto verzii filmu).
+    let matchedByHash: Bool
+}
+
+enum SubtitleService {
+    /// Vstavaný zdroj titulkov, aby fungoval aj bez ručnej inštalácie addonu.
+    static let builtinBases = ["https://opensubtitles-v3.strem.io"]
+    private static let slovakCodes: Set<String> = ["slk", "slo", "sk", "svk", "slovak", "slovenčina", "slovencina"]
+
+    static func findSlovak(type: String, id: String, url: URL, filename: String?,
+                           headers: [String: String], addons: [InstalledAddon]) async -> SubtitleHit? {
+        let hash = await OSHash.compute(url: url, headers: headers)
+        var extras: [(String, String)] = []
+        if let h = hash {
+            extras.append(("videoHash", h.hash))
+            extras.append(("videoSize", String(h.size)))
+        }
+        if let f = filename ?? url.lastPathComponent.removingPercentEncoding, !f.isEmpty {
+            extras.append(("filename", f))
+        }
+
+        var bases = builtinBases
+        for a in addons where a.manifest.resources.contains(where: { $0.name == "subtitles" }) {
+            let b = AddonClient.baseString(a.manifestURL)
+            if !bases.contains(b) { bases.append(b) }
+        }
+
+        let lists = await withTaskGroup(of: (Int, [SubtitleItem]).self) { group in
+            for (i, b) in bases.enumerated() {
+                group.addTask {
+                    let r = try? await AddonClient.subtitles(base: b, type: type, id: id, extras: extras)
+                    return (i, r ?? [])
+                }
+            }
+            var all: [(Int, [SubtitleItem])] = []
+            for await x in group { all.append(x) }
+            return all.sorted { $0.0 < $1.0 }.flatMap(\.1)
+        }
+
+        for item in lists {
+            let lang = (item.lang ?? "").lowercased()
+            guard slovakCodes.contains(lang) || LangDetector.classifyTrack(lang) == .sk,
+                  let u = URL(string: item.url) else { continue }
+            return SubtitleHit(url: u, matchedByHash: hash != nil)
+        }
+        return nil
+    }
+}
+
+/// OpenSubtitles hash: veľkosť súboru + súčet 64-bitových slov z prvých a posledných 64 KB.
+/// Berie sa len z dvoch malých HTTP Range požiadaviek, súbor sa nesťahuje.
+enum OSHash {
+    private static let chunkSize = 65536
+
+    static func compute(url: URL, headers: [String: String]) async -> (hash: String, size: Int64)? {
+        guard url.scheme?.hasPrefix("http") == true else { return nil }
+        guard let head = await chunk(url, headers, range: "bytes=0-\(chunkSize - 1)"),
+              let size = head.size, size >= Int64(chunkSize * 2),
+              let tail = await chunk(url, headers, range: "bytes=\(size - Int64(chunkSize))-\(size - 1)")
+        else { return nil }
+
+        var h = UInt64(size)
+        for data in [head.data, tail.data] {
+            data.withUnsafeBytes { raw in
+                var i = 0
+                while i + 8 <= raw.count {
+                    h = h &+ UInt64(littleEndian: raw.loadUnaligned(fromByteOffset: i, as: UInt64.self))
+                    i += 8
+                }
+            }
+        }
+        return (String(format: "%016llx", h), size)
+    }
+
+    private static func chunk(_ url: URL, _ headers: [String: String], range: String) async -> (data: Data, size: Int64?)? {
+        var req = URLRequest(url: url)
+        for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+        req.setValue(range, forHTTPHeaderField: "Range")
+        req.timeoutInterval = 15
+        do {
+            let (bytes, resp) = try await AddonClient.session.bytes(for: req)
+            // Ak server Range ignoruje (200), skončíme hneď, aby sa nesťahoval celý súbor.
+            guard let http = resp as? HTTPURLResponse, http.statusCode == 206 else { return nil }
+            var size: Int64?
+            if let cr = http.value(forHTTPHeaderField: "Content-Range"),
+               let total = cr.split(separator: "/").last { size = Int64(total) }
+            var data = Data()
+            data.reserveCapacity(chunkSize)
+            for try await b in bytes {
+                data.append(b)
+                if data.count >= chunkSize { break }
+            }
+            return data.count == chunkSize ? (data, size) : nil
+        } catch {
+            return nil
+        }
+    }
+}

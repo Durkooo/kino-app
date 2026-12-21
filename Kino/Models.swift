@@ -191,6 +191,15 @@ struct StreamResponse: Decodable {
     let streams: [Lossy<StreamItem>]
 }
 
+struct SubtitleItem: Decodable {
+    let url: String
+    let lang: String?
+}
+
+struct SubtitleResponse: Decodable {
+    let subtitles: [Lossy<SubtitleItem>]
+}
+
 // MARK: - UI modely
 
 struct CatalogRow: Identifiable {
@@ -226,6 +235,7 @@ struct PlayerSession: Identifiable {
     let id = UUID()
     let stream: StreamItem
     let target: PlaybackTarget
+    let lang: StreamLang
 }
 
 func typeLabel(_ type: String) -> String {

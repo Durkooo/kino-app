@@ -32,8 +32,16 @@ enum AddonClient {
 
     static func resourceURL(_ addon: InstalledAddon, resource: String, type: String, id: String,
                             extras: [(String, String)] = []) -> URL? {
-        var s = "\(baseString(addon.manifestURL))/\(resource)/\(enc(type))/\(enc(id))"
-        for (k, v) in extras { s += "/\(enc(k))=\(enc(v))" }
+        resourceURL(base: baseString(addon.manifestURL), resource: resource, type: type, id: id, extras: extras)
+    }
+
+    /// Extra parametre sa podľa protokolu spájajú do jedného segmentu: `a=1&b=2`.
+    static func resourceURL(base: String, resource: String, type: String, id: String,
+                            extras: [(String, String)] = []) -> URL? {
+        var s = "\(base)/\(resource)/\(enc(type))/\(enc(id))"
+        if !extras.isEmpty {
+            s += "/" + extras.map { "\(enc($0.0))=\(enc($0.1))" }.joined(separator: "&")
+        }
         s += ".json"
         return URL(string: s)
     }
@@ -69,5 +77,12 @@ enum AddonClient {
     static func streams(_ addon: InstalledAddon, type: String, id: String) async throws -> [StreamItem] {
         guard let url = resourceURL(addon, resource: "stream", type: type, id: id) else { throw URLError(.badURL) }
         return try await get(StreamResponse.self, url).streams.compactMap(\.value)
+    }
+
+    static func subtitles(base: String, type: String, id: String, extras: [(String, String)]) async throws -> [SubtitleItem] {
+        guard let url = resourceURL(base: base, resource: "subtitles", type: type, id: id, extras: extras) else {
+            throw URLError(.badURL)
+        }
+        return try await get(SubtitleResponse.self, url).subtitles.compactMap(\.value)
     }
 }

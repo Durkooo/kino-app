@@ -4,7 +4,7 @@ struct StreamsView: View {
     let target: PlaybackTarget
     @EnvironmentObject var addons: AddonStore
     @EnvironmentObject var library: LibraryStore
-    @State private var groups: [StreamGroup] = []
+    @State private var ranked = RankedStreams()
     @State private var loading = true
     @State private var session: PlayerSession?
 
@@ -12,47 +12,61 @@ struct StreamsView: View {
         List {
             if loading {
                 ProgressView("Hľadám zdroje…")
-            } else if groups.isEmpty {
-                Text("Žiadne zdroje. Nainštaluj addon so streammi v záložke Addony.")
+            } else if ranked.items.isEmpty {
+                Text("Žiadne zdroje v slovenčine, češtine ani angličtine. Nainštaluj addon so streammi v záložke Addony.")
                     .foregroundStyle(.secondary)
             }
-            ForEach(groups) { group in
-                Section(group.addon.manifest.name) {
-                    ForEach(Array(group.streams.enumerated()), id: \.offset) { _, stream in
-                        Button {
-                            if stream.isPlayable { session = PlayerSession(stream: stream, target: target) }
-                        } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(stream.name ?? "Stream").font(.headline)
-                                if let t = stream.title ?? stream.description {
-                                    Text(t).font(.caption).foregroundStyle(.secondary).lineLimit(4)
-                                }
-                                if !stream.isPlayable {
-                                    Text(unsupportedReason(stream)).font(.caption2).foregroundStyle(.orange)
-                                }
+
+            ForEach(ranked.items) { item in
+                Button {
+                    session = PlayerSession(stream: item.stream, target: target, lang: item.lang)
+                } label: {
+                    HStack(alignment: .top, spacing: 14) {
+                        badge(item.lang)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(item.stream.name ?? "Stream").font(.headline)
+                            if let t = item.stream.title ?? item.stream.description {
+                                Text(t).font(.caption).foregroundStyle(.secondary).lineLimit(4)
                             }
+                            Text(item.addonName).font(.caption2).foregroundStyle(.tertiary)
                         }
-                        .disabled(!stream.isPlayable)
                     }
                 }
+            }
+
+            if ranked.hiddenOtherLanguage > 0 || ranked.hiddenUnsupported > 0 {
+                Text(hiddenNote)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
         }
         .navigationTitle([target.name, target.subtitle].compactMap { $0 }.joined(separator: " "))
         .task {
             loading = true
-            groups = await addons.streams(type: target.type, id: target.videoId)
+            ranked = RankedStreams.build(from: await addons.streams(type: target.type, id: target.videoId))
             loading = false
         }
         .fullScreenCover(item: $session) { s in
-            PlayerRouter(stream: s.stream, target: s.target, startAt: library.resumePosition(for: s.target.videoId), library: library)
+            PlayerRouter(stream: s.stream, target: s.target, lang: s.lang,
+                         subtitleAddons: addons.addons,
+                         startAt: library.resumePosition(for: s.target.videoId), library: library)
                 .ignoresSafeArea()
         }
     }
 
-    private func unsupportedReason(_ s: StreamItem) -> String {
-        if s.infoHash != nil { return "Torrent – v tejto appke nepodporované" }
-        if s.ytId != nil { return "YouTube – nepodporované" }
-        if s.externalUrl != nil { return "Externý odkaz – nepodporované" }
-        return "Nepodporovaný zdroj"
+    private func badge(_ lang: StreamLang) -> some View {
+        Text(lang.badge)
+            .font(.caption.weight(.bold))
+            .frame(minWidth: 34)
+            .padding(.vertical, 4)
+            .background(lang == .unknown ? Color.gray.opacity(0.35) : Color.blue.opacity(0.35),
+                        in: RoundedRectangle(cornerRadius: 6))
+    }
+
+    private var hiddenNote: String {
+        var parts: [String] = []
+        if ranked.hiddenOtherLanguage > 0 { parts.append("\(ranked.hiddenOtherLanguage) v iných jazykoch") }
+        if ranked.hiddenUnsupported > 0 { parts.append("\(ranked.hiddenUnsupported) bez priameho odkazu (torrenty)") }
+        return "Skryté: " + parts.joined(separator: ", ") + "."
     }
 }
