@@ -24,10 +24,10 @@ struct KinoApp: App {
 struct RootView: View {
     var body: some View {
         TabView {
-            HomeView()
-                .tabItem { Label("Domov", systemImage: "house") }
             DiscoverView()
                 .tabItem { Label("Objavovať", systemImage: "square.grid.2x2") }
+            HomeView()
+                .tabItem { Label("Domov", systemImage: "house") }
             SearchView()
                 .tabItem { Label("Hľadať", systemImage: "magnifyingglass") }
             LibraryView()

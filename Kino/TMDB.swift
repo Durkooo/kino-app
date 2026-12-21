@@ -59,6 +59,11 @@ struct TMDBProvider: Decodable, Identifiable, Hashable {
     }
 }
 
+struct StreamingPlatform: Identifiable, Hashable {
+    let id: Int
+    let name: String
+}
+
 struct TMDBProviderList: Decodable {
     let results: [TMDBProvider]
 }
@@ -170,7 +175,16 @@ final class DiscoverModel: ObservableObject {
         }
     }
 
-    @Published private(set) var providers: [TMDBProvider] = []
+    /// Pevný zoznam platforiem (TMDB watch provider ID), nech tam nie je balast z regiónu.
+    static let platforms: [StreamingPlatform] = [
+        StreamingPlatform(id: 8, name: "Netflix"),
+        StreamingPlatform(id: 337, name: "Disney+"),
+        StreamingPlatform(id: 1899, name: "Max"),
+        StreamingPlatform(id: 119, name: "Prime Video"),
+        StreamingPlatform(id: 350, name: "Apple TV+"),
+        StreamingPlatform(id: 1773, name: "SkyShowtime"),
+    ]
+
     @Published private(set) var genres: [TMDBGenre] = []
     @Published private(set) var results: [TMDBItem] = []
     @Published private(set) var loading = false
@@ -227,14 +241,9 @@ final class DiscoverModel: ObservableObject {
         guard !credential.isEmpty else { return }
         let cred = credential
         let kind = self.kind
-        let region = self.region
         async let g = TMDBClient.get(TMDBGenreList.self, path: "genre/\(kind)/list",
                                      query: ["language": "sk-SK"], credential: cred)
-        async let p = TMDBClient.get(TMDBProviderList.self, path: "watch/providers/\(kind)",
-                                     query: ["watch_region": region, "language": "sk-SK"], credential: cred)
         genres = (try? await g)?.genres ?? []
-        let list = (try? await p)?.results ?? []
-        providers = Array(list.sorted { ($0.displayPriority ?? 999) < ($1.displayPriority ?? 999) }.prefix(24))
     }
 
     func reload() async {

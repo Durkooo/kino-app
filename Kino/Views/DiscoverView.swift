@@ -23,6 +23,7 @@ struct DiscoverView: View {
                     .padding()
                 }
             }
+            .navigationTitle("Objavovať")
             .navigationDestination(item: $opened) { DetailView(item: $0) }
             .task(id: tmdb.credential) {
                 guard tmdb.hasCredential else { return }
@@ -44,18 +45,7 @@ struct DiscoverView: View {
                     chip("Seriály", selected: !model.isMovie) { Task { await model.setType(false) } }
                 }
 
-                if !model.providers.isEmpty {
-                    chipRow {
-                        chip("Všetky platformy", selected: model.provider == nil) {
-                            Task { await model.setProvider(nil) }
-                        }
-                        ForEach(model.providers) { p in
-                            chip(p.providerName, selected: model.provider == p.providerId) {
-                                Task { await model.setProvider(p.providerId) }
-                            }
-                        }
-                    }
-                }
+                platformTiles
 
                 if !model.genres.isEmpty {
                     chipRow {
@@ -68,6 +58,13 @@ struct DiscoverView: View {
                             }
                         }
                     }
+                }
+
+                if let crumb = breadcrumb {
+                    Text(crumb)
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, Metrics.edge)
                 }
 
                 chipRow {
@@ -113,6 +110,78 @@ struct DiscoverView: View {
         .alert("Titul sa nepodarilo prepojiť (chýba IMDb ID).", isPresented: $notFound) {
             Button("OK", role: .cancel) {}
         }
+    }
+
+    // MARK: Platformy
+
+    private var platformColumns: [GridItem] {
+        #if os(tvOS)
+        Array(repeating: GridItem(.flexible(), spacing: 20), count: 6)
+        #else
+        Array(repeating: GridItem(.flexible(), spacing: 10), count: 3)
+        #endif
+    }
+
+    private var platformTileHeight: CGFloat {
+        #if os(tvOS)
+        110
+        #else
+        60
+        #endif
+    }
+
+    private func tint(for id: Int) -> Color {
+        switch id {
+        case 8: return Color(red: 0.55, green: 0.08, blue: 0.10)
+        case 337: return Color(red: 0.10, green: 0.22, blue: 0.55)
+        case 1899: return Color(red: 0.32, green: 0.14, blue: 0.58)
+        case 119: return Color(red: 0.04, green: 0.36, blue: 0.52)
+        case 350: return Color(red: 0.30, green: 0.30, blue: 0.34)
+        default: return Color(red: 0.20, green: 0.20, blue: 0.62)
+        }
+    }
+
+    private var platformTiles: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("PLATFORMY")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, Metrics.edge)
+            LazyVGrid(columns: platformColumns, spacing: 10) {
+                ForEach(DiscoverModel.platforms) { p in
+                    let selected = model.provider == p.id
+                    Button {
+                        Task { await model.setProvider(selected ? nil : p.id) }
+                    } label: {
+                        Text(p.name)
+                            .font(.headline)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity, minHeight: platformTileHeight)
+                            .background(
+                                LinearGradient(colors: [tint(for: p.id), Color.black.opacity(0.85)],
+                                               startPoint: .topLeading, endPoint: .bottomTrailing),
+                                in: RoundedRectangle(cornerRadius: 14))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14)
+                                    .strokeBorder(selected ? Color.blue : Color.white.opacity(0.15),
+                                                  lineWidth: selected ? 3 : 1))
+                    }
+                    .posterButtonStyle()
+                }
+            }
+            .padding(.horizontal, Metrics.edge)
+        }
+    }
+
+    private var breadcrumb: String? {
+        var parts: [String] = []
+        if let id = model.provider,
+           let p = DiscoverModel.platforms.first(where: { $0.id == id }) { parts.append(p.name) }
+        let names = model.genres.filter { model.selectedGenres.contains($0.id) }.map(\.name)
+        if !names.isEmpty { parts.append(names.joined(separator: ", ")) }
+        return parts.isEmpty ? nil : parts.joined(separator: " › ")
     }
 
     // MARK: Pomocné
