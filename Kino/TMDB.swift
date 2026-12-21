@@ -1,0 +1,322 @@
+import Foundation
+
+// MARK: - Modely (TMDB API v3)
+
+struct TMDBItem: Decodable, Identifiable, Hashable {
+    let id: Int
+    let title: String?
+    let name: String?
+    let originalTitle: String?
+    let originalName: String?
+    let posterPath: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, name
+        case originalTitle = "original_title"
+        case originalName = "original_name"
+        case posterPath = "poster_path"
+    }
+
+    var displayName: String {
+        [title, name, originalTitle, originalName]
+            .compactMap { $0 }
+            .first(where: { !$0.isEmpty }) ?? "?"
+    }
+
+    var posterURL: String? { posterPath.map { "https://image.tmdb.org/t/p/w342\($0)" } }
+}
+
+struct TMDBPage: Decodable {
+    let page: Int
+    let results: [Lossy<TMDBItem>]
+    let totalPages: Int
+
+    enum CodingKeys: String, CodingKey {
+        case page, results
+        case totalPages = "total_pages"
+    }
+}
+
+struct TMDBGenre: Decodable, Identifiable, Hashable {
+    let id: Int
+    let name: String
+}
+
+struct TMDBGenreList: Decodable {
+    let genres: [TMDBGenre]
+}
+
+struct TMDBProvider: Decodable, Identifiable, Hashable {
+    let providerId: Int
+    let providerName: String
+    let displayPriority: Int?
+    var id: Int { providerId }
+
+    enum CodingKeys: String, CodingKey {
+        case providerId = "provider_id"
+        case providerName = "provider_name"
+        case displayPriority = "display_priority"
+    }
+}
+
+struct TMDBProviderList: Decodable {
+    let results: [TMDBProvider]
+}
+
+struct TMDBExternalIDs: Decodable {
+    let imdbId: String?
+
+    enum CodingKeys: String, CodingKey {
+        case imdbId = "imdb_id"
+    }
+}
+
+enum TMDBError: LocalizedError {
+    case http(Int)
+
+    var errorDescription: String? {
+        switch self {
+        case .http(401): return "TMDB odmietol kľúč (401). Skontroluj ho v záložke Addony."
+        case .http(let c): return "TMDB vrátil chybu \(c)."
+        }
+    }
+}
+
+// MARK: - Klient
+
+enum TMDBClient {
+    /// Dlhý reťazec (JWT) je „API Read Access Token" (Bearer), krátky je klasický API kľúč v30.
+    static func get<T: Decodable>(_ type: T.Type, path: String, query: [String: String] = [:],
+                                  credential: String) async throws -> T {
+        guard var comps = URLComponents(string: "https://api.themoviedb.org/3/\(path)") else {
+            throw URLError(.badURL)
+        }
+        var items = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+        let bearer = credential.count > 60
+        if !bearer { items.append(URLQueryItem(name: "api_key", value: credential)) }
+        comps.queryItems = items
+        guard let url = comps.url else { throw URLError(.badURL) }
+
+        var req = URLRequest(url: url)
+        if bearer { req.setValue("Bearer \(credential)", forHTTPHeaderField: "Authorization") }
+        let (data, resp) = try await AddonClient.session.data(for: req)
+        if let h = resp as? HTTPURLResponse, !(200..<300).contains(h.statusCode) {
+            throw TMDBError.http(h.statusCode)
+        }
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+}
+
+// MARK: - Uloženie kľúča (lokálne + iCloud)
+
+@MainActor
+final class TMDBStore: ObservableObject {
+    @Published private(set) var credential: String
+    let region: String
+
+    private let key = "tmdbCredential.v1"
+    private let kvs = NSUbiquitousKeyValueStore.default
+    private var observer: NSObjectProtocol?
+
+    var hasCredential: Bool { !credential.isEmpty }
+
+    init() {
+        credential = UserDefaults.standard.string(forKey: key) ?? ""
+        region = Locale.current.region?.identifier ?? "SK"
+
+        observer = NotificationCenter.default.addObserver(
+            forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification, object: kvs, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.pullFromCloud(clearIfMissing: true) }
+        }
+        kvs.synchronize()
+        pullFromCloud(clearIfMissing: false)
+    }
+
+    func set(_ value: String) {
+        let v = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        credential = v
+        UserDefaults.standard.set(v, forKey: key)
+        if v.isEmpty { kvs.removeObject(forKey: key) } else { kvs.set(v, forKey: key) }
+        kvs.synchronize()
+    }
+
+    private func pullFromCloud(clearIfMissing: Bool) {
+        if let remote = kvs.string(forKey: key), !remote.isEmpty {
+            if remote != credential {
+                credential = remote
+                UserDefaults.standard.set(remote, forKey: key)
+            }
+        } else if clearIfMissing && !credential.isEmpty {
+            credential = ""
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+    }
+}
+
+// MARK: - Model obrazovky Objavovať
+
+@MainActor
+final class DiscoverModel: ObservableObject {
+    enum Sort: String, CaseIterable, Identifiable {
+        case popular, rating, newest
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .popular: return "Populárne"
+            case .rating: return "Najlepšie hodnotené"
+            case .newest: return "Najnovšie"
+            }
+        }
+    }
+
+    @Published private(set) var providers: [TMDBProvider] = []
+    @Published private(set) var genres: [TMDBGenre] = []
+    @Published private(set) var results: [TMDBItem] = []
+    @Published private(set) var loading = false
+    @Published private(set) var error: String?
+    @Published private(set) var isMovie = true
+    @Published private(set) var provider: Int?
+    @Published private(set) var selectedGenres: Set<Int> = []
+    @Published private(set) var sort: Sort = .popular
+
+    var credential = ""
+    var region = "SK"
+
+    private var page = 0
+    private var totalPages = 1
+    private var generation = 0
+    private var loadingGen: Int?
+
+    private var kind: String { isMovie ? "movie" : "tv" }
+
+    // MARK: Zmeny filtrov
+
+    func setType(_ movie: Bool) async {
+        guard movie != isMovie else { return }
+        isMovie = movie
+        provider = nil
+        selectedGenres = []
+        await loadFilters()
+        await reload()
+    }
+
+    func setProvider(_ id: Int?) async {
+        provider = id
+        await reload()
+    }
+
+    func toggleGenre(_ id: Int) async {
+        if selectedGenres.contains(id) { selectedGenres.remove(id) } else { selectedGenres.insert(id) }
+        await reload()
+    }
+
+    func clearGenres() async {
+        selectedGenres = []
+        await reload()
+    }
+
+    func setSort(_ s: Sort) async {
+        sort = s
+        await reload()
+    }
+
+    // MARK: Načítanie
+
+    func loadFilters() async {
+        guard !credential.isEmpty else { return }
+        let cred = credential
+        let kind = self.kind
+        let region = self.region
+        async let g = TMDBClient.get(TMDBGenreList.self, path: "genre/\(kind)/list",
+                                     query: ["language": "sk-SK"], credential: cred)
+        async let p = TMDBClient.get(TMDBProviderList.self, path: "watch/providers/\(kind)",
+                                     query: ["watch_region": region, "language": "sk-SK"], credential: cred)
+        genres = (try? await g)?.genres ?? []
+        let list = (try? await p)?.results ?? []
+        providers = Array(list.sorted { ($0.displayPriority ?? 999) < ($1.displayPriority ?? 999) }.prefix(24))
+    }
+
+    func reload() async {
+        guard !credential.isEmpty else { return }
+        generation += 1
+        let gen = generation
+        page = 0
+        totalPages = 1
+        results = []
+        error = nil
+        await fetchNext(gen)
+    }
+
+    func loadMoreIfNeeded(current item: TMDBItem) {
+        guard results.suffix(6).contains(where: { $0.id == item.id }) else { return }
+        let gen = generation
+        Task { await fetchNext(gen) }
+    }
+
+    private func fetchNext(_ gen: Int) async {
+        if loading && loadingGen == gen { return }
+        guard page < totalPages else { return }
+        loading = true
+        loadingGen = gen
+        defer {
+            if loadingGen == gen {
+                loading = false
+                loadingGen = nil
+            }
+        }
+
+        var q: [String: String] = [
+            "language": "sk-SK",
+            "include_adult": "false",
+            "page": String(page + 1),
+        ]
+        switch sort {
+        case .popular:
+            q["sort_by"] = "popularity.desc"
+        case .rating:
+            q["sort_by"] = "vote_average.desc"
+            q["vote_count.gte"] = "300"
+        case .newest:
+            q["sort_by"] = isMovie ? "primary_release_date.desc" : "first_air_date.desc"
+            q[isMovie ? "primary_release_date.lte" : "first_air_date.lte"] = Self.today
+            q["vote_count.gte"] = "10"
+        }
+        if !selectedGenres.isEmpty {
+            q["with_genres"] = selectedGenres.sorted().map(String.init).joined(separator: ",")
+        }
+        if let p = provider {
+            q["with_watch_providers"] = String(p)
+            q["watch_region"] = region
+            q["with_watch_monetization_types"] = "flatrate"
+        }
+
+        do {
+            let r = try await TMDBClient.get(TMDBPage.self, path: "discover/\(kind)", query: q, credential: credential)
+            guard gen == generation else { return }
+            page = r.page
+            totalPages = min(r.totalPages, 500)
+            var seen = Set(results.map(\.id))
+            results += r.results.compactMap(\.value).filter { $0.posterPath != nil && seen.insert($0.id).inserted }
+        } catch {
+            if gen == generation {
+                self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            }
+        }
+    }
+
+    /// TMDB id -> IMDb id (na to sa viažu streamy a Cinemeta).
+    func resolve(_ item: TMDBItem) async -> MetaItem? {
+        guard let ids = try? await TMDBClient.get(TMDBExternalIDs.self, path: "\(kind)/\(item.id)/external_ids",
+                                                  credential: credential),
+              let imdb = ids.imdbId, !imdb.isEmpty else { return nil }
+        return MetaItem(id: imdb, type: isMovie ? "movie" : "series", name: item.displayName, poster: item.posterURL)
+    }
+
+    private static var today: String {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        f.locale = Locale(identifier: "en_US_POSIX")
+        return f.string(from: Date())
+    }
+}

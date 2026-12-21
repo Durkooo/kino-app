@@ -2,6 +2,8 @@ import SwiftUI
 
 struct AddonsView: View {
     @EnvironmentObject var addons: AddonStore
+    @EnvironmentObject var tmdb: TMDBStore
+    @State private var tmdbKey = ""
     @State private var urlText = ""
     @State private var busy = false
     @State private var message: String?
@@ -22,6 +24,23 @@ struct AddonsView: View {
                         Button("Obnoviť predvolený (Cinemeta)") { add(AddonStore.defaultManifest) }
                     }
                     if let message { Text(message).font(.caption).foregroundStyle(.secondary) }
+                }
+                Section("TMDB (objavovanie podľa žánrov a platforiem)") {
+                    if tmdb.hasCredential {
+                        Label("Kľúč je uložený a synchronizuje sa cez iCloud", systemImage: "checkmark.circle")
+                        Button("Odstrániť kľúč", role: .destructive) { tmdb.set("") }
+                    } else {
+                        TextField("TMDB API kľúč alebo Read Access Token", text: $tmdbKey)
+                            #if os(iOS)
+                            .textInputAutocapitalization(.never)
+                            #endif
+                            .autocorrectionDisabled()
+                        Button("Uložiť kľúč") {
+                            tmdb.set(tmdbKey)
+                            tmdbKey = ""
+                        }
+                        .disabled(tmdbKey.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
                 }
                 Section("Nainštalované (synchronizujú sa cez iCloud)") {
                     ForEach(addons.addons) { addon in

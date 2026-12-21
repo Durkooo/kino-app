@@ -5,6 +5,7 @@ import AVFoundation
 struct KinoApp: App {
     @StateObject private var addons = AddonStore()
     @StateObject private var library = LibraryStore()
+    @StateObject private var tmdb = TMDBStore()
 
     init() {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
@@ -15,6 +16,7 @@ struct KinoApp: App {
             RootView()
                 .environmentObject(addons)
                 .environmentObject(library)
+                .environmentObject(tmdb)
         }
     }
 }
@@ -24,6 +26,8 @@ struct RootView: View {
         TabView {
             HomeView()
                 .tabItem { Label("Domov", systemImage: "house") }
+            DiscoverView()
+                .tabItem { Label("Objavovať", systemImage: "square.grid.2x2") }
             SearchView()
                 .tabItem { Label("Hľadať", systemImage: "magnifyingglass") }
             LibraryView()
