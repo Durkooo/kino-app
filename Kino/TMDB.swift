@@ -62,6 +62,8 @@ struct TMDBProvider: Decodable, Identifiable, Hashable {
 struct StreamingPlatform: Identifiable, Hashable {
     let id: Int
     let name: String
+    /// Typy ponuky v TMDB (`|` = alebo). Rakuten je skôr voľne dostupný/s reklamou než predplatné.
+    var monetization = "flatrate"
 }
 
 struct TMDBProviderList: Decodable {
@@ -183,6 +185,8 @@ final class DiscoverModel: ObservableObject {
         StreamingPlatform(id: 119, name: "Prime Video"),
         StreamingPlatform(id: 350, name: "Apple TV+"),
         StreamingPlatform(id: 1773, name: "SkyShowtime"),
+        StreamingPlatform(id: 35, name: "Rakuten TV", monetization: "flatrate|free|ads"),
+        StreamingPlatform(id: 381, name: "Canal+"),
     ]
 
     @Published private(set) var genres: [TMDBGenre] = []
@@ -331,7 +335,7 @@ final class DiscoverModel: ObservableObject {
         if let p = provider {
             q["with_watch_providers"] = String(p)
             q["watch_region"] = region
-            q["with_watch_monetization_types"] = "flatrate"
+            q["with_watch_monetization_types"] = Self.platforms.first { $0.id == p }?.monetization ?? "flatrate"
         }
 
         do {

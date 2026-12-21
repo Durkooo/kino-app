@@ -266,6 +266,12 @@ struct VLCPlayerView: View {
     @StateObject private var vlc = VLCController()
     @State private var controlsVisible = true
     @State private var hideTask: Task<Void, Never>?
+    @FocusState private var focus: PlayerFocus?
+    @State private var scrubbing = false
+    @State private var scrubTarget: Double = 0
+    @State private var lastStep = Date.distantPast
+    @State private var stepCount = 0
+    @State private var commitTask: Task<Void, Never>?
 
     var body: some View {
         ZStack {
@@ -273,7 +279,14 @@ struct VLCPlayerView: View {
             VLCVideoSurface(controller: vlc).ignoresSafeArea()
 
             if vlc.buffering && !vlc.failed {
-                ProgressView().scaleEffect(1.6)
+                VStack {
+                    HStack {
+                        Spacer()
+                        BlinkDot()
+                    }
+                    Spacer()
+                }
+                .padding(28)
             }
             if vlc.failed {
                 VStack(spacing: 12) {
@@ -297,18 +310,45 @@ struct VLCPlayerView: View {
         .contentShape(Rectangle())
         #if os(tvOS)
         .focusable(!controlsVisible)
+        .defaultFocus($focus, .play)
         .onPlayPauseCommand { vlc.toggle(); showControls() }
-        .onExitCommand { dismiss() }
+        .onExitCommand {
+            if scrubbing { cancelScrub() } else { dismiss() }
+        }
         .onMoveCommand { _ in showControls() }
         .onTapGesture { showControls() }
         #else
         .onTapGesture { toggleControls() }
         #endif
+        .onChange(of: focus) { _, _ in if controlsVisible { scheduleHide() } }
         .onAppear { start() }
         .onDisappear { finish() }
     }
 
     // MARK: Ovládanie
+
+    private func pill<L: View>(_ label: L) -> some View {
+        label
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 22).padding(.vertical, 12)
+            .background(Color.white.opacity(0.18), in: Capsule())
+    }
+
+    private func ctl(_ icon: String, _ id: PlayerFocus, text: String? = nil,
+                     action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+            showControls()
+        } label: {
+            pill(HStack(spacing: 8) {
+                Image(systemName: icon)
+                if let text { Text(text) }
+            })
+        }
+        .buttonStyle(FocusRingButtonStyle(cornerRadius: 40))
+        .focused($focus, equals: id)
+    }
 
     private var controls: some View {
         VStack {
@@ -327,28 +367,28 @@ struct VLCPlayerView: View {
                 Spacer()
             }
             Spacer()
-            VStack(spacing: 16) {
+            VStack(spacing: 18) {
                 progressBar
-                HStack(spacing: Metrics.spacing * 1.5) {
-                    Button { vlc.seek(by: -10); showControls() } label: { Image(systemName: "gobackward.10") }
-                    Button { vlc.toggle(); showControls() } label: {
-                        Image(systemName: vlc.isPlaying ? "pause.fill" : "play.fill")
-                    }
-                    Button { vlc.seek(by: 10); showControls() } label: { Image(systemName: "goforward.10") }
+                HStack(spacing: 18) {
+                    ctl("backward.end.fill", .restart, text: "Od začiatku") { vlc.seek(to: 0) }
+                    ctl("gobackward.10", .back) { vlc.seek(by: -10) }
+                    ctl(vlc.isPlaying ? "pause.fill" : "play.fill", .play) { vlc.toggle() }
+                    ctl("goforward.10", .fwd) { vlc.seek(by: 10) }
                     Spacer()
                     trackMenu(title: "Zvuk", icon: "speaker.wave.2", tracks: vlc.audioTracks,
-                              current: vlc.currentAudio) { vlc.selectAudio($0) }
+                              current: vlc.currentAudio, id: .audio) { vlc.selectAudio($0) }
                     trackMenu(title: "Titulky", icon: "captions.bubble", tracks: vlc.subtitleTracks,
-                              current: vlc.currentSub) { vlc.selectSub($0) }
+                              current: vlc.currentSub, id: .subs) { vlc.selectSub($0) }
                     Menu {
                         Button("Titulky skôr (−0,5 s)") { vlc.shiftSubtitles(by: -0.5); showControls() }
                         Button("Titulky neskôr (+0,5 s)") { vlc.shiftSubtitles(by: 0.5); showControls() }
                         Button("Pôvodný čas") { vlc.setSubtitleDelay(0); showControls() }
                     } label: {
-                        Label(String(format: "%+.1f s", vlc.subtitleDelay), systemImage: "timer")
+                        pill(Label(String(format: "%+.1f s", vlc.subtitleDelay), systemImage: "timer"))
                     }
+                    .buttonStyle(FocusRingButtonStyle(cornerRadius: 40))
+                    .focused($focus, equals: .delay)
                 }
-                .font(.title2)
             }
         }
         .padding(Metrics.edge)
@@ -359,21 +399,82 @@ struct VLCPlayerView: View {
         )
     }
 
-    private var progressBar: some View {
+    @ViewBuilder private var progressBar: some View {
+        #if os(tvOS)
+        // Bežec je fokusovateľný: ◀ ▶ posúvajú (čím dlhšie držíš, tým väčší skok), kliknutie hneď preskočí.
+        let shown = scrubbing ? scrubTarget : vlc.position
+        Button { scrubSelect() } label: {
+            HStack(spacing: 16) {
+                Text(format(shown))
+                    .font(.callout.monospacedDigit().weight(.semibold))
+                    .frame(width: 120, alignment: .trailing)
+                ProgressView(value: min(shown, max(vlc.duration, 1)), total: max(vlc.duration, 1))
+                    .tint(scrubbing ? .yellow : .white)
+                Text(format(vlc.duration)).font(.callout.monospacedDigit())
+                    .frame(width: 120, alignment: .leading)
+            }
+            .padding(.horizontal, 24).padding(.vertical, 14)
+            .background(Color.white.opacity(focus == .scrub ? 0.28 : 0.12), in: Capsule())
+        }
+        .buttonStyle(FocusRingButtonStyle(cornerRadius: 40))
+        .focused($focus, equals: .scrub)
+        .onMoveCommand { scrubMove($0) }
+        #else
         HStack(spacing: 12) {
             Text(format(vlc.position)).font(.caption.monospacedDigit())
-            #if os(tvOS)
-            ProgressView(value: min(vlc.position, max(vlc.duration, 1)), total: max(vlc.duration, 1))
-            #else
             Slider(value: Binding(get: { vlc.position }, set: { vlc.seek(to: $0); showControls() }),
                    in: 0...max(vlc.duration, 1))
-            #endif
             Text(format(vlc.duration)).font(.caption.monospacedDigit())
         }
+        #endif
+    }
+
+    // MARK: Posun bežcom (tvOS)
+
+    #if os(tvOS)
+    private func scrubMove(_ dir: MoveCommandDirection) {
+        guard dir == .left || dir == .right else { return }
+        let now = Date()
+        stepCount = now.timeIntervalSince(lastStep) < 0.7 ? stepCount + 1 : 0
+        lastStep = now
+        let step: Double = stepCount < 3 ? 10 : stepCount < 8 ? 30 : stepCount < 15 ? 60 : 300
+        if !scrubbing {
+            scrubbing = true
+            scrubTarget = vlc.position
+        }
+        let maxT = max(vlc.duration - 1, 0)
+        scrubTarget = min(max(0, scrubTarget + (dir == .right ? step : -step)), maxT)
+        commitTask?.cancel()
+        commitTask = Task {
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            if !Task.isCancelled { await MainActor.run { commitScrub() } }
+        }
+        showControls()
+    }
+
+    private func scrubSelect() {
+        if scrubbing { commitScrub() } else { vlc.toggle() }
+        showControls()
+    }
+
+    #endif
+
+    private func commitScrub() {
+        commitTask?.cancel()
+        guard scrubbing else { return }
+        vlc.seek(to: scrubTarget)
+        scrubbing = false
+        stepCount = 0
+    }
+
+    private func cancelScrub() {
+        commitTask?.cancel()
+        scrubbing = false
+        stepCount = 0
     }
 
     private func trackMenu(title: String, icon: String, tracks: [VLCController.Track],
-                           current: Int32, select: @escaping (Int32) -> Void) -> some View {
+                           current: Int32, id: PlayerFocus, select: @escaping (Int32) -> Void) -> some View {
         Menu {
             ForEach(tracks) { t in
                 Button {
@@ -388,8 +489,10 @@ struct VLCPlayerView: View {
                 }
             }
         } label: {
-            Label(title, systemImage: icon)
+            pill(Label(title, systemImage: icon))
         }
+        .buttonStyle(FocusRingButtonStyle(cornerRadius: 40))
+        .focused($focus, equals: id)
         .disabled(tracks.isEmpty)
     }
 
@@ -426,7 +529,10 @@ struct VLCPlayerView: View {
     }
 
     private func showControls() {
-        controlsVisible = true
+        if !controlsVisible {
+            controlsVisible = true
+            DispatchQueue.main.async { focus = .play }
+        }
         scheduleHide()
     }
 
@@ -442,10 +548,30 @@ struct VLCPlayerView: View {
     private func scheduleHide() {
         hideTask?.cancel()
         hideTask = Task {
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
-            if !Task.isCancelled && vlc.isPlaying {
-                await MainActor.run { controlsVisible = false }
+            try? await Task.sleep(nanoseconds: 7_000_000_000)
+            if Task.isCancelled { return }
+            await MainActor.run {
+                // Neskrývaj počas prehrávania menu (zvuk/titulky) ani počas posúvania.
+                let inMenu = focus == .audio || focus == .subs || focus == .delay
+                if vlc.isPlaying && !scrubbing && !inMenu { controlsVisible = false }
             }
         }
+    }
+}
+
+
+private enum PlayerFocus: Hashable { case restart, back, play, fwd, scrub, audio, subs, delay }
+
+/// Malé nenápadné blikanie namiesto točiaceho sa kolieska.
+struct BlinkDot: View {
+    @State private var on = false
+    var body: some View {
+        Circle()
+            .fill(Color.white)
+            .frame(width: 12, height: 12)
+            .opacity(on ? 0.55 : 0.1)
+            .onAppear {
+                withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { on = true }
+            }
     }
 }

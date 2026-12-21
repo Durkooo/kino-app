@@ -23,7 +23,11 @@ struct DiscoverView: View {
                     .padding()
                 }
             }
+            #if os(tvOS)
+            .navigationTitle("")
+            #else
             .navigationTitle("Objavovať")
+            #endif
             .navigationDestination(item: $opened) { DetailView(item: $0) }
             .task(id: tmdb.credential) {
                 guard tmdb.hasCredential else { return }
@@ -119,9 +123,17 @@ struct DiscoverView: View {
 
     private var platformColumns: [GridItem] {
         #if os(tvOS)
-        Array(repeating: GridItem(.flexible(), spacing: 20), count: 6)
+        Array(repeating: GridItem(.flexible(), spacing: 16), count: 8)
         #else
         Array(repeating: GridItem(.flexible(), spacing: 10), count: 3)
+        #endif
+    }
+
+    private var platformFont: Font {
+        #if os(tvOS)
+        .callout.weight(.semibold)
+        #else
+        .headline
         #endif
     }
 
@@ -140,6 +152,8 @@ struct DiscoverView: View {
         case 1899: return Color(red: 0.32, green: 0.14, blue: 0.58)
         case 119: return Color(red: 0.04, green: 0.36, blue: 0.52)
         case 350: return Color(red: 0.30, green: 0.30, blue: 0.34)
+        case 35: return Color(red: 0.60, green: 0.05, blue: 0.22)
+        case 381: return Color(red: 0.12, green: 0.12, blue: 0.14)
         default: return Color(red: 0.20, green: 0.20, blue: 0.62)
         }
     }
@@ -157,9 +171,9 @@ struct DiscoverView: View {
                         Task { await model.setProvider(selected ? nil : p.id) }
                     } label: {
                         Text(p.name)
-                            .font(.headline)
+                            .font(platformFont)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.7)
+                            .minimumScaleFactor(0.5)
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity, minHeight: platformTileHeight)
                             .background(
