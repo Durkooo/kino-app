@@ -1,0 +1,527 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0E20C0FD97FD25C1621E32C4 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F9DCCAEBCB4BBCE85D23CB2 /* Models.swift */; };
+		23C19F2B4599853A5B9A404A /* KinoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E48645332930D5D5D2FC710 /* KinoApp.swift */; };
+		367DF3012E6B96F925A2EF14 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2D3B45909F176A9F5EE165F8 /* Assets.xcassets */; };
+		3A5CCEE6CA3F5C4FDDB455DD /* DetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF58B82C06C7A6643A6D0E5D /* DetailView.swift */; };
+		3C36C4C8B01A6C87E9394F4C /* KinoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E48645332930D5D5D2FC710 /* KinoApp.swift */; };
+		40D8BC17522EC06ABC13869E /* StreamsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85490FB873A14DFB27EBC583 /* StreamsView.swift */; };
+		4ABB929D23668113905DFB4A /* PlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F72E8B13BFE3A92FEF504E5 /* PlayerView.swift */; };
+		4D74A8CF03556D8FC55AE175 /* VLCPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C260AA182BBFE612A9ED7E48 /* VLCPlayerView.swift */; };
+		52BD627C55D24445EC52B3FF /* VLCPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C260AA182BBFE612A9ED7E48 /* VLCPlayerView.swift */; };
+		57F147648AF9A16CBF5C24A2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = EEB659FE58AFBA8A56501E50 /* Assets.xcassets */; };
+		66BC716610657D1957C2F89D /* DetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF58B82C06C7A6643A6D0E5D /* DetailView.swift */; };
+		6B60001E378F4A3E82A0D613 /* Stores.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F21AD637C2622FB04AD8EFE /* Stores.swift */; };
+		7CD76D7D5C8064323BFB1B08 /* StreamsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85490FB873A14DFB27EBC583 /* StreamsView.swift */; };
+		8177654E9C15F6E244B65010 /* VLCKitSPM in Frameworks */ = {isa = PBXBuildFile; productRef = 7B54702E1A7BCD2562B2A885 /* VLCKitSPM */; };
+		8CD127AF1684CDE79708A7CB /* AddonsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F4440080CF534422691F568 /* AddonsView.swift */; };
+		A584854953803EC6448F0DED /* AddonClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29F49C6798F00DEF7D9269CD /* AddonClient.swift */; };
+		ABD640D5102F3031612B40B0 /* VLCKitSPM in Frameworks */ = {isa = PBXBuildFile; productRef = 0A22F30C8E66D9C97CBD9BF4 /* VLCKitSPM */; };
+		C340693567B3313634922A3B /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F9DCCAEBCB4BBCE85D23CB2 /* Models.swift */; };
+		D2B813B68FB788F7CA3A88C1 /* AddonsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F4440080CF534422691F568 /* AddonsView.swift */; };
+		E11706C406CA45BC0D77CAFF /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 786B042C8CE28AA8AC6DE862 /* Components.swift */; };
+		E4DC745011C143F597CEE64B /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 786B042C8CE28AA8AC6DE862 /* Components.swift */; };
+		E788960CA9F5062A6E23FA7A /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B7BA4E9D1D4B140319DD0A7 /* HomeView.swift */; };
+		E96019561A8E80CEA5EDAE84 /* Stores.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F21AD637C2622FB04AD8EFE /* Stores.swift */; };
+		EDF31F8B03C611C3D31C06BF /* AddonClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29F49C6798F00DEF7D9269CD /* AddonClient.swift */; };
+		EE704E616D288CF98316E3E1 /* PlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F72E8B13BFE3A92FEF504E5 /* PlayerView.swift */; };
+		F8BE20C375425E402A59BEBC /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B7BA4E9D1D4B140319DD0A7 /* HomeView.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		0B7BA4E9D1D4B140319DD0A7 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
+		1F9DCCAEBCB4BBCE85D23CB2 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		29F49C6798F00DEF7D9269CD /* AddonClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddonClient.swift; sourceTree = "<group>"; };
+		2D3B45909F176A9F5EE165F8 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		5F4440080CF534422691F568 /* AddonsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddonsView.swift; sourceTree = "<group>"; };
+		6F21AD637C2622FB04AD8EFE /* Stores.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Stores.swift; sourceTree = "<group>"; };
+		786B042C8CE28AA8AC6DE862 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		7F72E8B13BFE3A92FEF504E5 /* PlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerView.swift; sourceTree = "<group>"; };
+		85490FB873A14DFB27EBC583 /* StreamsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamsView.swift; sourceTree = "<group>"; };
+		8E48645332930D5D5D2FC710 /* KinoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KinoApp.swift; sourceTree = "<group>"; };
+		C260AA182BBFE612A9ED7E48 /* VLCPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VLCPlayerView.swift; sourceTree = "<group>"; };
+		DB3361F6881E008B37657911 /* Kino-iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "Kino-iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		EEB659FE58AFBA8A56501E50 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		F06A29782D560D8ED97A0623 /* Kino-tvOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "Kino-tvOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		FF58B82C06C7A6643A6D0E5D /* DetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailView.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		96619A0E3CDCB6C52D489990 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8177654E9C15F6E244B65010 /* VLCKitSPM in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F3A7B8DD77A3BC25640A1B35 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				ABD640D5102F3031612B40B0 /* VLCKitSPM in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		01C5F88B6045FCB9F7685CFF /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				DB3361F6881E008B37657911 /* Kino-iOS.app */,
+				F06A29782D560D8ED97A0623 /* Kino-tvOS.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		1769A4256D49161E9D99121E = {
+			isa = PBXGroup;
+			children = (
+				F2958ADA8749DEB88968799E /* Kino */,
+				79EB6951EEE5541A45658AAC /* Resources-iOS */,
+				D8966873C583528DE4257DFB /* Resources-tvOS */,
+				01C5F88B6045FCB9F7685CFF /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		79EB6951EEE5541A45658AAC /* Resources-iOS */ = {
+			isa = PBXGroup;
+			children = (
+				2D3B45909F176A9F5EE165F8 /* Assets.xcassets */,
+			);
+			path = "Resources-iOS";
+			sourceTree = "<group>";
+		};
+		CF01CEE224C3E9C6E8B9AEED /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				5F4440080CF534422691F568 /* AddonsView.swift */,
+				786B042C8CE28AA8AC6DE862 /* Components.swift */,
+				FF58B82C06C7A6643A6D0E5D /* DetailView.swift */,
+				0B7BA4E9D1D4B140319DD0A7 /* HomeView.swift */,
+				7F72E8B13BFE3A92FEF504E5 /* PlayerView.swift */,
+				85490FB873A14DFB27EBC583 /* StreamsView.swift */,
+				C260AA182BBFE612A9ED7E48 /* VLCPlayerView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		D8966873C583528DE4257DFB /* Resources-tvOS */ = {
+			isa = PBXGroup;
+			children = (
+				EEB659FE58AFBA8A56501E50 /* Assets.xcassets */,
+			);
+			path = "Resources-tvOS";
+			sourceTree = "<group>";
+		};
+		F2958ADA8749DEB88968799E /* Kino */ = {
+			isa = PBXGroup;
+			children = (
+				29F49C6798F00DEF7D9269CD /* AddonClient.swift */,
+				8E48645332930D5D5D2FC710 /* KinoApp.swift */,
+				1F9DCCAEBCB4BBCE85D23CB2 /* Models.swift */,
+				6F21AD637C2622FB04AD8EFE /* Stores.swift */,
+				CF01CEE224C3E9C6E8B9AEED /* Views */,
+			);
+			path = Kino;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		7366C86BFE7914E45C426FE5 /* Kino-tvOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CF9614A44A234B773A590B66 /* Build configuration list for PBXNativeTarget "Kino-tvOS" */;
+			buildPhases = (
+				FB2071002BC83032BF4E77E2 /* Sources */,
+				096550599AACB60342997783 /* Resources */,
+				F3A7B8DD77A3BC25640A1B35 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "Kino-tvOS";
+			packageProductDependencies = (
+				0A22F30C8E66D9C97CBD9BF4 /* VLCKitSPM */,
+			);
+			productName = "Kino-tvOS";
+			productReference = F06A29782D560D8ED97A0623 /* Kino-tvOS.app */;
+			productType = "com.apple.product-type.application";
+		};
+		F62313F644ACE3FF17AD2F2A /* Kino-iOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A6C9E9FE62D322C8D08DE001 /* Build configuration list for PBXNativeTarget "Kino-iOS" */;
+			buildPhases = (
+				2007DFE1699351B1FE12AD75 /* Sources */,
+				AD861CF24690D00A87703107 /* Resources */,
+				96619A0E3CDCB6C52D489990 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "Kino-iOS";
+			packageProductDependencies = (
+				7B54702E1A7BCD2562B2A885 /* VLCKitSPM */,
+			);
+			productName = "Kino-iOS";
+			productReference = DB3361F6881E008B37657911 /* Kino-iOS.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		99EC3E7951425B3C4FCAE199 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					7366C86BFE7914E45C426FE5 = {
+						DevelopmentTeam = 446W2RT2BW;
+					};
+					F62313F644ACE3FF17AD2F2A = {
+						DevelopmentTeam = 446W2RT2BW;
+					};
+				};
+			};
+			buildConfigurationList = 5EF7C13337EDD69B07233884 /* Build configuration list for PBXProject "Kino" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 1769A4256D49161E9D99121E;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				6827E7B8EAED79013EBF04C5 /* XCRemoteSwiftPackageReference "vlckit-spm" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 01C5F88B6045FCB9F7685CFF /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				7366C86BFE7914E45C426FE5 /* Kino-tvOS */,
+				F62313F644ACE3FF17AD2F2A /* Kino-iOS */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		096550599AACB60342997783 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				57F147648AF9A16CBF5C24A2 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AD861CF24690D00A87703107 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				367DF3012E6B96F925A2EF14 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		2007DFE1699351B1FE12AD75 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A584854953803EC6448F0DED /* AddonClient.swift in Sources */,
+				D2B813B68FB788F7CA3A88C1 /* AddonsView.swift in Sources */,
+				E11706C406CA45BC0D77CAFF /* Components.swift in Sources */,
+				3A5CCEE6CA3F5C4FDDB455DD /* DetailView.swift in Sources */,
+				E788960CA9F5062A6E23FA7A /* HomeView.swift in Sources */,
+				23C19F2B4599853A5B9A404A /* KinoApp.swift in Sources */,
+				C340693567B3313634922A3B /* Models.swift in Sources */,
+				4ABB929D23668113905DFB4A /* PlayerView.swift in Sources */,
+				6B60001E378F4A3E82A0D613 /* Stores.swift in Sources */,
+				40D8BC17522EC06ABC13869E /* StreamsView.swift in Sources */,
+				52BD627C55D24445EC52B3FF /* VLCPlayerView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FB2071002BC83032BF4E77E2 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				EDF31F8B03C611C3D31C06BF /* AddonClient.swift in Sources */,
+				8CD127AF1684CDE79708A7CB /* AddonsView.swift in Sources */,
+				E4DC745011C143F597CEE64B /* Components.swift in Sources */,
+				66BC716610657D1957C2F89D /* DetailView.swift in Sources */,
+				F8BE20C375425E402A59BEBC /* HomeView.swift in Sources */,
+				3C36C4C8B01A6C87E9394F4C /* KinoApp.swift in Sources */,
+				0E20C0FD97FD25C1621E32C4 /* Models.swift in Sources */,
+				EE704E616D288CF98316E3E1 /* PlayerView.swift in Sources */,
+				E96019561A8E80CEA5EDAE84 /* Stores.swift in Sources */,
+				7CD76D7D5C8064323BFB1B08 /* StreamsView.swift in Sources */,
+				4D74A8CF03556D8FC55AE175 /* VLCPlayerView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		1C86A0BDE42C61299037DB1F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = "App Icon & Top Shelf Image";
+				ASSETCATALOG_COMPILER_LAUNCHIMAGE_NAME = LaunchImage;
+				CODE_SIGN_ENTITLEMENTS = "Plists/Kino-tvOS.entitlements";
+				INFOPLIST_FILE = "Plists/Info-tvOS.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				SDKROOT = appletvos;
+				TARGETED_DEVICE_FAMILY = 3;
+			};
+			name = Release;
+		};
+		1EA10F73AB8647157C752BDE /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 3;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = 446W2RT2BW;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.tv.kino;
+				PRODUCT_NAME = Kino;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TVOS_DEPLOYMENT_TARGET = 17.0;
+			};
+			name = Debug;
+		};
+		330028CCD5B3D961B12D6AEE /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "Plists/Kino-iOS.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = "Plists/Info-iOS.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		8C6DE69892C10994A98CB49D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "Plists/Kino-iOS.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = "Plists/Info-iOS.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		9C25F70E8965567A8B99AC62 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = "App Icon & Top Shelf Image";
+				ASSETCATALOG_COMPILER_LAUNCHIMAGE_NAME = LaunchImage;
+				CODE_SIGN_ENTITLEMENTS = "Plists/Kino-tvOS.entitlements";
+				INFOPLIST_FILE = "Plists/Info-tvOS.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				SDKROOT = appletvos;
+				TARGETED_DEVICE_FAMILY = 3;
+			};
+			name = Debug;
+		};
+		C374E8BE001041E5C7296538 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 3;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = 446W2RT2BW;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.tv.kino;
+				PRODUCT_NAME = Kino;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TVOS_DEPLOYMENT_TARGET = 17.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		5EF7C13337EDD69B07233884 /* Build configuration list for PBXProject "Kino" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1EA10F73AB8647157C752BDE /* Debug */,
+				C374E8BE001041E5C7296538 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		A6C9E9FE62D322C8D08DE001 /* Build configuration list for PBXNativeTarget "Kino-iOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				330028CCD5B3D961B12D6AEE /* Debug */,
+				8C6DE69892C10994A98CB49D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		CF9614A44A234B773A590B66 /* Build configuration list for PBXNativeTarget "Kino-tvOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				9C25F70E8965567A8B99AC62 /* Debug */,
+				1C86A0BDE42C61299037DB1F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		6827E7B8EAED79013EBF04C5 /* XCRemoteSwiftPackageReference "vlckit-spm" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/tylerjonesio/vlckit-spm";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 3.6.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		0A22F30C8E66D9C97CBD9BF4 /* VLCKitSPM */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 6827E7B8EAED79013EBF04C5 /* XCRemoteSwiftPackageReference "vlckit-spm" */;
+			productName = VLCKitSPM;
+		};
+		7B54702E1A7BCD2562B2A885 /* VLCKitSPM */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 6827E7B8EAED79013EBF04C5 /* XCRemoteSwiftPackageReference "vlckit-spm" */;
+			productName = VLCKitSPM;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 99EC3E7951425B3C4FCAE199 /* Project object */;
+}
