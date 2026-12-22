@@ -5,6 +5,7 @@ struct StreamsView: View {
     @EnvironmentObject var addons: AddonStore
     @EnvironmentObject var library: LibraryStore
     @State private var ranked = RankedStreams()
+    @State private var notes: [String] = []
     @State private var loading = true
     @State private var session: PlayerSession?
 
@@ -34,6 +35,11 @@ struct StreamsView: View {
                 }
             }
 
+            if !loading {
+                ForEach(notes, id: \.self) { n in
+                    Text(n).font(.caption2).foregroundStyle(.secondary)
+                }
+            }
             if ranked.hiddenOtherLanguage > 0 || ranked.hiddenUnsupported > 0 {
                 Text(hiddenNote)
                     .font(.caption2)
@@ -43,7 +49,9 @@ struct StreamsView: View {
         .navigationTitle([target.name, target.subtitle].compactMap { $0 }.joined(separator: " "))
         .task {
             loading = true
-            ranked = RankedStreams.build(from: await addons.streams(for: target))
+            let r = await addons.streams(for: target)
+            ranked = RankedStreams.build(from: r.groups)
+            notes = r.notes
             loading = false
         }
         .fullScreenCover(item: $session) { s in

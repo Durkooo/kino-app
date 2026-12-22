@@ -132,25 +132,36 @@ final class AddonStore: ObservableObject {
     }
 
     /// Streamy zo všetkých addonov. Ak addon nepozná IMDb ID, film nájde podľa názvu a roka.
-    func streams(for target: PlaybackTarget) async -> [StreamGroup] {
+    /// `notes` vysvetľujú, prečo niektorý addon nič nevrátil.
+    func streams(for target: PlaybackTarget) async -> (groups: [StreamGroup], notes: [String]) {
         let type = target.type, id = target.videoId
         let candidates = addons.filter { $0.manifest.resources.contains { $0.name == "stream" } }
-        return await withTaskGroup(of: (Int, StreamGroup?).self) { group in
+        return await withTaskGroup(of: (Int, StreamGroup?, String?).self) { group in
             for (i, addon) in candidates.enumerated() {
                 group.addTask {
                     var s: [StreamItem] = []
+                    var note: String?
                     if addon.manifest.supports(resource: "stream", type: type, id: id) {
                         s = (try? await AddonClient.streams(addon, type: type, id: id)) ?? []
                     }
                     if s.isEmpty, id.hasPrefix("tt") {
-                        s = await SourceBridge.streams(addon: addon, target: target)
+                        let r = await SourceBridge.resolve(addon: addon, target: target)
+                        s = r.streams
+                        note = r.note
                     }
-                    return s.isEmpty ? (i, nil) : (i, StreamGroup(addon: addon, streams: s))
+                    if s.isEmpty {
+                        return (i, nil, "\(addon.manifest.name): \(note ?? "žiadne zdroje")")
+                    }
+                    return (i, StreamGroup(addon: addon, streams: s), nil)
                 }
             }
-            var out: [(Int, StreamGroup)] = []
-            for await (i, g) in group { if let g { out.append((i, g)) } }
-            return out.sorted { $0.0 < $1.0 }.map(\.1)
+            var groups: [(Int, StreamGroup)] = []
+            var notes: [(Int, String)] = []
+            for await (i, g, n) in group {
+                if let g { groups.append((i, g)) }
+                if let n { notes.append((i, n)) }
+            }
+            return (groups.sorted { $0.0 < $1.0 }.map(\.1), notes.sorted { $0.0 < $1.0 }.map(\.1))
         }
     }
 

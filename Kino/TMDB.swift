@@ -199,7 +199,7 @@ final class DiscoverModel: ObservableObject {
     @Published private(set) var sort: Sort = .popular
 
     /// Poradie podľa pôvodného jazyka: najprv SK, potom CZ, potom EN (iné jazyky sa neponúkajú).
-    @Published private(set) var languageOrder = true
+    @Published private(set) var languageOrder = false
     private static let languages = ["sk", "cs", "en"]
     private var langIndex = 0
 
