@@ -7,6 +7,7 @@ struct DetailView: View {
     @State private var meta: MetaItem?
     @State private var season: Int?
     @State private var target: PlaybackTarget?
+    @State private var similarOpened: MetaItem?
     #if !os(tvOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
@@ -29,12 +30,16 @@ struct DetailView: View {
             VStack(alignment: .leading, spacing: 40) {
                 header
                 if isSeries { episodeSection }
+                if shown.type == "movie" {
+                    SimilarMoviesSection(imdbID: item.id) { similarOpened = $0 }
+                }
             }
             .padding(Metrics.edge)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background { backdrop }
         .navigationDestination(item: $target) { StreamsView(target: $0) }
+        .navigationDestination(item: $similarOpened) { DetailView(item: $0) }
         .task(id: item.id) {
             meta = await addons.meta(type: item.type, id: item.id)
         }

@@ -1,0 +1,152 @@
+import Foundation
+import Observation
+
+// MARK: - TMDB modely pre detail filmu
+
+struct TMDBCrewMember: Decodable {
+    let id: Int
+    let job: String?
+}
+
+struct TMDBCredits: Decodable {
+    let crew: [Lossy<TMDBCrewMember>]?
+}
+
+struct TMDBKeyword: Decodable, Hashable {
+    let id: Int
+    let name: String
+}
+
+struct TMDBKeywords: Decodable {
+    let keywords: [TMDBKeyword]?
+}
+
+/// `recommendations` / `similar` pri `append_to_response` (stránkovaný zoznam, nás zaujímajú len výsledky).
+struct TMDBResultsList: Decodable {
+    let results: [Lossy<TMDBItem>]
+}
+
+struct TMDBMovieDetail: Decodable {
+    let id: Int
+    let title: String?
+    let releaseDate: String?
+    let voteAverage: Double?
+    let voteCount: Int?
+    let genres: [TMDBGenre]?
+    let credits: TMDBCredits?
+    let keywords: TMDBKeywords?
+    let recommendations: TMDBResultsList?
+    let similar: TMDBResultsList?
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, genres, credits, keywords, recommendations, similar
+        case releaseDate = "release_date"
+        case voteAverage = "vote_average"
+        case voteCount = "vote_count"
+    }
+
+    var year: Int? { releaseDate.flatMap { $0.count >= 4 ? Int($0.prefix(4)) : nil } }
+    var genreIDs: Set<Int> { Set((genres ?? []).map(\.id)) }
+    var directorIDs: [Int] {
+        (credits?.crew ?? []).compactMap(\.value).filter { $0.job == "Director" }.map(\.id)
+    }
+}
+
+struct TMDBFindResult: Decodable {
+    let movieResults: [Lossy<TMDBItem>]
+    enum CodingKeys: String, CodingKey { case movieResults = "movie_results" }
+}
+
+// MARK: - Algoritmus podobnosti
+
+struct ScoredMovie: Identifiable, Hashable {
+    let item: TMDBItem
+    let score: Double
+    var id: Int { item.id }
+}
+
+enum SimilarMovieEngine {
+    static let minVotes = 50
+
+    /// - Parameters:
+    ///   - pools: zoznamy kandidátov (recommendations, similar, filmy rovnakého režiséra).
+    ///   - directorMovieIDs: ID filmov nájdených cez `/discover/movie?with_crew={režisér}`.
+    static func rank(source: TMDBMovieDetail, pools: [[TMDBItem]], directorMovieIDs: Set<Int>,
+                     limit: Int = 20) -> [ScoredMovie] {
+        var seen = Set<Int>([source.id])
+        var unique: [TMDBItem] = []
+        for item in pools.joined() where seen.insert(item.id).inserted { unique.append(item) }
+
+        let sourceGenres = source.genreIDs
+        let scored: [ScoredMovie] = unique.compactMap { c in
+            guard (c.voteCount ?? 0) >= minVotes, c.posterPath != nil else { return nil }
+
+            var score = 0.0
+            score += Double(Set(c.genreIds ?? []).intersection(sourceGenres).count) * 3   // zhoda žánrov
+            score += (c.voteAverage ?? 0) * 0.8                                           // kvalita
+            if let a = source.year, let b = c.year, abs(a - b) <= 10 { score += 2 }       // podobná éra
+            if directorMovieIDs.contains(c.id) { score += 5 }                             // rovnaký režisér
+            return ScoredMovie(item: c, score: score)
+        }
+        return scored
+            .sorted { $0.score != $1.score ? $0.score > $1.score : ($0.item.voteCount ?? 0) > ($1.item.voteCount ?? 0) }
+            .prefix(limit).map { $0 }
+    }
+}
+
+// MARK: - Načítanie
+
+extension TMDBClient {
+    static func tmdbMovieID(imdbID: String, credential: String) async -> Int? {
+        let r = try? await get(TMDBFindResult.self, path: "find/\(imdbID)",
+                               query: ["external_source": "imdb_id"], credential: credential)
+        return r?.movieResults.compactMap(\.value).first?.id
+    }
+
+    /// TMDB film → `MetaItem` s IMDb ID (na to sa viažu detail, streamy a Knižnica).
+    static func resolveMovie(_ item: TMDBItem, credential: String) async -> MetaItem? {
+        guard let ids = try? await get(TMDBExternalIDs.self, path: "movie/\(item.id)/external_ids",
+                                       credential: credential),
+              let imdb = ids.imdbId, !imdb.isEmpty else { return nil }
+        return MetaItem(id: imdb, type: "movie", name: item.displayName, poster: item.posterURL)
+    }
+}
+
+@MainActor @Observable
+final class SimilarMoviesModel {
+    private(set) var movies: [ScoredMovie] = []
+    private(set) var loading = false
+    private var loadedFor: String?
+
+    func load(imdbID: String, credential: String) async {
+        guard imdbID.hasPrefix("tt"), !credential.isEmpty, loadedFor != imdbID else { return }
+        loading = true
+        defer { loading = false }
+
+        guard let tmdbID = await TMDBClient.tmdbMovieID(imdbID: imdbID, credential: credential),
+              let detail = try? await TMDBClient.get(
+                TMDBMovieDetail.self, path: "movie/\(tmdbID)",
+                query: ["language": "sk-SK", "append_to_response": "credits,keywords,recommendations,similar"],
+                credential: credential)
+        else { return }
+
+        // Ďalší kandidáti: filmy rovnakého režiséra.
+        var directorItems: [TMDBItem] = []
+        if let director = detail.directorIDs.first,
+           let list = try? await TMDBClient.get(
+            TMDBResultsList.self, path: "discover/movie",
+            query: ["with_crew": String(director), "sort_by": "vote_count.desc",
+                    "language": "sk-SK", "include_adult": "false"],
+            credential: credential) {
+            directorItems = list.results.compactMap(\.value)
+        }
+
+        movies = SimilarMovieEngine.rank(
+            source: detail,
+            pools: [detail.recommendations?.results.compactMap(\.value) ?? [],
+                    detail.similar?.results.compactMap(\.value) ?? [],
+                    directorItems],
+            directorMovieIDs: Set(directorItems.map(\.id)))
+        loadedFor = imdbID
+    }
+}

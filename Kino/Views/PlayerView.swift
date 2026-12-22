@@ -6,8 +6,9 @@ struct PlayerView: UIViewControllerRepresentable {
     let target: PlaybackTarget
     let startAt: Double
     let library: LibraryStore
+    var onFinished: () -> Void = {}
 
-    func makeCoordinator() -> Coordinator { Coordinator(target: target, library: library) }
+    func makeCoordinator() -> Coordinator { Coordinator(target: target, library: library, onFinished: onFinished) }
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let vc = AVPlayerViewController()
@@ -48,10 +49,20 @@ struct PlayerView: UIViewControllerRepresentable {
         let library: LibraryStore
         private var player: AVPlayer?
         private var observer: Any?
+        private var endObserver: Any?
+        private let onFinished: () -> Void
+        private var finishedFired = false
 
-        init(target: PlaybackTarget, library: LibraryStore) {
+        init(target: PlaybackTarget, library: LibraryStore, onFinished: @escaping () -> Void) {
             self.target = target
             self.library = library
+            self.onFinished = onFinished
+        }
+
+        private func fireFinished() {
+            guard !finishedFired else { return }
+            finishedFired = true
+            DispatchQueue.main.async { [onFinished] in onFinished() }
         }
 
         func attach(_ player: AVPlayer) {
@@ -60,6 +71,9 @@ struct PlayerView: UIViewControllerRepresentable {
                                                       queue: .main) { [weak self] _ in
                 self?.save()
             }
+            endObserver = NotificationCenter.default.addObserver(
+                forName: .AVPlayerItemDidPlayToEndTime, object: player.currentItem, queue: .main
+            ) { [weak self] _ in self?.fireFinished() }
         }
 
         func save() {
@@ -67,6 +81,7 @@ struct PlayerView: UIViewControllerRepresentable {
             let pos = player.currentTime().seconds
             let dur = item.duration.seconds
             guard pos.isFinite, dur.isFinite, dur > 0 else { return }
+            if dur > 60, pos / dur >= 0.95 { fireFinished() }
             let target = self.target
             let library = self.library
             Task { @MainActor in library.record(target: target, position: pos, duration: dur) }
@@ -78,6 +93,8 @@ struct PlayerView: UIViewControllerRepresentable {
             Task { @MainActor in library.flushCloud() }
             if let observer { player?.removeTimeObserver(observer) }
             observer = nil
+            if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+            endObserver = nil
             player?.pause()
             player = nil
         }

@@ -10,17 +10,45 @@ struct PlayerRouter: View {
     let subtitleAddons: [InstalledAddon]
     let startAt: Double
     let library: LibraryStore
+    /// Zavolá sa po výbere filmu v okne po dopozerní (rodič zavrie prehrávač a otvorí detail).
+    var onOpenNext: (MetaItem) -> Void = { _ in }
+
+    @State private var showPostWatch = false
+    @State private var postWatchShown = false
 
     var body: some View {
+        content
+            .sheet(isPresented: $showPostWatch) {
+                PostWatchSheet(target: target,
+                               onSelect: { meta in
+                                   showPostWatch = false
+                                   onOpenNext(meta)
+                               },
+                               onClose: { showPostWatch = false })
+                #if os(iOS)
+                .presentationDetents([.medium, .large])
+                #endif
+            }
+    }
+
+    /// Koniec filmu (stav `ended` alebo ≥ 95 % = začiatok titulkov). Spustí sa najviac raz a len pri filmoch.
+    private func finished() {
+        guard target.type == "movie", !postWatchShown else { return }
+        postWatchShown = true
+        showPostWatch = true
+    }
+
+    @ViewBuilder private var content: some View {
         if let s = stream.url, let url = URL(string: s) {
             // Natívny prehrávač len pre slovenský/český zvuk (titulky netreba). Inak VLC kvôli titulkom.
             if !lang.wantsSlovakSubtitles && Self.preferNative(url: url, filename: stream.behaviorHints?.filename) {
-                PlayerView(stream: stream, target: target, startAt: startAt, library: library)
+                PlayerView(stream: stream, target: target, startAt: startAt, library: library,
+                           onFinished: { finished() })
             } else {
                 VLCPlayerView(url: url, target: target, lang: lang, subtitleAddons: subtitleAddons,
                               filename: stream.behaviorHints?.filename,
                               headers: stream.behaviorHints?.proxyHeaders?.request ?? [:],
-                              startAt: startAt, library: library)
+                              startAt: startAt, library: library, onFinished: { finished() })
             }
         } else {
             Text("Neplatná adresa streamu")
@@ -63,6 +91,9 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     private var policyApplied = false
 
     var onProgress: ((Double, Double) -> Void)?
+    /// Koniec filmu: `state == .ended` alebo pozícia ≥ 95 %. Spustí sa najviac raz.
+    var onFinished: (() -> Void)?
+    private var finishedFired = false
     private var startAt: Double = 0
     private var didResume = false
     private var timer: Timer?
@@ -192,7 +223,10 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
             failed = true
             buffering = false
             isPlaying = false
-        case .ended, .stopped:
+        case .ended:
+            isPlaying = false
+            fireFinished()
+        case .stopped:
             isPlaying = false
         default:
             break
@@ -205,7 +239,14 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         let playing = player.isPlaying
         if playing != isPlaying { isPlaying = playing }
         if playing && audioTracks.isEmpty { refreshTracks() }
+        if duration > 60, position / duration >= 0.95 { fireFinished() }
         report(force: false)
+    }
+
+    private func fireFinished() {
+        guard !finishedFired else { return }
+        finishedFired = true
+        onFinished?()
     }
 
     private func report(force: Bool) {
@@ -261,6 +302,7 @@ struct VLCPlayerView: View {
     let headers: [String: String]
     let startAt: Double
     let library: LibraryStore
+    var onFinished: () -> Void = {}
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var vlc = VLCController()
@@ -509,6 +551,7 @@ struct VLCPlayerView: View {
             Task { @MainActor in library.record(target: target, position: pos, duration: dur) }
         }
         vlc.streamLang = lang
+        vlc.onFinished = { onFinished() }
         vlc.delayKey = "subtitleDelay.\(target.videoId)"
         let saved = UserDefaults.standard.double(forKey: vlc.delayKey ?? "")
         if saved != 0 { vlc.subtitleDelay = saved }

@@ -6,6 +6,7 @@ struct KinoApp: App {
     @StateObject private var addons = AddonStore()
     @StateObject private var library = LibraryStore()
     @StateObject private var tmdb = TMDBStore()
+    @State private var watchlist = WatchlistManager()
 
     init() {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
@@ -17,11 +18,15 @@ struct KinoApp: App {
                 .environmentObject(addons)
                 .environmentObject(library)
                 .environmentObject(tmdb)
+                .environment(watchlist)
         }
     }
 }
 
 struct RootView: View {
+    @EnvironmentObject private var library: LibraryStore
+    @Environment(WatchlistManager.self) private var watchlist
+
     var body: some View {
         TabView {
             DiscoverView()
@@ -35,5 +40,6 @@ struct RootView: View {
             AddonsView()
                 .tabItem { Label("Addony", systemImage: "puzzlepiece.extension") }
         }
+        .task { watchlist.attach(library: library) }
     }
 }

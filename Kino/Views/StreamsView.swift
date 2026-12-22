@@ -8,6 +8,9 @@ struct StreamsView: View {
     @State private var notes: [String] = []
     @State private var loading = true
     @State private var session: PlayerSession?
+    @State private var nextDetail: MetaItem?
+    @EnvironmentObject var tmdb: TMDBStore
+    @Environment(WatchlistManager.self) private var watchlist
 
     var body: some View {
         List {
@@ -57,9 +60,18 @@ struct StreamsView: View {
         .fullScreenCover(item: $session) { s in
             PlayerRouter(stream: s.stream, target: s.target, lang: s.lang,
                          subtitleAddons: addons.addons,
-                         startAt: library.resumePosition(for: s.target.videoId), library: library)
+                         startAt: library.resumePosition(for: s.target.videoId), library: library,
+                         onOpenNext: { meta in
+                             // Zavri prehrávač a otvor detail vybraného filmu.
+                             session = nil
+                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { nextDetail = meta }
+                         })
+                .environmentObject(tmdb)
+                .environmentObject(library)
+                .environment(watchlist)
                 .ignoresSafeArea()
         }
+        .navigationDestination(item: $nextDetail) { DetailView(item: $0) }
     }
 
     private func badge(_ lang: StreamLang) -> some View {

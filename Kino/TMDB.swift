@@ -9,13 +9,24 @@ struct TMDBItem: Decodable, Identifiable, Hashable {
     let originalTitle: String?
     let originalName: String?
     let posterPath: String?
+    // Pre SimilarMovieEngine (v zozname `discover` sú tiež, no nepoužívajú sa).
+    let genreIds: [Int]?
+    let releaseDate: String?
+    let voteAverage: Double?
+    let voteCount: Int?
 
     enum CodingKeys: String, CodingKey {
         case id, title, name
         case originalTitle = "original_title"
         case originalName = "original_name"
         case posterPath = "poster_path"
+        case genreIds = "genre_ids"
+        case releaseDate = "release_date"
+        case voteAverage = "vote_average"
+        case voteCount = "vote_count"
     }
+
+    var year: Int? { releaseDate.flatMap { $0.count >= 4 ? Int($0.prefix(4)) : nil } }
 
     var displayName: String {
         [title, name, originalTitle, originalName]

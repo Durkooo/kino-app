@@ -1,0 +1,90 @@
+import SwiftUI
+
+/// Horizontálny zoznam podobných filmov s tlačidlom záložky na každej kartičke.
+struct SimilarMoviesSection: View {
+    let imdbID: String
+    var title = "Podobné filmy"
+    let onSelect: (MetaItem) -> Void
+
+    @EnvironmentObject private var tmdb: TMDBStore
+    @Environment(WatchlistManager.self) private var watchlist
+    @State private var model = SimilarMoviesModel()
+    @State private var resolving = false
+
+    var body: some View {
+        Group {
+            if !model.movies.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(title).font(.title3.bold())
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(alignment: .top, spacing: Metrics.spacing) {
+                            ForEach(model.movies) { card($0.item) }
+                        }
+                        .padding(.vertical, Metrics.spacing)
+                    }
+                }
+            } else if model.loading {
+                ProgressView().frame(maxWidth: .infinity)
+            }
+        }
+        .task(id: imdbID + tmdb.credential) {
+            await model.load(imdbID: imdbID, credential: tmdb.credential)
+        }
+    }
+
+    private func card(_ item: TMDBItem) -> some View {
+        let saved = watchlist.isSaved(tmdb: item.id)
+        return ZStack(alignment: .topTrailing) {
+            // `Button` (nie onTapGesture), aby fungoval focus engine na tvOS.
+            Button { open(item) } label: {
+                PosterView(title: item.displayName, url: item.posterURL)
+            }
+            .posterButtonStyle()
+
+            Button {
+                Task { await watchlist.toggle(tmdb: item, credential: tmdb.credential) }
+            } label: {
+                Image(systemName: saved ? "bookmark.fill" : "bookmark")
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(saved ? Color.yellow : .white)
+                    .padding(10)
+                    .background(.black.opacity(0.65), in: Circle())
+            }
+            .buttonStyle(FocusRingButtonStyle(cornerRadius: 30))
+            .padding(8)
+            .accessibilityLabel(saved ? "Odstrániť zo zoznamu" : "Uložiť na neskôr")
+        }
+    }
+
+    private func open(_ item: TMDBItem) {
+        guard !resolving else { return }
+        resolving = true
+        Task {
+            if let meta = await TMDBClient.resolveMovie(item, credential: tmdb.credential) { onSelect(meta) }
+            resolving = false
+        }
+    }
+}
+
+/// Obrazovka po dopozerní filmu.
+struct PostWatchSheet: View {
+    let target: PlaybackTarget
+    let onSelect: (MetaItem) -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 28) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("🎉 Dopozerané!").font(.largeTitle.bold())
+                    Text("Gratulujeme, „\(target.name)“ máš za sebou. Čo takto ďalej?")
+                        .font(.headline).foregroundStyle(.secondary)
+                }
+                SimilarMoviesSection(imdbID: target.metaId, title: "Podobné filmy", onSelect: onSelect)
+                Button("Zavrieť", action: onClose)
+            }
+            .padding(Metrics.edge)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
