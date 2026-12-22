@@ -131,19 +131,38 @@ final class SimilarMoviesModel {
     private(set) var seriesTitle: String?
     private(set) var seriesParts: [TMDBItem] = []
     private(set) var loading = false
+    /// Dôvod, prečo sa nič nezobrazilo (zobrazí sa v sekcii namiesto prázdneho miesta).
+    private(set) var message: String?
     private var loadedFor: String?
 
     func load(imdbID: String, credential: String) async {
-        guard imdbID.hasPrefix("tt"), !credential.isEmpty, loadedFor != imdbID else { return }
+        guard loadedFor != imdbID else { return }
+        guard !credential.isEmpty else { message = "Podobné filmy: chýba TMDB kľúč (Addony → TMDB)."; return }
+        guard imdbID.hasPrefix("tt") else { message = "Podobné filmy: film nemá IMDb ID."; return }
         loading = true
+        message = nil
         defer { loading = false }
 
-        guard let tmdbID = await TMDBClient.tmdbMovieID(imdbID: imdbID, credential: credential),
-              let detail = try? await TMDBClient.get(
+        guard let tmdbID = await TMDBClient.tmdbMovieID(imdbID: imdbID, credential: credential) else {
+            message = "Podobné filmy: film sa na TMDB nenašiel (\(imdbID))."
+            return
+        }
+        let detail: TMDBMovieDetail
+        do {
+            detail = try await TMDBClient.get(
                 TMDBMovieDetail.self, path: "movie/\(tmdbID)",
                 query: ["language": "sk-SK", "append_to_response": "credits,keywords,recommendations,similar"],
                 credential: credential)
-        else { return }
+        } catch let e as TMDBError {
+            message = "Podobné filmy: " + (e.errorDescription ?? "chyba TMDB")
+            return
+        } catch is DecodingError {
+            message = "Podobné filmy: odpoveď TMDB sa nepodarilo prečítať."
+            return
+        } catch {
+            message = "Podobné filmy: \(error.localizedDescription)"
+            return
+        }
 
         // Ďalší kandidáti: filmy rovnakého režiséra.
         var directorItems: [TMDBItem] = []
@@ -179,6 +198,7 @@ final class SimilarMoviesModel {
                     detail.similar?.results.compactMap(\.value) ?? [],
                     directorItems].map { $0.filter { !partIDs.contains($0.id) } },
             directorMovieIDs: Set(directorItems.map(\.id)))
+        if seriesParts.isEmpty && movies.isEmpty { message = "Podobné filmy: TMDB k tomuto filmu zatiaľ nič nemá." }
         loadedFor = imdbID
     }
 }

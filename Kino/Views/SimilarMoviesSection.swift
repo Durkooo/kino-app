@@ -23,7 +23,12 @@ struct SimilarMoviesSection: View {
                     }
                 }
             } else if model.loading {
-                ProgressView().frame(maxWidth: .infinity)
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("Hľadám podobné filmy…").font(.caption).foregroundStyle(.secondary)
+                }
+            } else if let msg = model.message {
+                Text(msg).font(.caption).foregroundStyle(.secondary)
             }
         }
         .task(id: imdbID + tmdb.credential) {
