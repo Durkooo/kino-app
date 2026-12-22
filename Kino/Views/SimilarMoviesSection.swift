@@ -13,14 +13,13 @@ struct SimilarMoviesSection: View {
 
     var body: some View {
         Group {
-            if !model.movies.isEmpty {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(title).font(.title3.bold())
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        LazyHStack(alignment: .top, spacing: Metrics.spacing) {
-                            ForEach(model.movies) { card($0.item) }
-                        }
-                        .padding(.vertical, Metrics.spacing)
+            if !model.seriesParts.isEmpty || !model.movies.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    if !model.seriesParts.isEmpty {
+                        row(model.seriesTitle.map { "Ďalšie diely · \($0)" } ?? "Ďalšie diely", model.seriesParts)
+                    }
+                    if !model.movies.isEmpty {
+                        row(title, model.movies.map(\.item))
                     }
                 }
             } else if model.loading {
@@ -29,6 +28,18 @@ struct SimilarMoviesSection: View {
         }
         .task(id: imdbID + tmdb.credential) {
             await model.load(imdbID: imdbID, credential: tmdb.credential)
+        }
+    }
+
+    private func row(_ heading: String, _ items: [TMDBItem]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(heading).font(.title3.bold())
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: Metrics.spacing) {
+                    ForEach(items) { card($0) }
+                }
+                .padding(.vertical, Metrics.spacing)
+            }
         }
     }
 

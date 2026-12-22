@@ -26,6 +26,16 @@ struct TMDBResultsList: Decodable {
     let results: [Lossy<TMDBItem>]
 }
 
+struct TMDBCollectionRef: Decodable {
+    let id: Int
+    let name: String?
+}
+
+struct TMDBCollection: Decodable {
+    let name: String?
+    let parts: [Lossy<TMDBItem>]
+}
+
 struct TMDBMovieDetail: Decodable {
     let id: Int
     let title: String?
@@ -37,9 +47,11 @@ struct TMDBMovieDetail: Decodable {
     let keywords: TMDBKeywords?
     let recommendations: TMDBResultsList?
     let similar: TMDBResultsList?
+    let belongsToCollection: TMDBCollectionRef?
 
     enum CodingKeys: String, CodingKey {
         case id, title, genres, credits, keywords, recommendations, similar
+        case belongsToCollection = "belongs_to_collection"
         case releaseDate = "release_date"
         case voteAverage = "vote_average"
         case voteCount = "vote_count"
@@ -115,6 +127,9 @@ extension TMDBClient {
 @MainActor @Observable
 final class SimilarMoviesModel {
     private(set) var movies: [ScoredMovie] = []
+    /// Ďalšie diely série (pokračovania, predchádzajúce diely), ak film patrí do kolekcie.
+    private(set) var seriesTitle: String?
+    private(set) var seriesParts: [TMDBItem] = []
     private(set) var loading = false
     private var loadedFor: String?
 
@@ -141,11 +156,28 @@ final class SimilarMoviesModel {
             directorItems = list.results.compactMap(\.value)
         }
 
+        // Séria: najprv diely po tomto filme (pokračovania), potom predchádzajúce.
+        var parts: [TMDBItem] = []
+        if let ref = detail.belongsToCollection,
+           let col = try? await TMDBClient.get(TMDBCollection.self, path: "collection/\(ref.id)",
+                                               query: ["language": "sk-SK"], credential: credential) {
+            let all = col.parts.compactMap(\.value)
+                .filter { $0.id != detail.id && $0.posterPath != nil }
+                .sorted { ($0.releaseDate ?? "9999") < ($1.releaseDate ?? "9999") }
+            let mine = detail.releaseDate ?? ""
+            let later = all.filter { ($0.releaseDate ?? "9999") > mine }
+            let earlier = all.filter { ($0.releaseDate ?? "9999") <= mine }
+            parts = later + earlier
+            seriesTitle = col.name ?? ref.name
+        }
+        seriesParts = parts
+        let partIDs = Set(parts.map(\.id))
+
         movies = SimilarMovieEngine.rank(
             source: detail,
             pools: [detail.recommendations?.results.compactMap(\.value) ?? [],
                     detail.similar?.results.compactMap(\.value) ?? [],
-                    directorItems],
+                    directorItems].map { $0.filter { !partIDs.contains($0.id) } },
             directorMovieIDs: Set(directorItems.map(\.id)))
         loadedFor = imdbID
     }
