@@ -185,8 +185,6 @@ final class DiscoverModel: ObservableObject {
         StreamingPlatform(id: 119, name: "Prime Video"),
         StreamingPlatform(id: 350, name: "Apple TV+"),
         StreamingPlatform(id: 1773, name: "SkyShowtime"),
-        StreamingPlatform(id: 35, name: "Rakuten TV", monetization: "flatrate|free|ads"),
-        StreamingPlatform(id: 381, name: "Canal+"),
     ]
 
     @Published private(set) var genres: [TMDBGenre] = []
@@ -230,7 +228,8 @@ final class DiscoverModel: ObservableObject {
     }
 
     func toggleGenre(_ id: Int) async {
-        if selectedGenres.contains(id) { selectedGenres.remove(id) } else { selectedGenres.insert(id) }
+        // Vždy jediný žáner: nový výber nahradí predchádzajúci, opätovné kliknutie ho zruší.
+        selectedGenres = selectedGenres.contains(id) ? [] : [id]
         await reload()
     }
 

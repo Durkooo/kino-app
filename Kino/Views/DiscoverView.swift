@@ -123,7 +123,7 @@ struct DiscoverView: View {
 
     private var platformColumns: [GridItem] {
         #if os(tvOS)
-        Array(repeating: GridItem(.flexible(), spacing: 16), count: 8)
+        Array(repeating: GridItem(.flexible(), spacing: 20), count: 6)
         #else
         Array(repeating: GridItem(.flexible(), spacing: 10), count: 3)
         #endif
@@ -152,8 +152,6 @@ struct DiscoverView: View {
         case 1899: return Color(red: 0.32, green: 0.14, blue: 0.58)
         case 119: return Color(red: 0.04, green: 0.36, blue: 0.52)
         case 350: return Color(red: 0.30, green: 0.30, blue: 0.34)
-        case 35: return Color(red: 0.60, green: 0.05, blue: 0.22)
-        case 381: return Color(red: 0.12, green: 0.12, blue: 0.14)
         default: return Color(red: 0.20, green: 0.20, blue: 0.62)
         }
     }
