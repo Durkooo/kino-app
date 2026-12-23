@@ -4,6 +4,11 @@
       "idiom": "tv",
       "filename": "top-wide.png",
       "scale": "1x"
+    },
+    {
+      "idiom": "tv",
+      "filename": "top-wide@2x.png",
+      "scale": "2x"
     }
   ],
   "info": {
