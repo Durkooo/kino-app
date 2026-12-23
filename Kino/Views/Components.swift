@@ -44,6 +44,21 @@ struct FocusRingButtonStyle: ButtonStyle {
     }
 }
 
+/// Riadok v bočnom paneli prehrávača: pri fokuse biely podklad s tmavým textom.
+struct PanelRowStyle: ButtonStyle {
+    @Environment(\.isFocused) private var focused
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 18).padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .foregroundStyle(focused ? Color.black : Color.white)
+            .background(focused ? Color.white : Color.white.opacity(0.0), in: RoundedRectangle(cornerRadius: 14))
+            .scaleEffect(focused ? 1.03 : 1)
+            .animation(.easeOut(duration: 0.12), value: focused)
+    }
+}
+
 struct PosterView: View {
     let title: String
     let url: String?

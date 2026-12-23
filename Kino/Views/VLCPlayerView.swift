@@ -314,6 +314,7 @@ struct VLCPlayerView: View {
     @State private var lastStep = Date.distantPast
     @State private var stepCount = 0
     @State private var commitTask: Task<Void, Never>?
+    @State private var panelOpen = false
 
     var body: some View {
         ZStack {
@@ -355,7 +356,7 @@ struct VLCPlayerView: View {
         .defaultFocus($focus, .play)
         .onPlayPauseCommand { vlc.toggle(); showControls() }
         .onExitCommand {
-            if scrubbing { cancelScrub() } else { dismiss() }
+            if panelOpen { closePanel() } else if scrubbing { cancelScrub() } else { dismiss() }
         }
         .onMoveCommand { _ in showControls() }
         .onTapGesture { showControls() }
@@ -368,6 +369,32 @@ struct VLCPlayerView: View {
     }
 
     // MARK: Ovládanie
+
+    private var titleText: String {
+        [target.name, target.subtitle].compactMap { $0 }.joined(separator: " ")
+    }
+
+    private var scrim: some View {
+        LinearGradient(colors: [.black.opacity(0.65), .clear, .black.opacity(0.85)],
+                       startPoint: .top, endPoint: .bottom)
+            .ignoresSafeArea()
+    }
+
+    @ViewBuilder private func trackButtons(_ tracks: [VLCController.Track], current: Int32,
+                                           select: @escaping (Int32) -> Void) -> some View {
+        ForEach(tracks) { t in
+            Button {
+                select(t.id)
+                showControls()
+            } label: {
+                if t.id == current { Label(t.name, systemImage: "checkmark") } else { Text(t.name) }
+            }
+        }
+    }
+
+    #if os(tvOS)
+
+    // Apple TV: tenký bežec dole + výsuvný bočný panel (zvuk, titulky, čas titulkov).
 
     private func pill<L: View>(_ label: L) -> some View {
         label
@@ -393,53 +420,203 @@ struct VLCPlayerView: View {
     }
 
     private var controls: some View {
+        ZStack(alignment: .trailing) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(titleText).font(.title2.bold()).lineLimit(1)
+                Spacer()
+                progressBar
+                if !panelOpen {
+                    HStack(spacing: 18) {
+                        ctl("backward.end.fill", .restart, text: "Od začiatku") { vlc.seek(to: 0) }
+                        ctl("gobackward.10", .back) { vlc.seek(by: -10) }
+                        ctl(vlc.isPlaying ? "pause.fill" : "play.fill", .play) { vlc.toggle() }
+                        ctl("goforward.10", .fwd) { vlc.seek(by: 10) }
+                        Spacer()
+                        ctl("slider.horizontal.3", .openPanel, text: "Zvuk a titulky") { openPanel() }
+                    }
+                    .padding(.top, 20)
+                }
+            }
+            .padding(Metrics.edge)
+            .padding(.trailing, panelOpen ? 480 : 0)
+            .background(scrim)
+
+            if panelOpen { sidePanel.transition(.move(edge: .trailing)) }
+        }
+        .animation(.easeOut(duration: 0.2), value: panelOpen)
+    }
+
+    private func panelHeader(_ text: String, _ icon: String) -> some View {
+        Label(text.uppercased(), systemImage: icon)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.white.opacity(0.6))
+            .padding(.top, 18)
+            .padding(.leading, 6)
+    }
+
+    private func panelRow(_ text: String, selected: Bool = false, icon: String? = nil, id: PlayerFocus,
+                          action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+            scheduleHide()
+        } label: {
+            HStack(spacing: 12) {
+                if let icon { Image(systemName: icon) }
+                Text(text).font(.callout.weight(.semibold)).lineLimit(1)
+                Spacer(minLength: 8)
+                if selected { Image(systemName: "checkmark") }
+            }
+        }
+        .buttonStyle(PanelRowStyle())
+        .focused($focus, equals: id)
+    }
+
+    private var sidePanel: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                panelHeader("Zvuk", "speaker.wave.2")
+                ForEach(vlc.audioTracks.filter { $0.id >= 0 }) { t in
+                    panelRow(t.name, selected: t.id == vlc.currentAudio, id: .audioTrack(t.id)) { vlc.selectAudio(t.id) }
+                }
+                panelHeader("Titulky", "captions.bubble")
+                ForEach(vlc.subtitleTracks) { t in
+                    panelRow(t.id < 0 ? "Vypnuté" : t.name, selected: t.id == vlc.currentSub, id: .subTrack(t.id)) {
+                        vlc.selectSub(t.id)
+                    }
+                }
+                panelHeader("Čas titulkov", "timer")
+                HStack(spacing: 12) {
+                    Button { vlc.shiftSubtitles(by: -0.5); scheduleHide() } label: {
+                        Text("−").font(.title2.weight(.bold)).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(PanelRowStyle())
+                    .focused($focus, equals: .delayMinus)
+                    Text(String(format: "%+.1f s", vlc.subtitleDelay))
+                        .font(.title3.weight(.bold).monospacedDigit())
+                        .frame(minWidth: 110)
+                    Button { vlc.shiftSubtitles(by: 0.5); scheduleHide() } label: {
+                        Text("+").font(.title2.weight(.bold)).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(PanelRowStyle())
+                    .focused($focus, equals: .delayPlus)
+                }
+                panelRow("Od začiatku", icon: "backward.end.fill", id: .panelRestart) {
+                    vlc.seek(to: 0)
+                    closePanel()
+                }
+                .padding(.top, 14)
+            }
+            .padding(28)
+        }
+        .frame(width: 480)
+        .frame(maxHeight: .infinity)
+        .background(Color.black.opacity(0.82))
+        .overlay(alignment: .leading) { Rectangle().fill(.white.opacity(0.12)).frame(width: 1) }
+        .focusSection()
+    }
+
+    private func openPanel() {
+        panelOpen = true
+        hideTask?.cancel()
+        DispatchQueue.main.async {
+            focus = vlc.audioTracks.contains { $0.id == vlc.currentAudio && $0.id >= 0 }
+                ? .audioTrack(vlc.currentAudio) : .delayPlus
+        }
+    }
+
+    private func closePanel() {
+        panelOpen = false
+        DispatchQueue.main.async { focus = .openPanel }
+        scheduleHide()
+    }
+
+    #else
+
+    // iPhone: klasické okrúhle tlačidlá s popiskami pod bežcom.
+
+    private func roundItem(_ icon: String, _ text: String, big: Bool = false,
+                           action: @escaping () -> Void) -> some View {
+        VStack(spacing: 6) {
+            Button {
+                action()
+                showControls()
+            } label: { roundIcon(icon, big: big) }
+            Text(text).font(.caption2.weight(big ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .frame(width: 72)
+    }
+
+    private func roundIcon(_ icon: String, big: Bool) -> some View {
+        Image(systemName: icon)
+            .font(big ? .title2 : .title3)
+            .foregroundStyle(big ? Color.black : Color.white)
+            .frame(width: big ? 64 : 52, height: big ? 64 : 52)
+            .background(big ? Color.white : Color.white.opacity(0.16), in: Circle())
+            .frame(height: 64)
+    }
+
+    private func menuItem<C: View>(_ icon: String, _ text: String, @ViewBuilder content: () -> C) -> some View {
+        VStack(spacing: 6) {
+            Menu { content() } label: { roundIcon(icon, big: false) }
+            Text(text).font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .frame(width: 72)
+    }
+
+    private var transportItems: some View {
+        HStack(spacing: 12) {
+            roundItem("backward.end.fill", "Od začiatku") { vlc.seek(to: 0) }
+            roundItem("gobackward.10", "−10 s") { vlc.seek(by: -10) }
+            roundItem(vlc.isPlaying ? "pause.fill" : "play.fill", vlc.isPlaying ? "Pauza" : "Prehrať", big: true) { vlc.toggle() }
+            roundItem("goforward.10", "+10 s") { vlc.seek(by: 10) }
+        }
+    }
+
+    private var trackItems: some View {
+        HStack(spacing: 12) {
+            menuItem("speaker.wave.2", "Zvuk") {
+                trackButtons(vlc.audioTracks, current: vlc.currentAudio) { vlc.selectAudio($0) }
+            }
+            .disabled(vlc.audioTracks.isEmpty)
+            menuItem("captions.bubble", "Titulky") {
+                trackButtons(vlc.subtitleTracks, current: vlc.currentSub) { vlc.selectSub($0) }
+            }
+            .disabled(vlc.subtitleTracks.isEmpty)
+            menuItem("timer", String(format: "%+.1f s", vlc.subtitleDelay)) {
+                Button("Titulky skôr (−0,5 s)") { vlc.shiftSubtitles(by: -0.5); showControls() }
+                Button("Titulky neskôr (+0,5 s)") { vlc.shiftSubtitles(by: 0.5); showControls() }
+                Button("Pôvodný čas") { vlc.setSubtitleDelay(0); showControls() }
+            }
+        }
+    }
+
+    private var controls: some View {
         VStack {
             HStack(spacing: 16) {
-                #if !os(tvOS)
                 Button { dismiss() } label: {
                     Image(systemName: "xmark")
                         .font(.title3.bold())
-                        .padding(12)
+                        .frame(width: 44, height: 44)
                         .background(.black.opacity(0.5), in: Circle())
                 }
-                #endif
-                Text([target.name, target.subtitle].compactMap { $0 }.joined(separator: " "))
-                    .font(.headline)
-                    .lineLimit(1)
+                Text(titleText).font(.headline).lineLimit(1)
                 Spacer()
             }
             Spacer()
-            VStack(spacing: 18) {
+            VStack(spacing: 22) {
                 progressBar
-                HStack(spacing: 18) {
-                    ctl("backward.end.fill", .restart, text: "Od začiatku") { vlc.seek(to: 0) }
-                    ctl("gobackward.10", .back) { vlc.seek(by: -10) }
-                    ctl(vlc.isPlaying ? "pause.fill" : "play.fill", .play) { vlc.toggle() }
-                    ctl("goforward.10", .fwd) { vlc.seek(by: 10) }
-                    Spacer()
-                    trackMenu(title: "Zvuk", icon: "speaker.wave.2", tracks: vlc.audioTracks,
-                              current: vlc.currentAudio, id: .audio) { vlc.selectAudio($0) }
-                    trackMenu(title: "Titulky", icon: "captions.bubble", tracks: vlc.subtitleTracks,
-                              current: vlc.currentSub, id: .subs) { vlc.selectSub($0) }
-                    Menu {
-                        Button("Titulky skôr (−0,5 s)") { vlc.shiftSubtitles(by: -0.5); showControls() }
-                        Button("Titulky neskôr (+0,5 s)") { vlc.shiftSubtitles(by: 0.5); showControls() }
-                        Button("Pôvodný čas") { vlc.setSubtitleDelay(0); showControls() }
-                    } label: {
-                        pill(Label(String(format: "%+.1f s", vlc.subtitleDelay), systemImage: "timer"))
-                    }
-                    .buttonStyle(FocusRingButtonStyle(cornerRadius: 40))
-                    .focused($focus, equals: .delay)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 28) { transportItems; trackItems }
+                    VStack(spacing: 14) { transportItems; trackItems }
                 }
+                .frame(maxWidth: .infinity)
             }
         }
         .padding(Metrics.edge)
-        .background(
-            LinearGradient(colors: [.black.opacity(0.6), .clear, .black.opacity(0.7)],
-                           startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea()
-        )
+        .background(scrim)
     }
+
+    #endif
 
     @ViewBuilder private var progressBar: some View {
         #if os(tvOS)
@@ -463,10 +640,13 @@ struct VLCPlayerView: View {
         .onMoveCommand { scrubMove($0) }
         #else
         HStack(spacing: 12) {
-            Text(format(vlc.position)).font(.caption.monospacedDigit())
+            Text(format(vlc.position)).font(.footnote.monospacedDigit())
             Slider(value: Binding(get: { vlc.position }, set: { vlc.seek(to: $0); showControls() }),
                    in: 0...max(vlc.duration, 1))
-            Text(format(vlc.duration)).font(.caption.monospacedDigit())
+                .tint(.white)
+            Text("−" + format(max(0, vlc.duration - vlc.position)))
+                .font(.footnote.monospacedDigit())
+                .foregroundStyle(.white.opacity(0.7))
         }
         #endif
     }
@@ -513,29 +693,6 @@ struct VLCPlayerView: View {
         commitTask?.cancel()
         scrubbing = false
         stepCount = 0
-    }
-
-    private func trackMenu(title: String, icon: String, tracks: [VLCController.Track],
-                           current: Int32, id: PlayerFocus, select: @escaping (Int32) -> Void) -> some View {
-        Menu {
-            ForEach(tracks) { t in
-                Button {
-                    select(t.id)
-                    showControls()
-                } label: {
-                    if t.id == current {
-                        Label(t.name, systemImage: "checkmark")
-                    } else {
-                        Text(t.name)
-                    }
-                }
-            }
-        } label: {
-            pill(Label(title, systemImage: icon))
-        }
-        .buttonStyle(FocusRingButtonStyle(cornerRadius: 40))
-        .focused($focus, equals: id)
-        .disabled(tracks.isEmpty)
     }
 
     private func format(_ seconds: Double) -> String {
@@ -595,15 +752,17 @@ struct VLCPlayerView: View {
             if Task.isCancelled { return }
             await MainActor.run {
                 // Neskrývaj počas prehrávania menu (zvuk/titulky) ani počas posúvania.
-                let inMenu = focus == .audio || focus == .subs || focus == .delay
-                if vlc.isPlaying && !scrubbing && !inMenu { controlsVisible = false }
+                if vlc.isPlaying && !scrubbing && !panelOpen { controlsVisible = false }
             }
         }
     }
 }
 
 
-private enum PlayerFocus: Hashable { case restart, back, play, fwd, scrub, audio, subs, delay }
+private enum PlayerFocus: Hashable {
+    case restart, back, play, fwd, scrub, openPanel, delayMinus, delayPlus, panelRestart
+    case audioTrack(Int32), subTrack(Int32)
+}
 
 /// Malé nenápadné blikanie namiesto točiaceho sa kolieska.
 struct BlinkDot: View {
