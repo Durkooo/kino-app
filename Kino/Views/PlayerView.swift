@@ -8,10 +8,20 @@ struct PlayerView: UIViewControllerRepresentable {
     let library: LibraryStore
     var onFinished: () -> Void = {}
 
-    func makeCoordinator() -> Coordinator { Coordinator(target: target, library: library, onFinished: onFinished) }
+    @Environment(\.dismiss) private var dismiss
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(target: target, library: library, onFinished: onFinished, onExit: { dismiss() })
+    }
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let vc = AVPlayerViewController()
+        #if os(tvOS)
+        // Tlačidlo Menu = jeden krok späť (zavrie prehrávač). Bez toho by Menu opustilo celú appku.
+        let menu = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.menuPressed))
+        menu.allowedPressTypes = [NSNumber(value: UIPress.PressType.menu.rawValue)]
+        vc.view.addGestureRecognizer(menu)
+        #endif
         guard let s = stream.url, let url = URL(string: s) else { return vc }
 
         var options: [String: Any] = [:]
@@ -44,19 +54,26 @@ struct PlayerView: UIViewControllerRepresentable {
         coordinator.stop()
     }
 
-    final class Coordinator {
+    final class Coordinator: NSObject {
         let target: PlaybackTarget
         let library: LibraryStore
         private var player: AVPlayer?
         private var observer: Any?
         private var endObserver: Any?
         private let onFinished: () -> Void
+        private let onExit: () -> Void
         private var finishedFired = false
 
-        init(target: PlaybackTarget, library: LibraryStore, onFinished: @escaping () -> Void) {
+        init(target: PlaybackTarget, library: LibraryStore, onFinished: @escaping () -> Void,
+             onExit: @escaping () -> Void) {
             self.target = target
             self.library = library
             self.onFinished = onFinished
+            self.onExit = onExit
+        }
+
+        @objc func menuPressed() {
+            DispatchQueue.main.async { [onExit] in onExit() }
         }
 
         private func fireFinished() {
