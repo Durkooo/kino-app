@@ -36,6 +36,8 @@ struct DetailView: View {
             }
             .padding(Metrics.edge)
             .frame(maxWidth: .infinity, alignment: .leading)
+            // Pozadie je vždy tmavé, preto text zostáva svetlý aj pri svetlom režime telefónu.
+            .environment(\.colorScheme, .dark)
         }
         .background { backdrop }
         .navigationDestination(item: $target) { StreamsView(target: $0) }

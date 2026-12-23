@@ -12,25 +12,25 @@ struct SimilarMoviesSection: View {
     @State private var resolving = false
 
     var body: some View {
-        Group {
+        // Vždy skutočný kontajner: `.task` na prázdnom pohľade (EmptyView) by sa nikdy nespustilo.
+        VStack(alignment: .leading, spacing: 8) {
             if !model.seriesParts.isEmpty || !model.movies.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    if !model.seriesParts.isEmpty {
-                        row(model.seriesTitle.map { "Ďalšie diely · \($0)" } ?? "Ďalšie diely", model.seriesParts)
-                    }
-                    if !model.movies.isEmpty {
-                        row(title, model.movies.map(\.item))
-                    }
+                if !model.seriesParts.isEmpty {
+                    row(model.seriesTitle.map { "Ďalšie diely · \($0)" } ?? "Ďalšie diely", model.seriesParts)
                 }
-            } else if model.loading {
+                if !model.movies.isEmpty {
+                    row(title, model.movies.map(\.item))
+                }
+            } else if let msg = model.message, !model.loading {
+                Text(msg).font(.caption).foregroundStyle(.secondary)
+            } else {
                 HStack(spacing: 10) {
                     ProgressView()
                     Text("Hľadám podobné filmy…").font(.caption).foregroundStyle(.secondary)
                 }
-            } else if let msg = model.message {
-                Text(msg).font(.caption).foregroundStyle(.secondary)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: imdbID + tmdb.credential) {
             await model.load(imdbID: imdbID, credential: tmdb.credential)
         }
