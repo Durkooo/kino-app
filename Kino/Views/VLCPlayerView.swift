@@ -2,7 +2,7 @@ import SwiftUI
 import AVKit
 import VLCKitSPM
 
-/// Vyberie prehrávač: natívny AVPlayer pre MP4/HLS, VLC pre MKV a ostatné formáty.
+/// Jediný prehrávač pre všetky formáty (VLC) = jednotné ovládanie na iPhone aj Apple TV.
 struct PlayerRouter: View {
     let stream: StreamItem
     let target: PlaybackTarget
@@ -40,25 +40,13 @@ struct PlayerRouter: View {
 
     @ViewBuilder private var content: some View {
         if let s = stream.url, let url = URL(string: s) {
-            // Natívny prehrávač len pre slovenský/český zvuk (titulky netreba). Inak VLC kvôli titulkom.
-            if !lang.wantsSlovakSubtitles && Self.preferNative(url: url, filename: stream.behaviorHints?.filename) {
-                PlayerView(stream: stream, target: target, startAt: startAt, library: library,
-                           onFinished: { finished() })
-            } else {
-                VLCPlayerView(url: url, target: target, lang: lang, subtitleAddons: subtitleAddons,
-                              filename: stream.behaviorHints?.filename,
-                              headers: stream.behaviorHints?.proxyHeaders?.request ?? [:],
-                              startAt: startAt, library: library, onFinished: { finished() })
-            }
+            VLCPlayerView(url: url, target: target, lang: lang, subtitleAddons: subtitleAddons,
+                          filename: stream.behaviorHints?.filename,
+                          headers: stream.behaviorHints?.proxyHeaders?.request ?? [:],
+                          startAt: startAt, library: library, onFinished: { finished() })
         } else {
             Text("Neplatná adresa streamu")
         }
-    }
-
-    static func preferNative(url: URL, filename: String?) -> Bool {
-        let name = filename ?? url.lastPathComponent
-        let ext = (name as NSString).pathExtension.lowercased()
-        return ["mp4", "m4v", "mov", "m3u8"].contains(ext)
     }
 }
 
@@ -99,9 +87,18 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     private var timer: Timer?
     private var lastReport = Date.distantPast
 
-    func load(url: URL, startAt: Double) {
+    func load(url: URL, startAt: Double, headers: [String: String] = [:]) {
         self.startAt = startAt
-        player.media = VLCMedia(url: url)
+        let media = VLCMedia(url: url)
+        // VLC vie len User-Agent a Referer (iné hlavičky z `proxyHeaders` nepodporuje).
+        for (k, v) in headers {
+            switch k.lowercased() {
+            case "user-agent": media.addOption(":http-user-agent=\(v)")
+            case "referer", "referrer": media.addOption(":http-referrer=\(v)")
+            default: break
+            }
+        }
+        player.media = media
         player.delegate = self
         player.play()
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
@@ -718,7 +715,7 @@ struct VLCPlayerView: View {
                 await SubtitleService.findSlovak(type: t.type, id: t.videoId, url: u, filename: f, headers: h, addons: a)
             }
         }
-        vlc.load(url: url, startAt: startAt)
+        vlc.load(url: url, startAt: startAt, headers: headers)
         scheduleHide()
     }
 
