@@ -63,6 +63,7 @@ struct PosterView: View {
     let title: String
     let url: String?
     var progress: Double? = nil
+    var caption: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -80,16 +81,20 @@ struct PosterView: View {
                 }
                 if let progress {
                     ProgressView(value: progress)
+                        .tint(.white)
                         .padding(12)
+                        .background(LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom))
                 }
             }
             .frame(width: Metrics.posterW, height: Metrics.posterH)
             .clipShape(RoundedRectangle(cornerRadius: 12))
 
-            Text(title)
-                .font(.caption)
-                .lineLimit(1)
-                .frame(width: Metrics.posterW, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.caption)
+                if let caption { Text(caption).font(.caption2).foregroundStyle(.secondary) }
+            }
+            .lineLimit(1)
+            .frame(width: Metrics.posterW, alignment: .leading)
         }
     }
 }
@@ -114,6 +119,44 @@ struct PosterRow: View {
                 }
                 .padding(.horizontal, Metrics.edge)
                 .padding(.vertical, Metrics.spacing)
+            }
+        }
+    }
+}
+
+/// „Pokračovať v pozeraní“: klik hneď pustí film/epizódu, podržanie ponúkne detail a odstránenie.
+struct ResumeRow: View {
+    let onPlay: (ResumeItem) -> Void
+    let onDetail: (ResumeItem) -> Void
+    @EnvironmentObject private var library: LibraryStore
+
+    var body: some View {
+        let items = library.continueWatching
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Pokračovať v pozeraní")
+                    .font(.title3.bold())
+                    .padding(.leading, Metrics.edge)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: Metrics.spacing) {
+                        ForEach(items) { item in
+                            Button { onPlay(item) } label: {
+                                PosterView(title: item.target.name, url: item.target.poster,
+                                           progress: item.fraction, caption: item.caption)
+                            }
+                            .posterButtonStyle()
+                            .contextMenu {
+                                Button { onPlay(item) } label: { Label("Prehrať", systemImage: "play.fill") }
+                                Button { onDetail(item) } label: { Label("Detail", systemImage: "info.circle") }
+                                Button(role: .destructive) {
+                                    library.dismissFromContinue(metaId: item.target.metaId)
+                                } label: { Label("Odstrániť z pokračovania", systemImage: "xmark.circle") }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, Metrics.edge)
+                    .padding(.vertical, Metrics.spacing)
+                }
             }
         }
     }

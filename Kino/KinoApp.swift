@@ -3,6 +3,9 @@ import AVFoundation
 
 @main
 struct KinoApp: App {
+    #if os(iOS)
+    @UIApplicationDelegateAdaptor(OrientationDelegate.self) private var orientationDelegate
+    #endif
     @StateObject private var addons = AddonStore()
     @StateObject private var library = LibraryStore()
     @StateObject private var tmdb = TMDBStore()
@@ -29,16 +32,14 @@ struct RootView: View {
 
     var body: some View {
         TabView {
-            DiscoverView()
-                .tabItem { Label("Objavovať", systemImage: "square.grid.2x2") }
             HomeView()
                 .tabItem { Label("Domov", systemImage: "house") }
             SearchView()
                 .tabItem { Label("Hľadať", systemImage: "magnifyingglass") }
             LibraryView()
                 .tabItem { Label("Knižnica", systemImage: "books.vertical") }
-            AddonsView()
-                .tabItem { Label("Addony", systemImage: "puzzlepiece.extension") }
+            SettingsView()
+                .tabItem { Label("Nastavenia", systemImage: "gearshape") }
         }
         .task { watchlist.attach(library: library) }
     }

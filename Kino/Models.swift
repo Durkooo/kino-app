@@ -233,11 +233,74 @@ struct PlaybackTarget: Identifiable, Hashable {
     }
 }
 
+/// Podľa čoho pri pokračovaní nájdeme ten istý (alebo čo najpodobnejší) zdroj.
+/// Zámerne bez URL: tá býva časovo obmedzená a obsahuje prihlasovacie údaje.
+struct SourceHint: Codable, Hashable {
+    var addon: String
+    var lang: Int
+    var quality: Int
+    var label: String
+}
+
 struct PlayerSession: Identifiable {
     let id = UUID()
     let stream: StreamItem
     let target: PlaybackTarget
     let lang: StreamLang
+    let source: SourceHint
+
+    init(_ ranked: RankedStream, target: PlaybackTarget) {
+        stream = ranked.stream
+        self.target = target
+        lang = ranked.lang
+        source = ranked.hint
+    }
+}
+
+// MARK: - Seriály
+
+/// Nasledujúca časť uložená pri histórii, aby „Pokračovať v pozeraní“ nemuselo nič sťahovať.
+struct NextEpisode: Codable, Hashable {
+    var videoId: String
+    var season: Int
+    var episode: Int
+}
+
+enum Episodes {
+    /// Ďalšia už odvysielaná časť po S/E. Špeciály (séria 0) sa do bežného poradia nemiešajú.
+    static func next(afterSeason season: Int, episode: Int, in videos: [Video], today: String = Episodes.today) -> NextEpisode? {
+        var best: NextEpisode?
+        for v in videos {
+            let s = v.season ?? 1, e = v.episodeNumber
+            guard (season == 0) == (s == 0), isAfter(s, e, season, episode) else { continue }
+            if let released = v.released, String(released.prefix(10)) > today { continue }
+            if let b = best, !isAfter(b.season, b.episode, s, e) { continue }
+            best = NextEpisode(videoId: v.id, season: s, episode: e)
+        }
+        return best
+    }
+
+    /// Je S1E1 v poradí za S2E2?
+    private static func isAfter(_ s1: Int, _ e1: Int, _ s2: Int, _ e2: Int) -> Bool {
+        s1 != s2 ? s1 > s2 : e1 > e2
+    }
+
+    static var today: String {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        f.locale = Locale(identifier: "en_US_POSIX")
+        return f.string(from: Date())
+    }
+}
+
+extension PlaybackTarget {
+    func moved(to n: NextEpisode) -> PlaybackTarget {
+        PlaybackTarget(metaId: metaId, type: type, name: name, poster: poster,
+                       videoId: n.videoId, season: n.season, episode: n.episode, year: year)
+    }
+
+    /// „Názov S1E2“ alebo len názov filmu.
+    var fullTitle: String { [name, subtitle].compactMap { $0 }.joined(separator: " ") }
 }
 
 func typeLabel(_ type: String) -> String {

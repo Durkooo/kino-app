@@ -108,10 +108,37 @@ struct RankedStream: Identifiable {
     let stream: StreamItem
     let lang: StreamLang
     let quality: Int
+
+    var hint: SourceHint {
+        SourceHint(addon: addonName, lang: lang.rawValue, quality: quality,
+                   label: String((stream.behaviorHints?.filename ?? stream.title ?? stream.name ?? "").prefix(120)))
+    }
 }
 
 struct RankedStreams {
     var items: [RankedStream] = []
+
+    /// Zdroj na automatické spustenie: ten istý ako naposledy, inak najpodobnejší, inak prvý v poradí.
+    func pick(like hint: SourceHint?) -> RankedStream? {
+        guard let hint else { return items.first }
+        func score(_ s: RankedStream) -> Int {
+            let h = s.hint
+            var n = 0
+            if h.addon == hint.addon && h.label == hint.label && !h.label.isEmpty { n += 100 }
+            if h.lang == hint.lang { n += 8 }
+            if h.addon == hint.addon { n += 4 }
+            if h.quality == hint.quality { n += 2 }
+            return n
+        }
+        // Pri rovnosti vyhráva skorší v zozname (jazyk, kvalita).
+        var best: (stream: RankedStream, score: Int)?
+        for s in items {
+            let n = score(s)
+            if best.map({ n > $0.score }) ?? true { best = (s, n) }
+        }
+        return best?.stream
+    }
+
     var hiddenOtherLanguage = 0
     var hiddenUnsupported = 0
 

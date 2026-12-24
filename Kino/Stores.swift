@@ -131,6 +131,13 @@ final class AddonStore: ObservableObject {
         return nil
     }
 
+    /// Nasledujúca časť seriálu (nil pri filme, poslednej alebo ešte neodvysielanej časti).
+    func nextEpisode(after t: PlaybackTarget) async -> NextEpisode? {
+        guard t.type == "series", let s = t.season, let e = t.episode,
+              let m = await meta(type: t.type, id: t.metaId) else { return nil }
+        return Episodes.next(afterSeason: s, episode: e, in: m.videos ?? [])
+    }
+
     /// Streamy zo všetkých addonov. Ak addon nepozná IMDb ID, film nájde podľa názvu a roka.
     /// `notes` vysvetľujú, prečo niektorý addon nič nevrátil.
     func streams(for target: PlaybackTarget) async -> (groups: [StreamGroup], notes: [String]) {
@@ -194,8 +201,43 @@ struct WatchProgress: Codable, Hashable {
     var updated: Date
     var season: Int?
     var episode: Int?
+    // Doplnené neskôr, preto voliteľné (staršie záznamy ich nemajú).
+    var year: Int?
+    var source: SourceHint?
+    var next: NextEpisode?
+    /// Používateľ položku odstránil z „Pokračovať v pozeraní“ (pozícia ostáva).
+    var dismissed: Bool?
 
     var fraction: Double { duration > 0 ? min(position / duration, 1) : 0 }
+    var isWatched: Bool { fraction >= 0.95 }
+
+    var target: PlaybackTarget {
+        PlaybackTarget(metaId: metaId, type: type, name: name, poster: poster,
+                       videoId: videoId, season: season, episode: episode, year: year)
+    }
+}
+
+/// Karta v „Pokračovať v pozeraní“: rozpozeraný titul alebo ďalšia časť seriálu.
+struct ResumeItem: Identifiable, Hashable {
+    let target: PlaybackTarget
+    /// nil = ďalšia časť, ktorá sa ešte nezačala.
+    let fraction: Double?
+    let remaining: Double?
+    var id: String { target.metaId }
+
+    var caption: String {
+        var parts: [String] = []
+        if let s = target.subtitle { parts.append(s) }
+        if let r = remaining {
+            let m = max(1, Int(r / 60))
+            parts.append(m >= 60 ? "ešte \(m / 60) h \(m % 60) min" : "ešte \(m) min")
+        } else {
+            parts.append("ďalšia časť")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    var meta: MetaItem { MetaItem(id: target.metaId, type: target.type, name: target.name, poster: target.poster) }
 }
 
 @MainActor
@@ -235,12 +277,15 @@ final class LibraryStore: ObservableObject {
         pushWatchlist()
     }
 
-    func record(target: PlaybackTarget, position: Double, duration: Double) {
+    func record(target: PlaybackTarget, position: Double, duration: Double,
+                source: SourceHint? = nil, next: NextEpisode? = nil) {
         guard position.isFinite, duration.isFinite else { return }
+        let old = progress[target.videoId]
         progress[target.videoId] = WatchProgress(
             videoId: target.videoId, metaId: target.metaId, type: target.type, name: target.name,
             poster: target.poster, position: position, duration: duration, updated: Date(),
-            season: target.season, episode: target.episode)
+            season: target.season, episode: target.episode, year: target.year ?? old?.year,
+            source: source ?? old?.source, next: next ?? old?.next)
         saveLocal()
         if Date().timeIntervalSince(lastProgressPush) > 30 { pushProgress() }
     }
@@ -253,13 +298,56 @@ final class LibraryStore: ObservableObject {
         return p.position
     }
 
-    /// Posledné rozpozerané (nedokončené) položky, jedna na film/seriál.
-    var continueWatching: [WatchProgress] {
-        var seen = Set<String>()
-        return progress.values
-            .filter { $0.position > 30 && $0.fraction < 0.95 }
-            .sorted { $0.updated > $1.updated }
-            .filter { seen.insert($0.metaId).inserted }
+    /// Rozpozerané filmy a seriály, najnovšie prvé. Pri dopozeranej časti sa ponúkne ďalšia.
+    var continueWatching: [ResumeItem] {
+        Self.resumeItems(from: Array(progress.values))
+    }
+
+    nonisolated static func resumeItems(from all: [WatchProgress]) -> [ResumeItem] {
+        let byId = Dictionary(all.map { ($0.videoId, $0) }, uniquingKeysWith: { a, _ in a })
+        var order: [String] = []
+        var groups: [String: [WatchProgress]] = [:]
+        for p in all.sorted(by: { $0.updated > $1.updated }) {
+            if groups[p.metaId] == nil { order.append(p.metaId) }
+            groups[p.metaId, default: []].append(p)
+        }
+        return order.compactMap { id in resumeItem(newestFirst: groups[id] ?? [], byId: byId) }
+    }
+
+    private nonisolated static func resumeItem(newestFirst: [WatchProgress], byId: [String: WatchProgress]) -> ResumeItem? {
+        for p in newestFirst {
+            if p.dismissed == true { return nil }
+            if p.isWatched {
+                guard let n = p.next else { return nil }
+                if let started = byId[n.videoId] {
+                    if started.isWatched { return nil }
+                    if started.position > 30 { return unfinished(started) }
+                }
+                return ResumeItem(target: p.target.moved(to: n), fraction: nil, remaining: nil)
+            }
+            if p.position > 30 { return unfinished(p) }
+            // Len pár sekúnd: rozhodne starší záznam toho istého titulu.
+        }
+        return nil
+    }
+
+    private nonisolated static func unfinished(_ p: WatchProgress) -> ResumeItem {
+        ResumeItem(target: p.target, fraction: p.fraction, remaining: max(0, p.duration - p.position))
+    }
+
+    /// Skryje titul z „Pokračovať v pozeraní“, kým ho znova nepustíš.
+    func dismissFromContinue(metaId: String) {
+        guard var p = lastProgress(forMeta: metaId) else { return }
+        p.dismissed = true
+        p.updated = Date()
+        progress[p.videoId] = p
+        saveLocal()
+        pushProgress()
+    }
+
+    /// Zdroj naposledy použitý pri tomto videu, inak pri celom seriáli.
+    func sourceHint(for target: PlaybackTarget) -> SourceHint? {
+        progress[target.videoId]?.source ?? lastProgress(forMeta: target.metaId)?.source
     }
 
     func lastProgress(forMeta metaId: String) -> WatchProgress? {

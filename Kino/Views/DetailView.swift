@@ -4,7 +4,10 @@ struct DetailView: View {
     let item: MetaItem
     @EnvironmentObject var addons: AddonStore
     @EnvironmentObject var library: LibraryStore
+    @EnvironmentObject var tmdb: TMDBStore
     @State private var meta: MetaItem?
+    /// Slovenský (alebo český) popis z TMDB.
+    @State private var overview: String?
     @State private var season: Int?
     @State private var target: PlaybackTarget?
     @State private var similarOpened: MetaItem?
@@ -20,7 +23,7 @@ struct DetailView: View {
     private var isSeries: Bool { shown.type == "series" && !videos.isEmpty }
 
     private var seasons: [Int] { Set(videos.compactMap(\.season)).sorted() }
-    private var activeSeason: Int { season ?? seasons.first(where: { $0 > 0 }) ?? seasons.first ?? 1 }
+    private var activeSeason: Int { season ?? resumeEpisode?.season ?? seasons.first(where: { $0 > 0 }) ?? seasons.first ?? 1 }
     private var episodes: [Video] {
         videos.filter { ($0.season ?? 1) == activeSeason }.sorted { $0.episodeNumber < $1.episodeNumber }
     }
@@ -44,6 +47,9 @@ struct DetailView: View {
         .navigationDestination(item: $similarOpened) { DetailView(item: $0) }
         .task(id: item.id) {
             meta = await addons.meta(type: item.type, id: item.id)
+        }
+        .task(id: item.id + tmdb.credential) {
+            overview = await TMDBClient.localizedOverview(imdbID: item.id, credential: tmdb.credential)
         }
     }
 
@@ -106,7 +112,7 @@ struct DetailView: View {
         VStack(alignment: .leading, spacing: 20) {
             Text(shown.name).font(.largeTitle.bold())
             Text(infoLine).font(.headline).foregroundStyle(.secondary)
-            if let d = shown.description {
+            if let d = overview ?? shown.description {
                 Text(d).font(.body).lineLimit(6)
             }
             HStack(spacing: Metrics.spacing) {
@@ -163,7 +169,7 @@ struct DetailView: View {
                         }
                         Spacer()
                         if let p = library.progress[ep.id] {
-                            if p.fraction >= 0.95 {
+                            if p.isWatched {
                                 Image(systemName: "checkmark.circle.fill")
                             } else if p.position > 30 {
                                 ProgressView(value: p.fraction).frame(width: Metrics.thumbW / 2)
@@ -180,17 +186,24 @@ struct DetailView: View {
 
     private var playLabel: String {
         if isSeries {
-            if let p = library.lastProgress(forMeta: item.id), let s = p.season, let e = p.episode {
-                return "Pokračovať S\(s)E\(e)"
-            }
+            if let v = resumeEpisode { return "Pokračovať S\(v.season ?? 1)E\(v.episodeNumber)" }
             return "Prehrať"
         }
         return library.resumePosition(for: item.id) > 0 ? "Pokračovať" : "Prehrať"
     }
 
+    /// Naposledy pozeraná časť; ak je dopozeraná, tak nasledujúca.
+    private var resumeEpisode: Video? {
+        guard let p = library.lastProgress(forMeta: item.id),
+              let last = videos.first(where: { $0.id == p.videoId }) else { return nil }
+        guard p.isWatched else { return last }
+        guard let n = Episodes.next(afterSeason: last.season ?? 1, episode: last.episodeNumber, in: videos) else { return last }
+        return videos.first { $0.id == n.videoId } ?? last
+    }
+
     private func play() {
         if isSeries {
-            if let p = library.lastProgress(forMeta: item.id), let v = videos.first(where: { $0.id == p.videoId }) {
+            if let v = resumeEpisode {
                 start(episode: v)
             } else if let first = videos.filter({ ($0.season ?? 1) > 0 })
                 .sorted(by: { ($0.season ?? 1, $0.episodeNumber) < ($1.season ?? 1, $1.episodeNumber) }).first {

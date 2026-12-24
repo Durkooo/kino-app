@@ -14,9 +14,15 @@ struct TMDBItem: Decodable, Identifiable, Hashable {
     let releaseDate: String?
     let voteAverage: Double?
     let voteCount: Int?
+    // Vyhľadávanie (`search/multi`) a popisy.
+    let mediaType: String?
+    let firstAirDate: String?
+    let overview: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, title, name
+        case id, title, name, overview
+        case mediaType = "media_type"
+        case firstAirDate = "first_air_date"
         case originalTitle = "original_title"
         case originalName = "original_name"
         case posterPath = "poster_path"
@@ -26,7 +32,7 @@ struct TMDBItem: Decodable, Identifiable, Hashable {
         case voteCount = "vote_count"
     }
 
-    var year: Int? { releaseDate.flatMap { $0.count >= 4 ? Int($0.prefix(4)) : nil } }
+    var year: Int? { (releaseDate ?? firstAirDate).flatMap { $0.count >= 4 ? Int($0.prefix(4)) : nil } }
 
     var displayName: String {
         [title, name, originalTitle, originalName]
@@ -94,7 +100,7 @@ enum TMDBError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .http(401): return "TMDB odmietol kľúč (401). Skontroluj ho v záložke Addony."
+        case .http(401): return "TMDB odmietol kľúč (401). Skontroluj ho v Nastaveniach."
         case .http(let c): return "TMDB vrátil chybu \(c)."
         }
     }
@@ -336,7 +342,7 @@ final class DiscoverModel: ObservableObject {
             q["vote_count.gte"] = "300"
         case .newest:
             q["sort_by"] = isMovie ? "primary_release_date.desc" : "first_air_date.desc"
-            q[isMovie ? "primary_release_date.lte" : "first_air_date.lte"] = Self.today
+            q[isMovie ? "primary_release_date.lte" : "first_air_date.lte"] = Episodes.today
             q["vote_count.gte"] = "10"
         }
         if !selectedGenres.isEmpty {
@@ -367,16 +373,6 @@ final class DiscoverModel: ObservableObject {
 
     /// TMDB id -> IMDb id (na to sa viažu streamy a Cinemeta).
     func resolve(_ item: TMDBItem) async -> MetaItem? {
-        guard let ids = try? await TMDBClient.get(TMDBExternalIDs.self, path: "\(kind)/\(item.id)/external_ids",
-                                                  credential: credential),
-              let imdb = ids.imdbId, !imdb.isEmpty else { return nil }
-        return MetaItem(id: imdb, type: isMovie ? "movie" : "series", name: item.displayName, poster: item.posterURL)
-    }
-
-    private static var today: String {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd"
-        f.locale = Locale(identifier: "en_US_POSIX")
-        return f.string(from: Date())
+        await TMDBClient.resolve(item, isMovie: isMovie, credential: credential)
     }
 }

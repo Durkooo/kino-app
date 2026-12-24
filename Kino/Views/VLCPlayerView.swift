@@ -1,294 +1,4 @@
 import SwiftUI
-import AVKit
-import VLCKitSPM
-
-/// Jediný prehrávač pre všetky formáty (VLC) = jednotné ovládanie na iPhone aj Apple TV.
-struct PlayerRouter: View {
-    let stream: StreamItem
-    let target: PlaybackTarget
-    let lang: StreamLang
-    let subtitleAddons: [InstalledAddon]
-    let startAt: Double
-    let library: LibraryStore
-    /// Zavolá sa po výbere filmu v okne po dopozerní (rodič zavrie prehrávač a otvorí detail).
-    var onOpenNext: (MetaItem) -> Void = { _ in }
-
-    @State private var showPostWatch = false
-    @State private var postWatchShown = false
-
-    var body: some View {
-        content
-            .sheet(isPresented: $showPostWatch) {
-                PostWatchSheet(target: target,
-                               onSelect: { meta in
-                                   showPostWatch = false
-                                   onOpenNext(meta)
-                               },
-                               onClose: { showPostWatch = false })
-                #if os(iOS)
-                .presentationDetents([.medium, .large])
-                #endif
-            }
-    }
-
-    /// Koniec filmu (stav `ended` alebo ≥ 95 % = začiatok titulkov). Spustí sa najviac raz a len pri filmoch.
-    private func finished() {
-        guard target.type == "movie", !postWatchShown else { return }
-        postWatchShown = true
-        showPostWatch = true
-    }
-
-    @ViewBuilder private var content: some View {
-        if let s = stream.url, let url = URL(string: s) {
-            VLCPlayerView(url: url, target: target, lang: lang, subtitleAddons: subtitleAddons,
-                          filename: stream.behaviorHints?.filename,
-                          headers: stream.behaviorHints?.proxyHeaders?.request ?? [:],
-                          startAt: startAt, library: library, onFinished: { finished() })
-        } else {
-            Text("Neplatná adresa streamu")
-        }
-    }
-}
-
-// MARK: - Ovládač VLC prehrávača
-
-final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
-    struct Track: Identifiable {
-        let id: Int32
-        let name: String
-    }
-
-    let player = VLCMediaPlayer()
-    @Published var isPlaying = false
-    @Published var buffering = true
-    @Published var failed = false
-    @Published var position: Double = 0
-    @Published var duration: Double = 0
-    @Published var audioTracks: [Track] = []
-    @Published var subtitleTracks: [Track] = []
-    @Published var currentAudio: Int32 = -1
-    @Published var currentSub: Int32 = -1
-    @Published var status: String?
-    @Published var subtitleDelay: Double = 0
-
-    /// Jazyk zvuku podľa zdroja; z názvov stôp v súbore sa spresní.
-    var streamLang: StreamLang = .unknown
-    /// Beží od štartu: hľadanie slovenských titulkov (len pre anglický/neoznačený zvuk).
-    var subtitleSearch: Task<SubtitleHit?, Never>?
-    var delayKey: String?
-    private var policyApplied = false
-
-    var onProgress: ((Double, Double) -> Void)?
-    /// Koniec filmu: `state == .ended` alebo pozícia ≥ 95 %. Spustí sa najviac raz.
-    var onFinished: (() -> Void)?
-    private var finishedFired = false
-    private var startAt: Double = 0
-    private var didResume = false
-    private var timer: Timer?
-    private var lastReport = Date.distantPast
-
-    func load(url: URL, startAt: Double, headers: [String: String] = [:]) {
-        self.startAt = startAt
-        let media = VLCMedia(url: url)
-        // VLC vie len User-Agent a Referer (iné hlavičky z `proxyHeaders` nepodporuje).
-        for (k, v) in headers {
-            switch k.lowercased() {
-            case "user-agent": media.addOption(":http-user-agent=\(v)")
-            case "referer", "referrer": media.addOption(":http-referrer=\(v)")
-            default: break
-            }
-        }
-        player.media = media
-        player.delegate = self
-        player.play()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-            self?.tick()
-        }
-    }
-
-    func toggle() {
-        if player.isPlaying { player.pause() } else { player.play() }
-    }
-
-    func seek(to seconds: Double) {
-        var s = max(0, seconds)
-        if duration > 0 { s = min(s, duration - 1) }
-        player.time = VLCTime(int: Int32(s * 1000))
-        position = s
-    }
-
-    func seek(by delta: Double) { seek(to: position + delta) }
-
-    func selectAudio(_ id: Int32) {
-        player.currentAudioTrackIndex = id
-        currentAudio = id
-    }
-
-    func selectSub(_ id: Int32) {
-        player.currentVideoSubTitleIndex = id
-        currentSub = id
-    }
-
-    func shiftSubtitles(by delta: Double) {
-        setSubtitleDelay(subtitleDelay + delta)
-    }
-
-    func setSubtitleDelay(_ seconds: Double) {
-        subtitleDelay = (seconds * 10).rounded() / 10
-        player.currentVideoSubTitleDelay = Int(subtitleDelay * 1_000_000)
-        if let k = delayKey { UserDefaults.standard.set(subtitleDelay, forKey: k) }
-    }
-
-    /// Zvuk a titulky podľa jazyka: SK/CZ = bez titulkov; EN = slovenské titulky (zo súboru, inak z addonu).
-    @MainActor
-    func applyLanguagePolicy() async {
-        refreshTracks()
-        var audioLang = streamLang
-
-        // 1) Zvuk: ak je v súbore viac stôp, vyber najlepší jazyk (SK, CZ, EN).
-        let candidates = audioTracks.filter { $0.id >= 0 }.compactMap { t -> (Track, StreamLang)? in
-            LangDetector.classifyTrack(t.name).map { (t, $0) }
-        }
-        if let best = candidates.min(by: { $0.1 < $1.1 }) {
-            audioLang = best.1
-            if best.0.id != currentAudio { selectAudio(best.0.id) }
-        }
-
-        // 2) Titulky.
-        if !audioLang.wantsSlovakSubtitles {
-            selectSub(-1)
-            return
-        }
-        if let sk = subtitleTracks.first(where: { LangDetector.classifyTrack($0.name) == .sk }) {
-            selectSub(sk.id)
-            if subtitleDelay != 0 { setSubtitleDelay(subtitleDelay) }
-            flash("Slovenské titulky (zo súboru)")
-            return
-        }
-        selectSub(-1)
-        status = "Hľadám slovenské titulky…"
-        if let hit = await subtitleSearch?.value {
-            _ = player.addPlaybackSlave(hit.url, type: .subtitle, enforce: true)
-            if subtitleDelay != 0 { setSubtitleDelay(subtitleDelay) }
-            try? await Task.sleep(nanoseconds: 800_000_000)
-            refreshTracks()
-            flash(hit.matchedByHash ? "Slovenské titulky pridané (podľa súboru)" : "Slovenské titulky pridané")
-        } else {
-            flash("Slovenské titulky sa nenašli")
-        }
-    }
-
-    @MainActor
-    private func flash(_ text: String) {
-        status = text
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
-            if status == text { status = nil }
-        }
-    }
-
-    func stop() {
-        subtitleSearch?.cancel()
-        timer?.invalidate()
-        timer = nil
-        report(force: true)
-        player.delegate = nil
-        player.stop()
-    }
-
-    // MARK: Interné
-
-    func mediaPlayerStateChanged(_ aNotification: Notification) {
-        DispatchQueue.main.async { [weak self] in self?.handleState() }
-    }
-
-    private func handleState() {
-        switch player.state {
-        case .buffering, .opening:
-            buffering = true
-        case .playing:
-            buffering = false
-            isPlaying = true
-            if !didResume {
-                didResume = true
-                if startAt > 5 { player.time = VLCTime(int: Int32(startAt * 1000)) }
-            }
-            refreshTracks()
-        case .paused:
-            isPlaying = false
-        case .error:
-            failed = true
-            buffering = false
-            isPlaying = false
-        case .ended:
-            isPlaying = false
-            fireFinished()
-        case .stopped:
-            isPlaying = false
-        default:
-            break
-        }
-    }
-
-    private func tick() {
-        position = Double(player.time.intValue) / 1000
-        if let len = player.media?.length.intValue, len > 0 { duration = Double(len) / 1000 }
-        let playing = player.isPlaying
-        if playing != isPlaying { isPlaying = playing }
-        if playing && audioTracks.isEmpty { refreshTracks() }
-        if duration > 60, position / duration >= 0.95 { fireFinished() }
-        report(force: false)
-    }
-
-    private func fireFinished() {
-        guard !finishedFired else { return }
-        finishedFired = true
-        onFinished?()
-    }
-
-    private func report(force: Bool) {
-        guard duration > 0, position > 0 else { return }
-        if force || Date().timeIntervalSince(lastReport) > 5 {
-            lastReport = Date()
-            onProgress?(position, duration)
-        }
-    }
-
-    private func refreshTracks() {
-        let an = (player.audioTrackNames as? [String]) ?? []
-        let ai = (player.audioTrackIndexes as? [NSNumber]) ?? []
-        audioTracks = zip(ai, an).map { pair in Track(id: pair.0.int32Value, name: pair.1) }
-        let sn = (player.videoSubTitlesNames as? [String]) ?? []
-        let si = (player.videoSubTitlesIndexes as? [NSNumber]) ?? []
-        subtitleTracks = zip(si, sn).map { pair in Track(id: pair.0.int32Value, name: pair.1) }
-        currentAudio = player.currentAudioTrackIndex
-        currentSub = player.currentVideoSubTitleIndex
-
-        if !policyApplied && !audioTracks.isEmpty {
-            policyApplied = true
-            Task { @MainActor in
-                // Chvíľu počkáme, nech sa načítajú aj titulkové stopy zo súboru.
-                try? await Task.sleep(nanoseconds: 1_200_000_000)
-                await self.applyLanguagePolicy()
-            }
-        }
-    }
-}
-
-struct VLCVideoSurface: UIViewRepresentable {
-    let controller: VLCController
-
-    func makeUIView(context: Context) -> UIView {
-        let v = UIView()
-        v.backgroundColor = .black
-        // Dotyky nesmie zachytávať video, ale SwiftUI vrstva nad ním (ukázanie ovládania).
-        v.isUserInteractionEnabled = false
-        controller.player.drawable = v
-        return v
-    }
-
-    func updateUIView(_ uiView: UIView, context: Context) {}
-}
 
 // MARK: - Obrazovka prehrávača
 
@@ -300,8 +10,15 @@ struct VLCPlayerView: View {
     let filename: String?
     let headers: [String: String]
     let startAt: Double
-    let library: LibraryStore
-    var onFinished: () -> Void = {}
+    /// Ďalšia časť seriálu, ak existuje.
+    let next: NextEpisode?
+    let onProgress: (Double, Double) -> Void
+    let onClosed: () -> Void
+    let onNext: () -> Void
+    let onShowSimilar: () -> Void
+    /// Prehralo sa do konca; `true` = má sa pustiť ďalšia časť.
+    let onEnded: (Bool) -> Void
+    let onFailure: () -> Void
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var vlc = VLCController()
@@ -314,18 +31,25 @@ struct VLCPlayerView: View {
     @State private var stepCount = 0
     @State private var commitTask: Task<Void, Never>?
     @State private var panelOpen = false
+    @AppStorage(SubtitleSize.key) private var subtitleSize = SubtitleSize.standard
+
+    // Karta na konci (ďalšia časť / podobné filmy).
+    @State private var nextCancelled = false
+    @State private var similarCard = false
+
+    // Krátke „+20 s“ pri dvojitom ťuknutí.
+    @State private var skipTotal = 0
+    @State private var skipTask: Task<Void, Never>?
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             VLCVideoSurface(controller: vlc).ignoresSafeArea()
 
-            #if !os(tvOS)
-            // Dotyk kdekoľvek do obrazu ukáže/skryje ovládanie.
-            Color.clear
-                .contentShape(Rectangle())
-                .ignoresSafeArea()
-                .onTapGesture { toggleControls() }
+            #if os(tvOS)
+            if !controlsVisible && !vlc.failed && endCard == nil { remoteCatcher }
+            #else
+            touchLayer
             #endif
 
             if vlc.buffering && !vlc.failed {
@@ -341,7 +65,7 @@ struct VLCPlayerView: View {
             if vlc.failed {
                 VStack(spacing: 12) {
                     Text("Prehrávanie zlyhalo").font(.headline)
-                    Text("Skús iný zdroj.").font(.caption).foregroundStyle(.secondary)
+                    Text("Vráť sa späť a vyber iný zdroj.").font(.caption).foregroundStyle(.secondary)
                 }
             }
             if let st = vlc.status {
@@ -354,24 +78,173 @@ struct VLCPlayerView: View {
                 }
                 .padding(.top, 24)
             }
+            if skipTotal != 0 { skipBadge }
             if controlsVisible || vlc.failed { controls }
+            if let card = endCard { endCardView(card) }
         }
         .foregroundStyle(.white)
         .contentShape(Rectangle())
         #if os(tvOS)
-        .focusable(!controlsVisible)
         .defaultFocus($focus, .play)
         .onPlayPauseCommand { vlc.toggle(); showControls() }
         .onExitCommand {
-            if panelOpen { closePanel() } else if scrubbing { cancelScrub() } else { dismiss() }
+            if panelOpen { closePanel() }
+            else if scrubbing { cancelScrub() }
+            else if endCard != nil { closeCard() }
+            else { dismiss() }
         }
-        .onMoveCommand { _ in showControls() }
-        .onTapGesture { showControls() }
+        .background(ArrowPressReader(isActive: { !controlsVisible && endCard == nil }) { dir in
+            if !controlsVisible { showControls(focusing: .scrub) }
+            scrubMove(dir)
+        })
+        .onChange(of: endCard?.kind) { _, kind in
+            DispatchQueue.main.async {
+                if kind != nil { focus = .card } else if !controlsVisible { focus = .surface }
+            }
+        }
+        .onChange(of: controlsVisible) { _, visible in
+            if !visible && endCard == nil { DispatchQueue.main.async { focus = .surface } }
+        }
         #endif
+        .onChange(of: subtitleSize) { _, size in vlc.setSubtitleSize(size) }
+        .onChange(of: vlc.failed) { _, failed in if failed { onFailure() } }
         .onChange(of: focus) { _, _ in if controlsVisible { scheduleHide() } }
         .onAppear { start() }
         .onDisappear { finish() }
     }
+
+    // MARK: Karta na konci
+
+    private enum EndCard {
+        case next(NextEpisode, secondsLeft: Int)
+        case similar
+
+        var kind: Int {
+            switch self {
+            case .next: return 1
+            case .similar: return 2
+            }
+        }
+    }
+
+    /// Malá karta v rohu, len keď je ovládanie skryté (v ovládaní je vlastné tlačidlo „Ďalšia časť“).
+    private var endCard: EndCard? {
+        guard !controlsVisible, !vlc.failed else { return nil }
+        if let next, !nextCancelled, vlc.duration > 60 {
+            let left = vlc.duration - vlc.position
+            if left <= min(60, vlc.duration * 0.05) { return .next(next, secondsLeft: max(0, Int(left))) }
+        }
+        return similarCard ? .similar : nil
+    }
+
+    private func closeCard() {
+        nextCancelled = true
+        similarCard = false
+    }
+
+    /// Pri filme sa karta po chvíli sama skryje, nech nezavadzia v závere.
+    private func showSimilarCard() {
+        similarCard = true
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            similarCard = false
+        }
+    }
+
+    private func endCardView(_ card: EndCard) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            switch card {
+            case .next(let n, let left):
+                Text("Ďalšia časť · S\(n.season)E\(n.episode)").font(.headline)
+                Text("Spustí sa o \(left) s").font(.callout.monospacedDigit()).foregroundStyle(.white.opacity(0.75))
+                HStack(spacing: 14) {
+                    cardButton("Prehrať teraz", icon: "play.fill", id: .card) { onNext() }
+                    cardButton("Zrušiť", id: .cardClose) { closeCard() }
+                }
+            case .similar:
+                Text("Čo si pustiť ďalej?").font(.headline)
+                HStack(spacing: 14) {
+                    cardButton("Podobné filmy", icon: "film.stack", id: .card) {
+                        similarCard = false
+                        onShowSimilar()
+                    }
+                    cardButton("Zavrieť", id: .cardClose) { closeCard() }
+                }
+            }
+        }
+        .padding(22)
+        .background(Color.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(.white.opacity(0.15)))
+        .padding(Metrics.edge)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+    }
+
+    private func cardButton(_ text: String, icon: String? = nil, id: PlayerFocus,
+                            action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                if let icon { Image(systemName: icon) }
+                Text(text)
+            }
+            .font(.callout.weight(.semibold))
+            .padding(.horizontal, 18).padding(.vertical, 10)
+            .background(Color.white.opacity(icon == nil ? 0.12 : 0.25), in: Capsule())
+        }
+        .buttonStyle(FocusRingButtonStyle(cornerRadius: 40))
+        .focused($focus, equals: id)
+    }
+
+    // MARK: Skok o 10 s bez ovládania
+
+    private var skipBadge: some View {
+        Label("\(skipTotal > 0 ? "+" : "−")\(abs(skipTotal)) s",
+              systemImage: skipTotal > 0 ? "goforward" : "gobackward")
+            .font(.title3.weight(.bold).monospacedDigit())
+            .padding(.horizontal, 20).padding(.vertical, 12)
+            .background(.black.opacity(0.6), in: Capsule())
+            .padding(.horizontal, 60)
+            .frame(maxWidth: .infinity, alignment: skipTotal > 0 ? .trailing : .leading)
+            .allowsHitTesting(false)
+    }
+
+    private func skip(_ seconds: Int) {
+        vlc.seek(by: Double(seconds))
+        // Rýchle ťuknutia rovnakým smerom sa sčítavajú, zmena smeru začína odznova.
+        skipTotal = (skipTotal > 0) == (seconds > 0) ? skipTotal + seconds : seconds
+        skipTask?.cancel()
+        skipTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            if !Task.isCancelled { skipTotal = 0 }
+        }
+    }
+
+    #if os(tvOS)
+    /// Pri skrytom ovládaní drží fokus neviditeľné tlačidlo: stlačenie alebo pohyb ukáže ovládanie.
+    private var remoteCatcher: some View {
+        Button { showControls() } label: {
+            Color.white.opacity(0.001).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .buttonStyle(InvisibleButtonStyle())
+        .focused($focus, equals: .surface)
+        .onMoveCommand { dir in
+            showControls(focusing: dir == .left || dir == .right ? .scrub : .play)
+        }
+        .ignoresSafeArea()
+    }
+    #else
+    /// Ťuknutie ukáže/skryje ovládanie, dvojité ťuknutie vľavo/vpravo skočí o 10 s.
+    private var touchLayer: some View {
+        GeometryReader { geo in
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2, coordinateSpace: .local) { point in
+                    skip(point.x < geo.size.width / 2 ? -10 : 10)
+                }
+                .onTapGesture { toggleControls() }
+        }
+        .ignoresSafeArea()
+    }
+    #endif
 
     // MARK: Ovládanie
 
@@ -447,6 +320,9 @@ struct VLCPlayerView: View {
                         ctl("gobackward.10", .back) { vlc.seek(by: -10) }
                         ctl(vlc.isPlaying ? "pause.fill" : "play.fill", .play) { vlc.toggle() }
                         ctl("goforward.10", .fwd) { vlc.seek(by: 10) }
+                        if next != nil {
+                            ctl("forward.end.fill", .next, text: "Ďalšia časť") { onNext() }
+                        }
                         Spacer()
                         ctl("slider.horizontal.3", .openPanel, text: "Zvuk a titulky") { openPanel() }
                     }
@@ -515,6 +391,26 @@ struct VLCPlayerView: View {
                     }
                     .buttonStyle(PanelRowStyle())
                     .focused($focus, equals: .delayPlus)
+                }
+                panelHeader("Veľkosť titulkov", "textformat.size")
+                HStack(spacing: 12) {
+                    Button { subtitleSize = subtitleSize.stepped(by: -1); scheduleHide() } label: {
+                        Text("A").font(.callout.weight(.bold)).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(PanelRowStyle())
+                    .focused($focus, equals: .sizeMinus)
+                    .accessibilityLabel("Menšie titulky")
+                    Text(subtitleSize.label)
+                        .font(.callout.weight(.bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .frame(width: 150)
+                    Button { subtitleSize = subtitleSize.stepped(by: 1); scheduleHide() } label: {
+                        Text("A").font(.title2.weight(.bold)).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(PanelRowStyle())
+                    .focused($focus, equals: .sizePlus)
+                    .accessibilityLabel("Väčšie titulky")
                 }
                 panelRow("Od začiatku", icon: "backward.end.fill", id: .panelRestart) {
                     vlc.seek(to: 0)
@@ -601,12 +497,24 @@ struct VLCPlayerView: View {
             .disabled(vlc.audioTracks.isEmpty)
             menuItem("captions.bubble", "Titulky") {
                 trackButtons(vlc.subtitleTracks, current: vlc.currentSub) { vlc.selectSub($0) }
+                Menu("Veľkosť") {
+                    ForEach(SubtitleSize.allCases) { size in
+                        Button {
+                            subtitleSize = size
+                            showControls()
+                        } label: {
+                            if size == subtitleSize { Label(size.label, systemImage: "checkmark") } else { Text(size.label) }
+                        }
+                    }
+                }
             }
-            .disabled(vlc.subtitleTracks.isEmpty)
             menuItem("timer", String(format: "%+.1f s", vlc.subtitleDelay)) {
                 Button("Titulky skôr (−0,5 s)") { vlc.shiftSubtitles(by: -0.5); showControls() }
                 Button("Titulky neskôr (+0,5 s)") { vlc.shiftSubtitles(by: 0.5); showControls() }
                 Button("Pôvodný čas") { vlc.setSubtitleDelay(0); showControls() }
+            }
+            if next != nil {
+                roundItem("forward.end.fill", "Ďalšia časť") { onNext() }
             }
         }
     }
@@ -661,11 +569,23 @@ struct VLCPlayerView: View {
         .onMoveCommand { scrubMove($0) }
         #else
         HStack(spacing: 12) {
-            Text(format(vlc.position)).font(.footnote.monospacedDigit())
-            Slider(value: Binding(get: { vlc.position }, set: { vlc.seek(to: $0); showControls() }),
-                   in: 0...max(vlc.duration, 1))
-                .tint(.white)
-            Text("−" + format(max(0, vlc.duration - vlc.position)))
+            // Počas ťahania sa mení len čas; film skočí až po pustení prsta.
+            let shown = scrubbing ? scrubTarget : vlc.position
+            Text(format(shown))
+                .font(.footnote.monospacedDigit().weight(scrubbing ? .bold : .regular))
+            Slider(value: Binding(get: { min(shown, max(vlc.duration, 1)) },
+                                  set: { if scrubbing { scrubTarget = $0 } else { vlc.seek(to: $0) } }),
+                   in: 0...max(vlc.duration, 1)) { editing in
+                if editing {
+                    scrubTarget = vlc.position
+                    scrubbing = true
+                } else {
+                    commitScrub()
+                }
+                scheduleHide()
+            }
+            .tint(.white)
+            Text("−" + format(max(0, vlc.duration - shown)))
                 .font(.footnote.monospacedDigit())
                 .foregroundStyle(.white.opacity(0.7))
         }
@@ -726,10 +646,11 @@ struct VLCPlayerView: View {
 
     private func start() {
         vlc.onProgress = { pos, dur in
-            Task { @MainActor in library.record(target: target, position: pos, duration: dur) }
+            Task { @MainActor in onProgress(pos, dur) }
         }
         vlc.streamLang = lang
-        vlc.onFinished = { onFinished() }
+        vlc.onNearEnd = { if target.type == "movie" { showSimilarCard() } }
+        vlc.onEnded = { onEnded(!nextCancelled) }
         vlc.delayKey = "subtitleDelay.\(target.videoId)"
         let saved = UserDefaults.standard.double(forKey: vlc.delayKey ?? "")
         if saved != 0 { vlc.subtitleDelay = saved }
@@ -739,20 +660,25 @@ struct VLCPlayerView: View {
                 await SubtitleService.findSlovak(type: t.type, id: t.videoId, url: u, filename: f, headers: h, addons: a)
             }
         }
-        vlc.load(url: url, startAt: startAt, headers: headers)
+        vlc.load(url: url, startAt: startAt, headers: headers, subtitleSize: subtitleSize)
         scheduleHide()
     }
 
     private func finish() {
         hideTask?.cancel()
+        skipTask?.cancel()
         vlc.stop()
-        Task { @MainActor in library.flushCloud() }
+        Task { @MainActor in
+            // Počas prehrávania drží obrazovku zapnutú VLCKit; po zavretí to treba určite zrušiť.
+            UIApplication.shared.isIdleTimerDisabled = false
+            onClosed()
+        }
     }
 
-    private func showControls() {
+    private func showControls(focusing id: PlayerFocus = .play) {
         if !controlsVisible {
             controlsVisible = true
-            DispatchQueue.main.async { focus = .play }
+            DispatchQueue.main.async { focus = id }
         }
         scheduleHide()
     }
@@ -781,7 +707,9 @@ struct VLCPlayerView: View {
 
 
 private enum PlayerFocus: Hashable {
-    case close, restart, back, play, fwd, scrub, openPanel, delayMinus, delayPlus, panelRestart
+    case surface, card, cardClose
+    case close, restart, back, play, fwd, next, scrub, openPanel
+    case delayMinus, delayPlus, sizeMinus, sizePlus, panelRestart
     case audioTrack(Int32), subTrack(Int32)
 }
 
@@ -798,3 +726,69 @@ struct BlinkDot: View {
             }
     }
 }
+
+#if os(tvOS)
+/// Bez zvýraznenia; slúži len na zachytenie ovládača pri skrytom ovládaní.
+struct InvisibleButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label }
+}
+
+/// Skutočné stlačenie ◀ ▶ na ovládači. `onMoveCommand` ho nerozozná od prejdenia prstom po ploche,
+/// a náhodný dotyk nemá pretáčať film.
+struct ArrowPressReader: UIViewRepresentable {
+    let isActive: () -> Bool
+    let onPress: (MoveCommandDirection) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> Probe {
+        let v = Probe()
+        v.isUserInteractionEnabled = false
+        v.onWindow = { [weak c = context.coordinator] in c?.attach(to: $0) }
+        return v
+    }
+
+    func updateUIView(_ uiView: Probe, context: Context) {
+        context.coordinator.isActive = isActive
+        context.coordinator.onPress = onPress
+    }
+
+    static func dismantleUIView(_ uiView: Probe, coordinator: Coordinator) { coordinator.attach(to: nil) }
+
+    final class Probe: UIView {
+        var onWindow: ((UIWindow?) -> Void)?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            onWindow?(window)
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var isActive: () -> Bool = { false }
+        var onPress: (MoveCommandDirection) -> Void = { _ in }
+        private var recognizers: [UIGestureRecognizer] = []
+
+        func attach(to window: UIWindow?) {
+            recognizers.forEach { $0.view?.removeGestureRecognizer($0) }
+            recognizers = []
+            guard let window else { return }
+            for (type, action) in [(UIPress.PressType.leftArrow, #selector(left)), (.rightArrow, #selector(right))] {
+                let r = UITapGestureRecognizer(target: self, action: action)
+                r.allowedPressTypes = [NSNumber(value: type.rawValue)]
+                r.cancelsTouchesInView = false
+                r.delegate = self
+                window.addGestureRecognizer(r)
+                recognizers.append(r)
+            }
+        }
+
+        @objc private func left() { onPress(.left) }
+        @objc private func right() { onPress(.right) }
+
+        // Pri viditeľnom ovládaní šípky len presúvajú fokus.
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive press: UIPress) -> Bool { isActive() }
+        func gestureRecognizer(_ g: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    }
+}
+#endif

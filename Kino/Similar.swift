@@ -66,7 +66,11 @@ struct TMDBMovieDetail: Decodable {
 
 struct TMDBFindResult: Decodable {
     let movieResults: [Lossy<TMDBItem>]
-    enum CodingKeys: String, CodingKey { case movieResults = "movie_results" }
+    let tvResults: [Lossy<TMDBItem>]?
+    enum CodingKeys: String, CodingKey {
+        case movieResults = "movie_results"
+        case tvResults = "tv_results"
+    }
 }
 
 // MARK: - Algoritmus podobnosti
@@ -117,10 +121,37 @@ extension TMDBClient {
 
     /// TMDB film → `MetaItem` s IMDb ID (na to sa viažu detail, streamy a Knižnica).
     static func resolveMovie(_ item: TMDBItem, credential: String) async -> MetaItem? {
-        guard let ids = try? await get(TMDBExternalIDs.self, path: "movie/\(item.id)/external_ids",
+        await resolve(item, isMovie: true, credential: credential)
+    }
+
+    static func resolve(_ item: TMDBItem, isMovie: Bool, credential: String) async -> MetaItem? {
+        guard let ids = try? await get(TMDBExternalIDs.self,
+                                       path: "\(isMovie ? "movie" : "tv")/\(item.id)/external_ids",
                                        credential: credential),
               let imdb = ids.imdbId, !imdb.isEmpty else { return nil }
-        return MetaItem(id: imdb, type: "movie", name: item.displayName, poster: item.posterURL)
+        return MetaItem(id: imdb, type: isMovie ? "movie" : "series", name: item.displayName, poster: item.posterURL)
+    }
+
+    /// Popis v slovenčine, inak v češtine. nil = TMDB ho nemá (ostane pôvodný z addonu).
+    static func localizedOverview(imdbID: String, credential: String) async -> String? {
+        guard imdbID.hasPrefix("tt"), !credential.isEmpty else { return nil }
+        for lang in ["sk-SK", "cs-CZ"] {
+            let r = try? await get(TMDBFindResult.self, path: "find/\(imdbID)",
+                                   query: ["external_source": "imdb_id", "language": lang], credential: credential)
+            let hits = (r?.movieResults ?? []) + (r?.tvResults ?? [])
+            if let text = hits.compactMap(\.value).first?.overview, !text.isEmpty { return text }
+        }
+        return nil
+    }
+
+    /// Filmy a seriály podľa slovenského, českého aj pôvodného názvu.
+    static func search(_ text: String, credential: String) async -> [TMDBItem] {
+        guard !credential.isEmpty else { return [] }
+        let r = try? await get(TMDBResultsList.self, path: "search/multi",
+                               query: ["query": text, "language": "sk-SK", "include_adult": "false"],
+                               credential: credential)
+        return (r?.results ?? []).compactMap(\.value)
+            .filter { ($0.mediaType == "movie" || $0.mediaType == "tv") && $0.posterPath != nil }
     }
 }
 
@@ -137,7 +168,7 @@ final class SimilarMoviesModel {
 
     func load(imdbID: String, credential: String) async {
         guard loadedFor != imdbID else { return }
-        guard !credential.isEmpty else { message = "Podobné filmy: chýba TMDB kľúč (Addony → TMDB)."; return }
+        guard !credential.isEmpty else { message = "Podobné filmy: chýba TMDB kľúč (Nastavenia → TMDB)."; return }
         guard imdbID.hasPrefix("tt") else { message = "Podobné filmy: film nemá IMDb ID."; return }
         loading = true
         message = nil
