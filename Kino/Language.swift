@@ -82,6 +82,17 @@ enum LangDetector {
         return .unknown
     }
 
+    /// Slovenské a české titulky, ktoré zdroj uvádza v texte (napr. „CZ titulky“, „subtitles : CZ“).
+    static func subtitleLanguages(_ parts: [String?]) -> [StreamLang] {
+        let text = parts.compactMap { $0 }.joined(separator: " ")
+        var out = Set<Found>()
+        for m in subtitlePhrase.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            guard let r = Range(m.range, in: text) else { continue }
+            out.formUnion(detect(text[r].uppercased(), stripSubtitleMentions: false))
+        }
+        return (out.contains(.sk) ? [.sk] : []) + (out.contains(.cz) ? [.cz] : [])
+    }
+
     /// Jazyk zvukovej/titulkovej stopy z názvu v prehrávači (nil = nepoznáme).
     static func classifyTrack(_ name: String) -> StreamLang? {
         let found = detect(name, stripSubtitleMentions: false)
@@ -101,6 +112,28 @@ struct RankedStream: Identifiable {
     let quality: Int
     /// Veľkosť v bajtoch, ak ju addon uvádza.
     let size: Double?
+    /// „5.1“, „7.1“, „Atmos“ alebo „stereo“, ak to zdroj uvádza.
+    let audio: String?
+    let subtitles: [StreamLang]
+
+    /// Hlavný riadok v zozname: „Full HD · 8,4 GB · 5.1 · titulky CZ“
+    var summary: String {
+        var parts = [VideoQuality.label(quality) ?? "Neuvedená kvalita"]
+        if let size { parts.append(VideoQuality.format(size)) }
+        if let audio { parts.append(audio) }
+        if !subtitles.isEmpty { parts.append("titulky " + subtitles.map(\.badge).joined(separator: ", ")) }
+        return parts.joined(separator: " · ")
+    }
+
+    /// Pôvodný text z addonu v jednom odseku.
+    var originalText: String {
+        let texts = [stream.title, stream.description, stream.behaviorHints?.filename, stream.name]
+        let text = texts.compactMap { $0 }.first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? ""
+        return text.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+    }
 
     /// „Full HD · 8,4 GB“
     var details: String? {
@@ -179,7 +212,9 @@ struct RankedStreams {
                     continue
                 }
                 tmp.append((n, RankedStream(id: "\(g.addon.id)#\(i)", addonName: g.addon.manifest.name,
-                                            stream: s, lang: lang, quality: quality, size: size)))
+                                            stream: s, lang: lang, quality: quality, size: size,
+                                            audio: AudioFormat.detect(parts),
+                                            subtitles: LangDetector.subtitleLanguages(parts))))
             }
         }
 

@@ -84,3 +84,27 @@ enum VideoQuality {
         text.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
     }
 }
+
+/// Počet zvukových kanálov z názvu zdroja.
+enum AudioFormat {
+    static func detect(_ parts: [String?]) -> String? {
+        let text = parts.compactMap { $0 }.joined(separator: " ")
+        let range = NSRange(text.startIndex..., in: text)
+        if atmos.firstMatch(in: text, range: range) != nil { return "Atmos" }
+        for pattern in [withCodec, bare] {
+            guard let m = pattern.firstMatch(in: text, range: range),
+                  let a = Range(m.range(at: 1), in: text), let b = Range(m.range(at: 2), in: text) else { continue }
+            return text[a] == "2" ? "stereo" : "\(text[a]).\(text[b])"
+        }
+        return nil
+    }
+
+    private static let atmos = try! NSRegularExpression(pattern: #"\batmos\b"#, options: [.caseInsensitive])
+    /// „DDP5.1“, „AC3 5.1“, „DTS-HD MA 7 1“, „AAC2.0“
+    private static let withCodec = try! NSRegularExpression(
+        pattern: #"(?:\bDDP?|\bDD\+|\bE?-?AC-?3|\bDTS(?:-?HD)?(?:[ ._-]?MA)?|\bAAC|\bTrueHD|\bFLAC)[ ._-]*(7|5|2)[ ._]([01])(?!\d)(?!\s?[GM]i?B)"#,
+        options: [.caseInsensitive])
+    /// Samotné „5.1“; „5.1 GB“ je veľkosť, nie zvuk.
+    private static let bare = try! NSRegularExpression(
+        pattern: #"(?<!\d)(?<!\d[.,])(7|5)\.(1)(?!\d)(?!\s?[GM]i?B)"#, options: [.caseInsensitive])
+}

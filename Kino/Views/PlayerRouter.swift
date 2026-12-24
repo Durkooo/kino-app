@@ -5,7 +5,7 @@ import SwiftUI
 struct PlayerRouter: View {
     let session: PlayerSession
     let library: LibraryStore
-    /// Výber filmu v okne po dopozerní (rodič zavrie prehrávač a otvorí detail).
+    /// Výber filmu v okne po dopozeraní (rodič zavrie prehrávač a otvorí detail).
     var onOpenNext: (MetaItem) -> Void = { _ in }
     var onEpisodeChange: (PlaybackTarget) -> Void = { _ in }
     /// `true` = nenašla sa ani náhrada; `false` = používateľ to skúša znova.
@@ -19,6 +19,20 @@ struct PlayerRouter: View {
     @State private var next: NextEpisode?
     @State private var loadingNext: PlaybackTarget?
     @State private var nextError: String?
+    /// Zdroj ďalšej časti, hľadaný už pred koncom tej súčasnej.
+    @State private var prepared: Prepared?
+
+    private struct NextSource {
+        let stream: RankedStream
+        let pool: [RankedStream]
+        let failover: SourceFailover
+    }
+
+    private struct Prepared {
+        let target: PlaybackTarget
+        let started: Date
+        let task: Task<NextSource?, Never>
+    }
 
     // Náhrada zdroja, ktorý nejde alebo vypadol.
     @State private var failover = SourceFailover()
@@ -66,7 +80,10 @@ struct PlayerRouter: View {
             .presentationDetents([.medium, .large])
             #endif
         }
-        .onDisappear { switchTask?.cancel() }
+        .onDisappear {
+            switchTask?.cancel()
+            prepared?.task.cancel()
+        }
         #if os(iOS)
         .onAppear { PlayerOrientation.enterPlayer() }
         .onDisappear { PlayerOrientation.leavePlayer() }
@@ -86,6 +103,7 @@ struct PlayerRouter: View {
                           next: next,
                           onProgress: { pos, dur in
                               library.record(target: s.target, position: pos, duration: dur, source: s.source, next: next)
+                              prepareNext(after: s.target, remaining: dur - pos)
                           },
                           onClosed: { library.flushCloud() },
                           onNext: { playNext() },
@@ -133,13 +151,13 @@ struct PlayerRouter: View {
         switching = true
         switchTask = Task { @MainActor in
             var pool = s.pool
-            var found = await firstPlayable(failover.exhausted ? nil : failover.next(in: pool, after: s.lang),
-                                            in: pool, lang: s.lang)
+            var found = await playable(failover.exhausted ? nil : failover.next(in: pool, after: s.lang),
+                                       in: pool, lang: s.lang)
             // Zoznam mohol byť neúplný alebo starý: raz ho načítaj odznova.
             if found == nil, !failover.exhausted, !refreshedSources, !Task.isCancelled {
                 refreshedSources = true
                 pool = RankedStreams.build(from: await addons.streams(for: s.target).groups).pool
-                found = await firstPlayable(failover.next(in: pool, after: s.lang), in: pool, lang: s.lang)
+                found = await playable(failover.next(in: pool, after: s.lang), in: pool, lang: s.lang)
             }
             finishSwitch(to: found, pool: pool, target: s.target)
         }
@@ -155,7 +173,7 @@ struct PlayerRouter: View {
         onFailureChange(false)
         switchTask = Task { @MainActor in
             let ranked = RankedStreams.build(from: await addons.streams(for: s.target).groups)
-            let found = await firstPlayable(ranked.pick(like: s.source), in: ranked.pool, lang: s.lang)
+            let found = await playable(ranked.pick(like: s.source), in: ranked.pool, lang: s.lang)
             finishSwitch(to: found, pool: ranked.pool, target: s.target)
         }
     }
@@ -173,16 +191,24 @@ struct PlayerRouter: View {
     }
 
     /// Bez potvrdenia sa nepustí súbor od 20 GB, ani keď jeho veľkosť addon zamlčal.
-    private func firstPlayable(_ first: RankedStream?, in pool: [RankedStream], lang: StreamLang) async -> RankedStream? {
+    private static func firstPlayable(_ first: RankedStream?, in pool: [RankedStream], lang: StreamLang,
+                                      failover: SourceFailover) async -> (stream: RankedStream?, failover: SourceFailover) {
+        var state = failover
         var candidate = first
         while let c = candidate, !Task.isCancelled {
             guard c.size == nil, let url = c.stream.url.flatMap(URL.init(string:)),
                   let size = await VideoQuality.probeSize(url: url, headers: c.stream.behaviorHints?.proxyHeaders?.request ?? [:]),
-                  size >= VideoQuality.maxSize else { return c }
-            failover.skip(id: c.id)
-            candidate = failover.next(in: pool, after: lang)
+                  size >= VideoQuality.maxSize else { return (c, state) }
+            state.skip(id: c.id)
+            candidate = state.next(in: pool, after: lang)
         }
-        return nil
+        return (nil, state)
+    }
+
+    private func playable(_ first: RankedStream?, in pool: [RankedStream], lang: StreamLang) async -> RankedStream? {
+        let r = await Self.firstPlayable(first, in: pool, lang: lang, failover: failover)
+        failover = r.failover
+        return r.stream
     }
 
     private var failedScreen: some View {
@@ -200,31 +226,51 @@ struct PlayerRouter: View {
 
     // MARK: Ďalšia časť
 
+    /// Posledné štyri minúty časti: nájdi zdroj ďalšej, aby na seba nadväzovali bez čakania.
+    private func prepareNext(after current: PlaybackTarget, remaining: Double) {
+        // Posledné hlásenie zo zatváraného prehrávača môže prísť až po prechode na ďalšiu časť.
+        guard remaining <= 240, let n = next, loadingNext == nil, current == active.target else { return }
+        let t = current.moved(to: n)
+        guard prepared?.target != t else { return }
+        prepared?.task.cancel()
+        let hint = active.source
+        prepared = Prepared(target: t, started: Date(), task: Task { @MainActor in await findSource(for: t, hint: hint) })
+    }
+
+    /// Rovnaký jazyk, addon a kvalita ako pri predchádzajúcej časti; na pomalé addony sa nečaká.
+    private func findSource(for t: PlaybackTarget, hint: SourceHint) async -> NextSource? {
+        let r = await addons.streams(for: t) { groups, late in
+            let ranked = RankedStreams.build(from: groups)
+            return ranked.hasCloseMatch(to: hint) || (late && !ranked.items.isEmpty)
+        }
+        let ranked = RankedStreams.build(from: r.groups)
+        guard let best = ranked.pick(like: hint) else { return nil }
+        let found = await Self.firstPlayable(best, in: ranked.pool, lang: best.lang, failover: SourceFailover())
+        return found.stream.map { NextSource(stream: $0, pool: ranked.pool, failover: found.failover) }
+    }
+
     private func playNext() {
         guard let n = next, loadingNext == nil else { return }
         let t = active.target.moved(to: n)
         let hint = active.source
+        // Odkazy na videá časom prestávajú platiť, preto sa starší výsledok (dlhá pauza) nepoužije.
+        let ready = prepared.flatMap { $0.target == t && Date().timeIntervalSince($0.started) < 15 * 60 ? $0.task : nil }
         nextError = nil
         loadingNext = t
-        failover = SourceFailover()
-        refreshedSources = false
-        resumeAt = nil
-        notice = nil
         switchTask = Task { @MainActor in
-            // Rovnaký jazyk, addon a kvalita ako pri predchádzajúcej časti; na pomalé addony sa nečaká.
-            let r = await addons.streams(for: t) { groups, late in
-                let ranked = RankedStreams.build(from: groups)
-                return ranked.hasCloseMatch(to: hint) || (late && !ranked.items.isEmpty)
-            }
-            let ranked = RankedStreams.build(from: r.groups)
-            let best = ranked.pick(like: hint)
-            let found = await firstPlayable(best, in: ranked.pool, lang: best?.lang ?? .unknown)
+            var found = await ready?.value
+            if found == nil, !Task.isCancelled { found = await findSource(for: t, hint: hint) }
             guard !Task.isCancelled, loadingNext == t else { return }
+            prepared = nil
             guard let found else {
                 nextError = "Pre \(t.subtitle ?? "ďalšiu časť") sa nenašiel žiadny zdroj."
                 return
             }
-            changed = PlayerSession(found, target: t, pool: ranked.pool)
+            failover = found.failover
+            refreshedSources = false
+            resumeAt = nil
+            notice = nil
+            changed = PlayerSession(found.stream, target: t, pool: found.pool)
             onEpisodeChange(t)
             loadingNext = nil
         }

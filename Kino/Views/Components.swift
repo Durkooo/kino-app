@@ -8,6 +8,7 @@ enum Metrics {
     static let spacing: CGFloat = 40
     static let thumbW: CGFloat = 256
     static let thumbH: CGFloat = 144
+    static let photo: CGFloat = 170
     #else
     static let posterW: CGFloat = 120
     static let posterH: CGFloat = 180
@@ -15,6 +16,7 @@ enum Metrics {
     static let spacing: CGFloat = 12
     static let thumbW: CGFloat = 120
     static let thumbH: CGFloat = 68
+    static let photo: CGFloat = 84
     #endif
 }
 

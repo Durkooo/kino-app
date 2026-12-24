@@ -6,9 +6,17 @@ import Observation
 struct TMDBCrewMember: Decodable {
     let id: Int
     let job: String?
+    let name: String?
+    let profilePath: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, job, name
+        case profilePath = "profile_path"
+    }
 }
 
 struct TMDBCredits: Decodable {
+    let cast: [Lossy<TMDBCastMember>]?
     let crew: [Lossy<TMDBCrewMember>]?
 }
 

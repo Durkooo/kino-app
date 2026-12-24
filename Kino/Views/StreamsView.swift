@@ -92,12 +92,9 @@ struct StreamsView: View {
                     HStack(alignment: .top, spacing: 14) {
                         badge(item.lang)
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(item.stream.name ?? "Stream").font(.headline)
-                            if let t = item.stream.title ?? item.stream.description {
-                                Text(t).font(.caption).foregroundStyle(.secondary).lineLimit(4)
-                            }
-                            Text([item.details, item.addonName].compactMap { $0 }.joined(separator: " · "))
-                                .font(.caption2).foregroundStyle(.secondary)
+                            Text(item.summary).font(.headline)
+                            Text(item.addonName).font(.caption).foregroundStyle(.secondary)
+                            Text(item.originalText).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
                         }
                     }
                 }

@@ -82,7 +82,7 @@ struct SimilarMoviesSection: View {
     }
 }
 
-/// Obrazovka po dopozerní filmu.
+/// Obrazovka po dopozeraní filmu.
 struct PostWatchSheet: View {
     let target: PlaybackTarget
     let onSelect: (MetaItem) -> Void
