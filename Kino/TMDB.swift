@@ -18,6 +18,7 @@ struct TMDBItem: Decodable, Identifiable, Hashable {
     let mediaType: String?
     let firstAirDate: String?
     let overview: String?
+    let originalLanguage: String?
 
     enum CodingKeys: String, CodingKey {
         case id, title, name, overview
@@ -25,6 +26,7 @@ struct TMDBItem: Decodable, Identifiable, Hashable {
         case firstAirDate = "first_air_date"
         case originalTitle = "original_title"
         case originalName = "original_name"
+        case originalLanguage = "original_language"
         case posterPath = "poster_path"
         case genreIds = "genre_ids"
         case releaseDate = "release_date"
@@ -138,14 +140,17 @@ final class TMDBStore: ObservableObject {
     @Published private(set) var credential: String
     let region: String
 
-    private let key = "tmdbCredential.v1"
+    private nonisolated static let key = "tmdbCredential.v1"
+    private var key: String { Self.key }
+    /// Uložený kľúč pre hľadanie zdrojov, ktoré beží mimo hlavného vlákna.
+    nonisolated static var savedCredential: String { UserDefaults.standard.string(forKey: key) ?? "" }
     private let kvs = NSUbiquitousKeyValueStore.default
     private var observer: NSObjectProtocol?
 
     var hasCredential: Bool { !credential.isEmpty }
 
     init() {
-        credential = UserDefaults.standard.string(forKey: key) ?? ""
+        credential = Self.savedCredential
         region = Locale.current.region?.identifier ?? "SK"
 
         observer = NotificationCenter.default.addObserver(

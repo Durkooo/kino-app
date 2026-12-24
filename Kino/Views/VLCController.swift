@@ -47,6 +47,10 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     var onEnded: (() -> Void)?
     /// Zdroj nejde alebo vypadol: pozícia, od ktorej treba pokračovať, a koľko sekúnd sa z neho prehralo.
     var onFailure: ((_ position: Double, _ played: Double) -> Void)?
+    #if os(tvOS)
+    /// Pri niektorých súboroch sa počet snímok zistí až o chvíľu, preto viac pokusov (po pol sekunde).
+    private var displayTries = 10
+    #endif
     private var nearEndFired = false
     private var ended = false
     /// Po skoku VLC ešte chvíľu hlási starý čas; dovtedy ukazujeme cieľ, aby bežec neposkakoval.
@@ -356,6 +360,9 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         let playing = player.isPlaying
         if playing != isPlaying { isPlaying = playing }
         if playing && audioTracks.isEmpty { refreshTracks() }
+        #if os(tvOS)
+        if playing && didResume && displayTries > 0 { matchDisplay() }
+        #endif
         if duration > 60, position / duration >= 0.95, !nearEndFired {
             nearEndFired = true
             onNearEnd?()
@@ -364,6 +371,26 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         watchForStall(playing: playing)
         if playing && !ended { onPlayingTick?() }
     }
+
+    #if os(tvOS)
+    /// Prispôsobí telku počtu snímok filmu. Kým je pri tom čierna, film počká.
+    private func matchDisplay() {
+        displayTries -= 1
+        let tracks = (player.media?.tracksInformation as? [[String: Any]]) ?? []
+        guard let video = tracks.first(where: { $0[VLCMediaTracksInformationType] as? String == VLCMediaTracksInformationTypeVideo }),
+              let count = (video[VLCMediaTracksInformationFrameRate] as? NSNumber)?.doubleValue,
+              let per = (video[VLCMediaTracksInformationFrameRateDenominator] as? NSNumber)?.doubleValue, per > 0,
+              let fps = FrameRate.snap(count / per) else { return }
+        displayTries = 0
+        Task { @MainActor in
+            guard await DisplayMatcher.match(fps), timer != nil, !ended else { return }
+            let wasPlaying = player.isPlaying
+            if wasPlaying { player.pause() }
+            await DisplayMatcher.waitUntilReady()
+            if wasPlaying && timer != nil && !ended { player.play() }
+        }
+    }
+    #endif
 
     /// VLC pri mŕtvom serveri často nenahlási chybu, len stojí.
     private func watchForStall(playing: Bool) {

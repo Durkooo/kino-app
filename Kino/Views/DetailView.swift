@@ -8,10 +8,13 @@ struct DetailView: View {
     @EnvironmentObject var library: LibraryStore
     @EnvironmentObject var tmdb: TMDBStore
     @State private var meta: MetaItem?
-    /// Slovenský (alebo český) popis z TMDB.
-    @State private var overview: String?
+    /// Slovenský (alebo český) názov a popis z TMDB.
+    @State private var local: LocalTitle?
+    @State private var localChecked = false
     @State private var season: Int?
     @State private var target: PlaybackTarget?
+    /// Neodvysielaná časť, na ktorú si klikol.
+    @State private var tooEarly: (episode: Video, airs: String?)?
     @State private var similarOpened: MetaItem?
     @State private var person: Person?
     #if !os(tvOS)
@@ -22,6 +25,20 @@ struct DetailView: View {
     private var videos: [Video] { shown.videos ?? [] }
     private var releaseYear: Int? {
         shown.releaseInfo.flatMap { Int($0.prefix(4)) }
+    }
+    /// Kým sa slovenský názov zisťuje, ostáva ten, na ktorý si klikol.
+    private var title: String {
+        local?.name ?? (localChecked || item.name.isEmpty ? shown.name : item.name)
+    }
+    /// Názov z addonu pod slovenským, ak je iný.
+    private var secondName: String? {
+        guard local?.name != nil, SourceBridge.normalize(shown.name) != SourceBridge.normalize(title) else { return nil }
+        return shown.name
+    }
+    private var listItem: MetaItem {
+        var m = shown.forList
+        m.name = title
+        return m
     }
     private var isSeries: Bool { shown.type == "series" && !videos.isEmpty }
 
@@ -48,13 +65,22 @@ struct DetailView: View {
         }
         .background { backdrop }
         .navigationDestination(item: $target) { StreamsView(target: $0) }
+        .alert("Táto časť ešte nevyšla",
+               isPresented: Binding(get: { tooEarly != nil }, set: { if !$0 { tooEarly = nil } }),
+               presenting: tooEarly) { e in
+            Button("Zavrieť", role: .cancel) {}
+            Button("Hľadať aj tak") { start(episode: e.episode) }
+        } message: { e in
+            Text(airLabel(e.airs))
+        }
         .navigationDestination(item: $similarOpened) { DetailView(item: $0) }
         .navigationDestination(item: $person) { PersonView(person: $0) }
         .task(id: item.id) {
             meta = await addons.meta(type: item.type, id: item.id)
         }
         .task(id: item.id + tmdb.credential) {
-            overview = await TMDBClient.localizedOverview(imdbID: item.id, credential: tmdb.credential)
+            local = await LocalTitles.shared.title(imdbID: item.id, credential: tmdb.credential)
+            localChecked = true
         }
     }
 
@@ -115,16 +141,19 @@ struct DetailView: View {
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text(shown.name).font(.largeTitle.bold())
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title).font(.largeTitle.bold())
+                if let secondName { Text(secondName).font(.title3).foregroundStyle(.secondary) }
+            }
             Text(infoLine).font(.headline).foregroundStyle(.secondary)
-            if let d = overview ?? shown.description {
+            if let d = local?.overview ?? shown.description {
                 Text(d).font(.body).lineLimit(6)
             }
             HStack(spacing: Metrics.spacing) {
                 Button { play() } label: {
                     Label(playLabel, systemImage: "play.fill")
                 }
-                Button { library.toggle(shown) } label: {
+                Button { library.toggle(listItem) } label: {
                     Label(library.contains(shown) ? "V zozname" : "Do zoznamu",
                           systemImage: library.contains(shown) ? "checkmark" : "plus")
                 }
@@ -155,8 +184,11 @@ struct DetailView: View {
                     .padding(.vertical, 20)
                 }
             }
+            let upcoming = Episodes.upcoming(in: episodes)
             ForEach(episodes) { ep in
-                Button { start(episode: ep) } label: {
+                let waits = upcoming.keys.contains(ep.id)
+                let airs = upcoming[ep.id] ?? nil
+                Button { if waits { tooEarly = (ep, airs) } else { start(episode: ep) } } label: {
                     HStack(spacing: Metrics.spacing) {
                         AsyncImage(url: ep.thumbnail.flatMap(URL.init(string:))) { phase in
                             if case .success(let img) = phase {
@@ -167,24 +199,31 @@ struct DetailView: View {
                         }
                         .frame(width: Metrics.thumbW, height: Metrics.thumbH)
                         .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .opacity(waits ? 0.35 : 1)
 
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("\(ep.episodeNumber). \(ep.displayTitle)").font(.headline)
-                            if let o = ep.overview { Text(o).font(.caption).lineLimit(2).foregroundStyle(.secondary) }
+                            Text("\(ep.episodeNumber). \(ep.displayTitle)").font(.headline).opacity(waits ? 0.55 : 1)
+                            if waits {
+                                Label(airLabel(airs), systemImage: "calendar").font(.caption).foregroundStyle(.secondary)
+                            } else if let o = ep.overview {
+                                Text(o).font(.caption).lineLimit(2).foregroundStyle(.secondary)
+                            }
                         }
                         Spacer()
-                        if let p = library.progress[ep.id] {
-                            if p.isWatched {
-                                Image(systemName: "checkmark.circle.fill")
-                            } else if p.position > 30 {
-                                ProgressView(value: p.fraction).frame(width: Metrics.thumbW / 2)
-                            }
+                        if library.isWatched(ep.id) {
+                            Image(systemName: "checkmark.circle.fill")
+                        } else if let p = library.progress[ep.id], p.position > 30 {
+                            ProgressView(value: p.fraction).frame(width: Metrics.thumbW / 2)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
+    }
+
+    private func airLabel(_ day: String?) -> String {
+        day.map { "Vysiela sa \($0)" } ?? "Dátum vysielania zatiaľ nie je známy"
     }
 
     // MARK: Akcie
@@ -216,12 +255,14 @@ struct DetailView: View {
             }
         } else {
             target = PlaybackTarget(metaId: item.id, type: shown.type, name: shown.name, poster: shown.poster,
-                                    videoId: item.id, season: nil, episode: nil, year: releaseYear)
+                                    videoId: item.id, season: nil, episode: nil,
+                                    year: releaseYear ?? local?.year, localName: local?.name)
         }
     }
 
     private func start(episode ep: Video) {
         target = PlaybackTarget(metaId: item.id, type: shown.type, name: shown.name, poster: shown.poster,
-                                videoId: ep.id, season: ep.season ?? 1, episode: ep.episodeNumber, year: releaseYear)
+                                videoId: ep.id, season: ep.season ?? 1, episode: ep.episodeNumber,
+                                year: releaseYear ?? local?.year, localName: local?.name)
     }
 }

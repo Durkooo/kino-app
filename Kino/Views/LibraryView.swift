@@ -2,6 +2,7 @@ import SwiftUI
 
 struct LibraryView: View {
     @EnvironmentObject var library: LibraryStore
+    @EnvironmentObject var dubbing: DubbingWatch
     @State private var resume: PlaybackTarget?
     @State private var opened: MetaItem?
     @State private var openedEntry: CalendarEntry?
@@ -16,7 +17,7 @@ struct LibraryView: View {
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity).padding(.top, 100)
                     } else {
-                        PosterRow(title: "Môj zoznam", items: library.watchlist)
+                        PosterRow(title: "Môj zoznam", items: library.watchlist) { Dubbing.caption(dubbing.records[$0.id]) }
                     }
                     SeriesCalendar { openedEntry = $0 }
                 }

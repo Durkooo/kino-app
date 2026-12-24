@@ -84,6 +84,9 @@ struct PlayerRouter: View {
         .onDisappear {
             switchTask?.cancel()
             prepared?.task.cancel()
+            #if os(tvOS)
+            DisplayMatcher.reset()
+            #endif
         }
         #if os(iOS)
         .onAppear { PlayerOrientation.enterPlayer() }
@@ -245,7 +248,7 @@ struct PlayerRouter: View {
     private func findSource(for t: PlaybackTarget, hint: SourceHint) async -> NextSource? {
         let r = await addons.streams(for: t) { groups, late in
             let ranked = RankedStreams.build(from: groups)
-            return ranked.hasCloseMatch(to: hint) || (late && !ranked.items.isEmpty)
+            return ranked.hasCloseMatch(to: hint) || (late && ranked.pick(like: hint) != nil)
         }
         let ranked = RankedStreams.build(from: r.groups)
         guard let best = ranked.pick(like: hint) else { return nil }

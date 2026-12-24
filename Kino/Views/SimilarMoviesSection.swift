@@ -93,7 +93,7 @@ struct PostWatchSheet: View {
             VStack(alignment: .leading, spacing: 28) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("🎉 Dopozerané!").font(.largeTitle.bold())
-                    Text("Gratulujeme, „\(target.name)“ máš za sebou. Čo takto ďalej?")
+                    Text("Gratulujeme, „\(target.title)“ máš za sebou. Čo takto ďalej?")
                         .font(.headline).foregroundStyle(.secondary)
                 }
                 SimilarMoviesSection(imdbID: target.metaId, title: "Podobné filmy", onSelect: onSelect)

@@ -104,6 +104,7 @@ struct PosterView: View {
 struct PosterRow: View {
     let title: String
     let items: [MetaItem]
+    var caption: (MetaItem) -> String? = { _ in nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -111,10 +112,10 @@ struct PosterRow: View {
                 .font(.title3.bold())
                 .padding(.leading, Metrics.edge)
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: Metrics.spacing) {
+                LazyHStack(alignment: .top, spacing: Metrics.spacing) {
                     ForEach(items) { item in
                         NavigationLink(value: item) {
-                            PosterView(title: item.name, url: item.poster)
+                            PosterView(title: item.name, url: item.poster, caption: caption(item))
                         }
                         .posterButtonStyle()
                     }
@@ -143,7 +144,7 @@ struct ResumeRow: View {
                     LazyHStack(alignment: .top, spacing: Metrics.spacing) {
                         ForEach(items) { item in
                             Button { onPlay(item) } label: {
-                                PosterView(title: item.target.name, url: item.target.poster,
+                                PosterView(title: item.target.title, url: item.target.poster,
                                            progress: item.fraction, caption: item.caption)
                             }
                             .posterButtonStyle()
@@ -171,9 +172,8 @@ struct NewEpisodesRow: View {
     @EnvironmentObject private var library: LibraryStore
 
     private var items: [NewEpisodeItem] {
-        let watched = Set(library.progress.values.filter(\.isWatched).map(\.videoId))
-        return NewEpisodes.items(from: model.news, watched: watched.union(model.hidden),
-                                 offered: Set(library.continueWatching.map(\.target.videoId)))
+        NewEpisodes.items(from: model.news, watched: library.watchedIDs.union(model.hidden),
+                          offered: Set(library.continueWatching.map(\.target.videoId)))
     }
 
     var body: some View {
@@ -205,5 +205,52 @@ struct NewEpisodesRow: View {
             }
         }
         .refreshesEpisodes()
+    }
+}
+
+/// „Pribudol dabing“: filmy z Môjho zoznamu, ktoré sa medzičasom objavili po slovensky alebo česky.
+struct DubbedRow: View {
+    let onOpen: (MetaItem) -> Void
+    @EnvironmentObject private var watch: DubbingWatch
+    @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var addons: AddonStore
+    @Environment(\.scenePhase) private var phase
+
+    private struct Key: Equatable {
+        let films: [String], addons: [String], active: Bool
+    }
+
+    var body: some View {
+        let watched = library.watchedIDs
+        let films = Dubbing.news(library.watchlist, records: watch.records, watched: watched)
+        let waiting = library.watchlist.filter { $0.type == "movie" && !watched.contains($0.id) }
+        // VStack ostáva aj prázdny, inak by sa `.task` nespustilo.
+        VStack(alignment: .leading, spacing: 0) {
+            if !films.isEmpty {
+                Text("Pribudol dabing")
+                    .font(.title3.bold())
+                    .padding(.leading, Metrics.edge)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: Metrics.spacing) {
+                        ForEach(films) { f in
+                            Button { onOpen(f.meta) } label: {
+                                PosterView(title: f.meta.name, url: f.meta.poster, caption: f.caption)
+                            }
+                            .posterButtonStyle()
+                            .contextMenu {
+                                Button { onOpen(f.meta) } label: { Label("Detail", systemImage: "info.circle") }
+                                Button(role: .destructive) { watch.hide(f.id) } label: { Label("Skryť", systemImage: "eye.slash") }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, Metrics.edge)
+                    .padding(.vertical, Metrics.spacing)
+                }
+            }
+        }
+        .task(id: Key(films: waiting.map(\.id).sorted(), addons: addons.addons.map(\.id), active: phase == .active)) {
+            guard phase == .active else { return }
+            await watch.refresh(films: waiting, addons: addons.addons)
+        }
     }
 }

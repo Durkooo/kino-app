@@ -191,12 +191,16 @@ final class AddonStore: ObservableObject {
 
     nonisolated static func streams(from addon: InstalledAddon, for target: PlaybackTarget) async -> SourceBridge.Result {
         let type = target.type, id = target.videoId
-        if addon.manifest.supports(resource: "stream", type: type, id: id),
-           let s = try? await AddonClient.streams(addon, type: type, id: id), !s.isEmpty {
-            return SourceBridge.Result(streams: s)
+        var failed = false
+        if addon.manifest.supports(resource: "stream", type: type, id: id) {
+            let s = try? await AddonClient.streams(addon, type: type, id: id)
+            if let s, !s.isEmpty { return SourceBridge.Result(streams: s) }
+            failed = s == nil
         }
-        guard id.hasPrefix("tt") else { return SourceBridge.Result() }
-        return await SourceBridge.resolve(addon: addon, target: target)
+        guard id.hasPrefix("tt") else { return SourceBridge.Result(failed: failed) }
+        var r = await SourceBridge.resolve(addon: addon, target: target)
+        if failed { r.failed = true }
+        return r
     }
 
     func streams(type: String, id: String) async -> [StreamGroup] {
@@ -234,13 +238,18 @@ struct WatchProgress: Codable, Hashable {
     var next: NextEpisode?
     /// Používateľ položku odstránil z „Pokračovať v pozeraní“ (pozícia ostáva).
     var dismissed: Bool?
+    var localName: String?
 
+    var title: String { localName ?? name }
     var fraction: Double { duration > 0 ? min(position / duration, 1) : 0 }
-    var isWatched: Bool { fraction >= 0.95 }
+    /// Dopozerané. Film aj vtedy, keď si ho zavrel počas záverečných titulkov.
+    var isWatched: Bool {
+        fraction >= 0.95 || type == "movie" && fraction >= 0.9 && duration - position <= 600
+    }
 
     var target: PlaybackTarget {
         PlaybackTarget(metaId: metaId, type: type, name: name, poster: poster,
-                       videoId: videoId, season: season, episode: episode, year: year)
+                       videoId: videoId, season: season, episode: episode, year: year, localName: localName)
     }
 }
 
@@ -264,24 +273,41 @@ struct ResumeItem: Identifiable, Hashable {
         return parts.joined(separator: " · ")
     }
 
-    var meta: MetaItem { MetaItem(id: target.metaId, type: target.type, name: target.name, poster: target.poster) }
+    var meta: MetaItem { MetaItem(id: target.metaId, type: target.type, name: target.title, poster: target.poster) }
 }
 
 @MainActor
 final class LibraryStore: ObservableObject {
     @Published private(set) var watchlist: [MetaItem] = []
     @Published private(set) var progress: [String: WatchProgress] = [:]
+    /// Staršie dopozerané videá, z ktorých ostala už len fajka.
+    @Published private(set) var archive: Set<String> = []
+    private var archiveOrder: [String] = []
 
-    private let listKey = "watchlist.v1"
+    private var list = SyncedList()
+    private let listKey = "watchlist.v2"
+    /// Celý zoznam pre staršie verzie appky. Náš zápis sa končí novým riadkom, ich nie.
+    private let oldListKey = "watchlist.v1"
+    /// Čo sme staršej verzii poslali naposledy.
+    private let oldBaseKey = "watchlist.v1.base"
+    private static let ourMark: UInt8 = 0x0A
     private let progressKey = "progress.v1"
+    private let archiveKey = "watched.v1"
     private let kvs = NSUbiquitousKeyValueStore.default
     private var observer: NSObjectProtocol?
     private var lastProgressPush = Date.distantPast
 
     init() {
         let d = UserDefaults.standard
-        if let data = d.data(forKey: listKey), let v = try? JSONDecoder().decode([MetaItem].self, from: data) { watchlist = v }
-        if let data = d.data(forKey: progressKey), let v = try? JSONDecoder().decode([String: WatchProgress].self, from: data) { progress = v }
+        if let v = Self.decode([SyncedList.Entry].self, d.data(forKey: listKey)) {
+            list = SyncedList(v)
+        } else if let v = Self.decode([MetaItem].self, d.data(forKey: oldListKey)) {
+            list = SyncedList(legacy: v)
+        }
+        watchlist = list.items
+        progress = Self.decode([String: WatchProgress].self, d.data(forKey: progressKey)) ?? [:]
+        archiveOrder = d.stringArray(forKey: archiveKey) ?? []
+        archive = Set(archiveOrder)
 
         observer = NotificationCenter.default.addObserver(
             forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification, object: kvs, queue: .main
@@ -290,18 +316,28 @@ final class LibraryStore: ObservableObject {
         }
         kvs.synchronize()
         pullFromCloud()
+        for k in History.staleKeys(Array(d.dictionaryRepresentation().keys), keeping: Set(progress.keys)) { d.removeObject(forKey: k) }
     }
 
-    func contains(_ item: MetaItem) -> Bool { watchlist.contains { $0.id == item.id } }
+    func contains(_ item: MetaItem) -> Bool { list.contains(item.id) }
 
     func toggle(_ item: MetaItem) {
-        if let i = watchlist.firstIndex(where: { $0.id == item.id }) {
-            watchlist.remove(at: i)
-        } else {
-            watchlist.insert(MetaItem(id: item.id, type: item.type, name: item.name, poster: item.poster), at: 0)
-        }
-        saveLocal()
+        if contains(item) { list.remove(item.id) } else { list.add(item) }
+        saveList()
         pushWatchlist()
+    }
+
+    func isWatched(_ videoId: String) -> Bool { progress[videoId]?.isWatched ?? archive.contains(videoId) }
+
+    /// Dopozerané časti a filmy.
+    var watchedIDs: Set<String> {
+        archive.subtracting(progress.keys).union(progress.values.filter(\.isWatched).map(\.videoId))
+    }
+
+    /// Všetko, čo si pozeral alebo máš v zozname (IMDb ID titulov).
+    var knownTitles: Set<String> {
+        Set(watchlist.map(\.id)).union(progress.values.map(\.metaId))
+            .union(archive.map { String($0.prefix { $0 != ":" }) })
     }
 
     func record(target: PlaybackTarget, position: Double, duration: Double,
@@ -312,8 +348,8 @@ final class LibraryStore: ObservableObject {
             videoId: target.videoId, metaId: target.metaId, type: target.type, name: target.name,
             poster: target.poster, position: position, duration: duration, updated: Date(),
             season: target.season, episode: target.episode, year: target.year ?? old?.year,
-            source: source ?? old?.source, next: next ?? old?.next)
-        saveLocal()
+            source: source ?? old?.source, next: next ?? old?.next, localName: target.localName ?? old?.localName)
+        saveProgress()
         if Date().timeIntervalSince(lastProgressPush) > 30 { pushProgress() }
     }
 
@@ -369,7 +405,7 @@ final class LibraryStore: ObservableObject {
         let since = Date().addingTimeInterval(-180 * 86_400)
         for p in progress.values.sorted(by: { $0.updated > $1.updated }) where p.type == "series" {
             guard seen.insert(p.metaId).inserted, p.updated > since, p.dismissed != true else { continue }
-            out.append(MetaItem(id: p.metaId, type: p.type, name: p.name, poster: p.poster))
+            out.append(MetaItem(id: p.metaId, type: p.type, name: p.title, poster: p.poster))
         }
         return Array(out.prefix(40))
     }
@@ -380,7 +416,7 @@ final class LibraryStore: ObservableObject {
         p.dismissed = true
         p.updated = Date()
         progress[p.videoId] = p
-        saveLocal()
+        saveProgress()
         pushProgress()
     }
 
@@ -395,17 +431,57 @@ final class LibraryStore: ObservableObject {
 
     // MARK: Ukladanie a iCloud
 
-    private func saveLocal() {
+    private static func decode<T: Decodable>(_ type: T.Type, _ data: Data?) -> T? {
+        data.flatMap { try? JSONDecoder().decode(type, from: $0) }
+    }
+
+    private func saveList() {
+        if watchlist != list.items { watchlist = list.items }
+        if let data = try? JSONEncoder().encode(list.shared) { UserDefaults.standard.set(data, forKey: listKey) }
+    }
+
+    private func saveProgress() {
         let d = UserDefaults.standard
-        if let data = try? JSONEncoder().encode(watchlist) { d.set(data, forKey: listKey) }
+        if let r = History.compact(progress) {
+            progress = r.keep
+            let added = Set(r.watched)
+            archiveOrder = Array((archiveOrder.filter { !added.contains($0) } + r.watched).suffix(6000))
+            archive = Set(archiveOrder)
+            d.set(archiveOrder, forKey: archiveKey)
+        }
         if let data = try? JSONEncoder().encode(progress) { d.set(data, forKey: progressKey) }
     }
 
     private func pushWatchlist() {
-        if let data = try? JSONEncoder().encode(Array(watchlist.prefix(150))) {
-            kvs.set(data, forKey: listKey)
-            kvs.synchronize()
+        let old = Array(list.items.prefix(150))
+        guard let new = try? JSONEncoder().encode(list.shared), var forOld = try? JSONEncoder().encode(old) else { return }
+        forOld.append(Self.ourMark)
+        kvs.set(new, forKey: listKey)
+        kvs.set(forOld, forKey: oldListKey)
+        UserDefaults.standard.set(old.map(\.id), forKey: oldBaseKey)
+        kvs.synchronize()
+    }
+
+    private func pullWatchlist() {
+        let cloud = Self.decode([SyncedList.Entry].self, kvs.data(forKey: listKey)).map { SyncedList($0) }
+        if let cloud { list.merge(cloud) }
+
+        // Na druhom zariadení môže ešte bežať staršia verzia, ktorá pozná len celý zoznam.
+        var fromOld: [MetaItem]?
+        if let data = kvs.data(forKey: oldListKey), data.last != Self.ourMark { fromOld = Self.decode([MetaItem].self, data) }
+        if let fromOld {
+            if let base = UserDefaults.standard.stringArray(forKey: oldBaseKey) {
+                list.applyLegacyEdits(fromOld, base: Set(base))
+            } else if cloud == nil {
+                list = SyncedList(legacy: fromOld)
+            } else {
+                list.merge(SyncedList(legacy: fromOld))
+            }
         }
+
+        saveList()
+        // Čo v iCloude chýba (druhé zariadenie medzitým zapísalo svoje), treba doplniť.
+        if fromOld != nil || cloud?.shared ?? [] != list.shared { pushWatchlist() }
     }
 
     private func pushProgress() {
@@ -419,16 +495,12 @@ final class LibraryStore: ObservableObject {
     }
 
     private func pullFromCloud() {
-        if let data = kvs.data(forKey: listKey),
-           let remote = try? JSONDecoder().decode([MetaItem].self, from: data) {
-            watchlist = remote
-        }
-        if let data = kvs.data(forKey: progressKey),
-           let remote = try? JSONDecoder().decode([String: WatchProgress].self, from: data) {
+        pullWatchlist()
+        if let remote = Self.decode([String: WatchProgress].self, kvs.data(forKey: progressKey)) {
             for (k, v) in remote where (progress[k]?.updated ?? .distantPast) < v.updated {
                 progress[k] = v
             }
         }
-        saveLocal()
+        saveProgress()
     }
 }

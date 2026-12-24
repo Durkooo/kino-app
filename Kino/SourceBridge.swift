@@ -7,6 +7,8 @@ enum SourceBridge {
         var streams: [StreamItem] = []
         /// Krátke vysvetlenie, keď nič nenašlo (zobrazí sa pod zoznamom zdrojov).
         var note: String?
+        /// Niektorá otázka zlyhala, takže prázdny výsledok neznamená, že addon titul nemá.
+        var failed = false
     }
 
     static func streams(addon: InstalledAddon, target: PlaybackTarget) async -> [StreamItem] {
@@ -17,20 +19,39 @@ enum SourceBridge {
         guard let cat = (addon.manifest.catalogs ?? []).first(where: { $0.type == target.type && $0.isSearchCatalog }) else {
             return Result(note: "addon nemá vyhľadávanie")
         }
-        var hit: MetaItem?
+        var names = [target.name]
+        var year = target.year
+        var results: [MetaItem] = []
+        var asked = Set<String>()
         var failed = false
-        for q in queries(for: target.name) {
+
+        func ask(_ query: String) async -> MetaItem? {
+            guard asked.count < 6, asked.insert(normalize(query)).inserted else { return nil }
             do {
-                let hits = try await AddonClient.catalog(addon, cat, search: q)
-                if let m = bestMatch(in: hits, target: target) { hit = m; break }
+                let found = try await AddonClient.catalog(addon, cat, search: query)
+                results += found
+                return exactMatch(in: found, names: names, year: year)
             } catch {
                 failed = true
+                return nil
             }
         }
-        guard let hit else {
-            let y = target.year.map { " (\($0))" } ?? ""
-            return Result(note: failed ? "addon neodpovedal pri hľadaní „\(target.name)“"
-                                       : "„\(target.name)“\(y) sa v addone nenašlo")
+
+        // Kým addon hľadá podľa názvu, ktorý máme, zistia sa aj ostatné: Kolya je v ňom len ako Kolja.
+        let info = Task { await LocalTitles.shared.title(imdbID: target.metaId, credential: TMDBStore.savedCredential) }
+        // Bez roka by sa mohol nájsť starší film s rovnakým názvom.
+        if year == nil { year = await info.value?.year }
+        var hit = await ask(target.name)
+        if hit == nil {
+            names += await info.value?.names ?? []
+            hit = exactMatch(in: results, names: names, year: year)
+            let queries = names + names.flatMap(shortened)
+            for q in queries where hit == nil && !Task.isCancelled { hit = await ask(q) }
+        }
+        guard let hit = hit ?? looseMatch(in: results, names: names, year: year) else {
+            let y = year.map { " (\($0))" } ?? ""
+            return Result(note: failed ? "addon neodpovedal pri hľadaní „\(target.title)“"
+                                       : "„\(target.title)“\(y) sa v addone nenašlo", failed: failed)
         }
 
         if target.type == "series" {
@@ -38,26 +59,18 @@ enum SourceBridge {
                   let meta = try? await AddonClient.meta(addon, type: "series", id: hit.id),
                   let video = meta.videos?.first(where: { ($0.season ?? 1) == s && $0.episodeNumber == e })
             else { return Result(note: "seriál nájdený, ale epizóda S\(target.season ?? 0)E\(target.episode ?? 0) nie") }
-            let st = (try? await AddonClient.streams(addon, type: "series", id: video.id)) ?? []
-            return Result(streams: st, note: st.isEmpty ? "epizóda nájdená, ale bez zdrojov" : nil)
+            let st = try? await AddonClient.streams(addon, type: "series", id: video.id)
+            return Result(streams: st ?? [], note: st?.isEmpty == false ? nil : "epizóda nájdená, ale bez zdrojov", failed: st == nil)
         }
-        let st = (try? await AddonClient.streams(addon, type: target.type, id: hit.id)) ?? []
-        return Result(streams: st, note: st.isEmpty ? "film nájdený („\(hit.name)“), ale bez zdrojov" : nil)
+        let st = try? await AddonClient.streams(addon, type: target.type, id: hit.id)
+        return Result(streams: st ?? [], note: st?.isEmpty == false ? nil : "film nájdený („\(hit.name)“), ale bez zdrojov", failed: st == nil)
     }
 
-    /// Hľadané frázy: celý názov, potom skrátené (pred dvojbodkou / pomlčkou, bez úvodného "The").
-    static func queries(for name: String) -> [String] {
-        var out: [String] = []
-        func add(_ s: String) {
-            let t = s.trimmingCharacters(in: .whitespaces)
-            if t.count >= 2 && !out.contains(where: { normalize($0) == normalize(t) }) { out.append(t) }
-        }
-        add(name)
-        for sep in [":", " - ", " – "] {
-            if let r = name.range(of: sep) { add(String(name[..<r.lowerBound])) }
-        }
-        if name.lowercased().hasPrefix("the ") { add(String(name.dropFirst(4))) }
-        return out
+    /// Kratšie podoby názvu: pred dvojbodkou / pomlčkou a bez úvodného „The“.
+    static func shortened(_ name: String) -> [String] {
+        var out = [":", " - ", " – "].compactMap { sep in name.range(of: sep).map { String(name[..<$0.lowerBound]) } }
+        if name.lowercased().hasPrefix("the ") { out.append(String(name.dropFirst(4))) }
+        return out.map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.count >= 2 }
     }
 
     // MARK: Párovanie názvov
@@ -84,26 +97,27 @@ enum SourceBridge {
         return (titles, year)
     }
 
-    static func bestMatch(in items: [MetaItem], target: PlaybackTarget) -> MetaItem? {
-        let want = normalize(target.name)
-        guard !want.isEmpty else { return nil }
+    /// Rovnaký názov (ktorýkoľvek zo známych) a rok najviac o jeden vedľa.
+    static func exactMatch(in items: [MetaItem], names: [String], year: Int?) -> MetaItem? {
+        let want = Set(names.map(normalize)).subtracting([""])
         let candidates = items.filter { item in
             let p = parse(item.name)
-            guard p.titles.contains(where: { normalize($0) == want }) else { return false }
-            if let ty = target.year, let y = p.year { return abs(ty - y) <= 1 }
+            guard p.titles.contains(where: { want.contains(normalize($0)) }) else { return false }
+            if let year, let y = p.year { return abs(year - y) <= 1 }
             return true
         }
         // Presná zhoda roka má prednosť.
-        if let ty = target.year, let exact = candidates.first(where: { parse($0.name).year == ty }) { return exact }
-        if let c = candidates.first { return c }
+        return candidates.first { year != nil && parse($0.name).year == year } ?? candidates.first
+    }
 
-        // Voľnejšia zhoda: názov začína/obsahuje hľadaný, ale len pri presnom roku (a dosť dlhom názve).
-        guard let ty = target.year, want.count >= 5 else { return nil }
+    /// Názov sa začína hľadaným alebo naopak, ale len pri presnom roku a dosť dlhom názve.
+    static func looseMatch(in items: [MetaItem], names: [String], year: Int?) -> MetaItem? {
+        guard let year else { return nil }
+        let want = names.map(normalize).filter { $0.count >= 5 }
         return items.first { item in
             let p = parse(item.name)
-            return p.year == ty && p.titles.contains { t in
-                let n = normalize(t)
-                return n.hasPrefix(want) || want.hasPrefix(n) && n.count >= 5
+            return p.year == year && p.titles.map(normalize).contains { n in
+                want.contains { n.hasPrefix($0) || $0.hasPrefix(n) && n.count >= 5 }
             }
         }
     }

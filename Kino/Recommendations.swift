@@ -7,6 +7,7 @@ struct RecommendedTitle: Codable, Hashable, Identifiable {
     var originalTitle: String?
     var poster: String?
     var year: Int?
+    var imdbID: String? = nil
 
     var id: String { "\(isMovie ? "movie" : "tv")-\(tmdbID)" }
     var caption: String { [isMovie ? "Film" : "Seriál", year.map(String.init)].compactMap { $0 }.joined(separator: " · ") }
@@ -29,7 +30,7 @@ enum Recommendations {
             guard isMovie || p.type == "series" else { continue }
             guard isMovie ? p.fraction >= 0.6 : p.isWatched, p.dismissed != true || p.isWatched else { continue }
             guard seen.insert(p.metaId).inserted else { continue }
-            out.append(RecommendationSeed(imdbID: p.metaId, name: p.name, isMovie: isMovie))
+            out.append(RecommendationSeed(imdbID: p.metaId, name: p.title, isMovie: isMovie))
             if out.count == limit { break }
         }
         return out
@@ -45,16 +46,18 @@ enum Recommendations {
         return Array(out.prefix(limit))
     }
 
-    /// Bez toho, čo si už pozeral alebo máš v zozname. História má IMDb ID, odporúčania TMDB ID,
-    /// preto sa porovnáva názov a rok.
-    static func visible(_ list: [RecommendedTitle], progress: [WatchProgress], watchlist: [MetaItem], limit: Int = 20) -> [RecommendedTitle] {
+    /// Bez toho, čo si už pozeral alebo máš v zozname. Rozhoduje IMDb ID (`seen`); keď ho TMDB nevrátil,
+    /// porovná sa názov a rok.
+    static func visible(_ list: [RecommendedTitle], seen: Set<String>, progress: [WatchProgress], watchlist: [MetaItem],
+                        limit: Int = 20) -> [RecommendedTitle] {
         var known: [String: [Int?]] = [:]
         func key(_ name: String, _ isMovie: Bool) -> String { (isMovie ? "m:" : "s:") + SourceBridge.normalize(name) }
         for p in progress { known[key(p.name, p.type == "movie"), default: []].append(p.type == "movie" ? p.year : nil) }
         for w in watchlist { known[key(w.name, w.type == "movie"), default: []].append(nil) }
 
         let fresh = list.filter { t in
-            !Set([t.title, t.originalTitle].compactMap { $0 }).contains { name in
+            if let id = t.imdbID { return !seen.contains(id) }
+            return !Set([t.title, t.originalTitle].compactMap { $0 }).contains { name in
                 (known[key(name, t.isMovie)] ?? []).contains { year in
                     guard let a = year, let b = t.year else { return true }
                     return abs(a - b) <= 1
@@ -88,6 +91,21 @@ extension TMDBClient {
                              originalTitle: s.item.originalTitle ?? s.item.originalName, poster: s.item.posterURL, year: s.item.year)
         }
     }
+
+    /// Doplní IMDb ID, po desiatich, nech sa TMDB nezahltí.
+    static func withIMDbIDs(_ titles: [RecommendedTitle], credential: String) async -> [RecommendedTitle] {
+        var out = titles
+        for start in stride(from: 0, to: titles.count, by: 10) {
+            await withTaskGroup(of: (Int, String?).self) { group in
+                for i in start..<min(start + 10, titles.count) {
+                    let path = "\(titles[i].isMovie ? "movie" : "tv")/\(titles[i].tmdbID)/external_ids"
+                    group.addTask { (i, (try? await get(TMDBExternalIDs.self, path: path, credential: credential))?.imdbId) }
+                }
+                for await (i, id) in group where id?.isEmpty == false { out[i].imdbID = id }
+            }
+        }
+        return out
+    }
 }
 
 /// Riadok „Pretože si pozeral…“. Pamätá si výsledok, TMDB sa pýta po dopozeraní niečoho nového alebo raz denne.
@@ -104,12 +122,13 @@ final class RecommendationsModel: ObservableObject {
 
     @Published private var cache: Cache?
     private var running = false
-    private let key = "recommendations.v1"
+    private let key = "recommendations.v2"
 
     var titles: [RecommendedTitle] { cache?.titles ?? [] }
     var heading: String { Recommendations.heading(cache?.used ?? []) }
 
     init() {
+        UserDefaults.standard.removeObject(forKey: "recommendations.v1")
         cache = UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(Cache.self, from: $0) }
     }
 
@@ -130,7 +149,9 @@ final class RecommendationsModel: ObservableObject {
         // Pri výpadku ostane posledný známy riadok a skúsi sa to nabudúce.
         guard !Task.isCancelled, lists.allSatisfy({ $0 != nil }) else { return }
         let used = zip(seeds, lists).filter { !($1 ?? []).isEmpty }
-        let c = Cache(made: Date(), asked: seeds, used: used.map(\.0), titles: Recommendations.merge(used.map { $0.1 ?? [] }))
+        let titles = await TMDBClient.withIMDbIDs(Recommendations.merge(used.map { $0.1 ?? [] }), credential: credential)
+        guard !Task.isCancelled else { return }
+        let c = Cache(made: Date(), asked: seeds, used: used.map(\.0), titles: titles)
         cache = c
         if let data = try? JSONEncoder().encode(c) { UserDefaults.standard.set(data, forKey: key) }
     }

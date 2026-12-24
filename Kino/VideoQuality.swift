@@ -23,7 +23,7 @@ enum VideoQuality {
 
     static func detect(_ parts: [String?]) -> Int {
         let text = parts.compactMap { $0 }.joined(separator: " ").lowercased()
-        let t = Set(tokens(text))
+        let t = Set(ReleaseName.tokens(text))
         func has(_ words: String...) -> Bool { words.contains { t.contains($0) } }
 
         // Presné rozlíšenie má prednosť: „4K remaster 1080p“ je Full HD.
@@ -51,7 +51,7 @@ enum VideoQuality {
     /// Bez známej veľkosti vyradíme aspoň neskomprimované kópie diskov (bežne 20 – 40 GB aj v 1080p).
     static func isTooBig(size: Double?, parts: [String?]) -> Bool {
         if let size { return size >= maxSize }
-        let t = Set(tokens(parts.compactMap { $0 }.joined(separator: " ").lowercased()))
+        let t = Set(ReleaseName.tokens(parts.compactMap { $0 }.joined(separator: " ").lowercased()))
         return !t.isDisjoint(with: ["remux", "bdremux", "bdmv", "iso"])
     }
 
@@ -79,9 +79,61 @@ enum VideoQuality {
               let r = Range(m.range(at: 1), in: text) else { return nil }
         return Int(text[r])
     }
+}
 
-    private static func tokens(_ text: String) -> [String] {
+/// Slová v názve súboru: „Matrix.1999.1080p.CZ.mkv“.
+enum ReleaseName {
+    static func tokens(_ text: String) -> [String] {
         text.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+    }
+
+    /// Rok alebo technický údaj; pred ním je názov filmu, za ním už len popis súboru.
+    static func isMarker(_ token: String) -> Bool { isYear(token) || technical.contains(token) }
+
+    static func isYear(_ token: String) -> Bool {
+        token.count == 4 && (token.hasPrefix("19") || token.hasPrefix("20")) && token.allSatisfy(\.isNumber)
+    }
+
+    private static let technical: Set<String> = [
+        "2160p", "1440p", "1080p", "1080i", "1080", "720p", "720i", "720", "576p", "480p", "4k", "uhd", "fhd", "fullhd", "hd", "sd",
+        "web", "webdl", "webrip", "bluray", "bdrip", "brrip", "hdrip", "dvdrip", "dvd", "hdtv", "tvrip",
+        "x264", "x265", "h264", "h265", "hevc", "xvid", "divx",
+    ]
+}
+
+/// Nahrávka z kina: CAM, TS, HDTS, TELESYNC, kinorip…
+enum CinemaRecording {
+    static func detect(_ parts: [String?]) -> Bool {
+        parts.compactMap { $0 }.flatMap { $0.components(separatedBy: .newlines) }.contains { isRecording($0) }
+    }
+
+    private static let certain = try! NSRegularExpression(
+        pattern: #"(?<![a-z0-9])(?:(?:hd|hq)[ .-]?cam(?:[ .-]?rip)?|(?:hd|hq)[ -]?t[sc](?:[ .-]?rip)?|(?:cam|ts)[ .-]?rip|tele[ .-]?(?:sync|cine)|kino[ .-]?(?:rip|zaznam)|(?:zaznam|nahravka|natocen[aeoy]|obraz|rip)[ .-]+[zv][ .-]+kin[aeu])(?![a-z0-9])"#,
+        options: [.caseInsensitive])
+    /// Pri záznamoch z televízie znamená TS formát súboru, nie kameru v kine.
+    private static let broadcast: Set<String> = ["hdtv", "dvb", "dvbt", "dvbs", "dvbt2", "tvrip", "satrip", "iptv", "pvr", "1080i"]
+
+    private static func isRecording(_ raw: String) -> Bool {
+        let line = raw.replacingOccurrences(of: "_", with: " ").folding(options: .diacriticInsensitive, locale: nil)
+        if certain.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil { return true }
+
+        // Samotné „CAM“ a „TS“ môžu byť aj slovom v názve („Nanny Cam“) alebo príponou súboru („film.ts“).
+        let tokens = ReleaseName.tokens(line)
+        let low = tokens.map { $0.lowercased() }
+        let loud = tokens.map { $0 == $0.uppercased() }
+        for (i, t) in low.enumerated() where t == "cam" || t == "ts" || (t == "tc" && loud[i]) {
+            if tokens.count == 1 { return true }
+            if i == 0 { continue }
+            if t == "ts" {
+                let isExtension = i == tokens.count - 1 && line.lowercased().trimmingCharacters(in: .whitespaces).hasSuffix(".ts")
+                if isExtension || low[i - 1] == "video" || !broadcast.isDisjoint(with: low) { continue }
+            }
+            if low[..<i].contains(where: ReleaseName.isMarker) { return true }      // Novinka 2026 CAM
+            guard loud[i] else { continue }
+            if tokens.indices.allSatisfy({ loud[$0] && tokens[$0].count <= 4 }) { return true }     // CZ - CAM
+            if t != "tc", tokens[..<i].contains(where: { $0.count > 2 && $0.contains(where: \.isLowercase) }) { return true }  // Novinka CAM 2026
+        }
+        return false
     }
 }
 

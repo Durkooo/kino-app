@@ -93,6 +93,7 @@ struct StreamsView: View {
                         badge(item.lang)
                         VStack(alignment: .leading, spacing: 6) {
                             Text(item.summary).font(.headline)
+                                .foregroundStyle(item.fromCinema ? Color.orange : Color.primary)
                             Text(item.addonName).font(.caption).foregroundStyle(.secondary)
                             Text(item.originalText).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
                         }
@@ -127,7 +128,7 @@ struct StreamsView: View {
             guard target == wanted else { return true }
             ranked = RankedStreams.build(from: groups)
             // Pri „Pokračovať v pozeraní“ netreba čakať na všetky addony, ak už máme to, čo hralo naposledy.
-            stoppedEarly = autoplayPending && (ranked.hasCloseMatch(to: hint) || (late && !ranked.items.isEmpty))
+            stoppedEarly = autoplayPending && (ranked.hasCloseMatch(to: hint) || (late && ranked.pick(like: hint) != nil))
             return stoppedEarly
         }
         guard !Task.isCancelled, target == wanted else { return }

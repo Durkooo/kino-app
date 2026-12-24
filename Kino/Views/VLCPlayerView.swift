@@ -106,6 +106,8 @@ struct VLCPlayerView: View {
         #endif
         .onChange(of: subtitleSize) { _, size in vlc.setSubtitleSize(size) }
         .onChange(of: focus) { _, _ in if controlsVisible { scheduleHide() } }
+        // Pri dlhšom štarte by sa ovládanie už samo neskrylo.
+        .onChange(of: vlc.isPlaying) { _, playing in if playing && controlsVisible { scheduleHide() } }
         .onAppear { start() }
         .onDisappear { finish() }
     }
@@ -253,10 +255,6 @@ struct VLCPlayerView: View {
 
     // MARK: Ovládanie
 
-    private var titleText: String {
-        [target.name, target.subtitle].compactMap { $0 }.joined(separator: " ")
-    }
-
     private var scrim: some View {
         LinearGradient(colors: [.black.opacity(0.65), .clear, .black.opacity(0.85)],
                        startPoint: .top, endPoint: .bottom)
@@ -315,7 +313,7 @@ struct VLCPlayerView: View {
                     }
                     .buttonStyle(FocusRingButtonStyle(cornerRadius: 32))
                     .focused($focus, equals: .close)
-                    Text(titleText).font(.title2.bold()).lineLimit(1)
+                    Text(target.fullTitle).font(.title2.bold()).lineLimit(1)
                 }
                 Spacer()
                 progressBar
@@ -583,7 +581,7 @@ struct VLCPlayerView: View {
                         .frame(width: 44, height: 44)
                         .background(.black.opacity(0.5), in: Circle())
                 }
-                Text(titleText).font(.headline).lineLimit(1)
+                Text(target.fullTitle).font(.headline).lineLimit(1)
                 Spacer()
                 sleepMenu
             }

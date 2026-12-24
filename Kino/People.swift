@@ -29,6 +29,72 @@ struct TMDBCastMember: Decodable {
     }
 }
 
+/// Výsledok hľadania: titul alebo človek (`media_type`).
+enum TMDBSearchHit: Decodable {
+    case title(TMDBItem)
+    case person(Person)
+
+    private struct Human: Decodable {
+        let id: Int
+        let name: String?
+        let profilePath: String?
+        let knownFor: [Lossy<TMDBItem>]?
+
+        enum CodingKeys: String, CodingKey {
+            case id, name
+            case profilePath = "profile_path"
+            case knownFor = "known_for"
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey { case mediaType = "media_type" }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        guard try c.decode(String.self, forKey: .mediaType) == "person" else {
+            self = .title(try TMDBItem(from: decoder))
+            return
+        }
+        let h = try Human(from: decoder)
+        // Podľa známych filmov sa ľahšie spozná ten pravý.
+        let films = (h.knownFor ?? []).compactMap(\.value).map(\.displayName).filter { $0 != "?" }.prefix(2)
+        self = .person(Person(id: h.id, name: h.name ?? "", role: films.isEmpty ? nil : films.joined(separator: ", "), photo: h.profilePath))
+    }
+}
+
+struct TMDBSearchPage: Decodable {
+    let results: [Lossy<TMDBSearchHit>]
+}
+
+struct TMDBFound {
+    var titles: [TMDBItem] = []
+    var people: [Person] = []
+    /// Hľadá sa skôr človek než film, preto patria mená navrch.
+    var peopleFirst = false
+
+    init(hits: [TMDBSearchHit] = [], query: String = "") {
+        func words(_ s: String) -> [String] {
+            s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()
+                .components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+        }
+        let wanted = words(query)
+        for (i, h) in hits.enumerated() {
+            switch h {
+            case .title(let t):
+                if t.mediaType == "movie" || t.mediaType == "tv", t.posterPath != nil { titles.append(t) }
+            case .person(let p):
+                let name = words(p.name)
+                let matches = wanted.allSatisfy { w in name.contains { $0.hasPrefix(w) } }
+                // Menovci bez fotky a ľudia, ktorí hľadané slovo v mene nemajú, by len zavadzali.
+                guard !name.isEmpty, i == 0 || matches && p.photo != nil, people.count < 10 else { continue }
+                // „Tom Hanks“ je zjavne meno; pri jednom slove rozhodne, čo dalo TMDB na prvé miesto.
+                if i == 0 || wanted.count >= 2 { peopleFirst = true }
+                people.append(p)
+            }
+        }
+    }
+}
+
 struct TMDBSeriesPeople: Decodable {
     let createdBy: [Lossy<TMDBCrewMember>]?
     let aggregateCredits: TMDBCredits?

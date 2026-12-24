@@ -143,26 +143,13 @@ extension TMDBClient {
         return MetaItem(id: imdb, type: isMovie ? "movie" : "series", name: name, poster: poster)
     }
 
-    /// Popis v slovenčine, inak v češtine. nil = TMDB ho nemá (ostane pôvodný z addonu).
-    static func localizedOverview(imdbID: String, credential: String) async -> String? {
-        guard imdbID.hasPrefix("tt"), !credential.isEmpty else { return nil }
-        for lang in ["sk-SK", "cs-CZ"] {
-            let r = try? await get(TMDBFindResult.self, path: "find/\(imdbID)",
-                                   query: ["external_source": "imdb_id", "language": lang], credential: credential)
-            let hits = (r?.movieResults ?? []) + (r?.tvResults ?? [])
-            if let text = hits.compactMap(\.value).first?.overview, !text.isEmpty { return text }
-        }
-        return nil
-    }
-
-    /// Filmy a seriály podľa slovenského, českého aj pôvodného názvu.
-    static func search(_ text: String, credential: String) async -> [TMDBItem] {
-        guard !credential.isEmpty else { return [] }
-        let r = try? await get(TMDBResultsList.self, path: "search/multi",
+    /// Filmy a seriály podľa slovenského, českého aj pôvodného názvu a ľudia podľa mena.
+    static func search(_ text: String, credential: String) async -> TMDBFound {
+        guard !credential.isEmpty else { return TMDBFound() }
+        let r = try? await get(TMDBSearchPage.self, path: "search/multi",
                                query: ["query": text, "language": "sk-SK", "include_adult": "false"],
                                credential: credential)
-        return (r?.results ?? []).compactMap(\.value)
-            .filter { ($0.mediaType == "movie" || $0.mediaType == "tv") && $0.posterPath != nil }
+        return TMDBFound(hits: (r?.results ?? []).compactMap(\.value), query: text)
     }
 }
 

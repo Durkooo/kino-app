@@ -15,7 +15,7 @@ struct RecommendationsRow: View {
         let progress = Array(library.progress.values)
         let seeds = Recommendations.seeds(from: progress)
         let titles = tmdb.hasCredential && !seeds.isEmpty
-            ? Recommendations.visible(model.titles, progress: progress, watchlist: library.watchlist) : []
+            ? Recommendations.visible(model.titles, seen: library.knownTitles, progress: progress, watchlist: library.watchlist) : []
         // VStack ostáva aj prázdny, inak by sa `.task` nespustilo.
         VStack(alignment: .leading, spacing: 0) {
             if !titles.isEmpty {

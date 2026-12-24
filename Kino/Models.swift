@@ -252,7 +252,11 @@ struct PlaybackTarget: Identifiable, Hashable {
     let episode: Int?
     /// Rok vydania (na párovanie s addonmi, ktoré nepoužívajú IMDb ID).
     var year: Int? = nil
+    /// Slovenský alebo český názov na obrazovku. `name` ostáva z addonu, podľa neho sa hľadajú zdroje.
+    var localName: String? = nil
     var id: String { videoId }
+
+    var title: String { localName ?? name }
 
     var subtitle: String? {
         guard let s = season, let e = episode else { return nil }
@@ -323,27 +327,38 @@ enum Episodes {
         return best
     }
 
+    /// Ešte neodvysielané časti jednej série: videoId → „v piatok 1. 1.“ alebo nil, keď dátum nie je známy.
+    /// Časť bez dátumu sa ráta, len ak nasleduje po inej neodvysielanej; inak o nej nič nevieme.
+    static func upcoming(in videos: [Video], now: Date = Date()) -> [String: String?] {
+        let today = NewEpisodes.localDay(now)
+        var out: [String: String?] = [:]
+        for v in videos.sorted(by: { $0.episodeNumber < $1.episodeNumber }) {
+            if let r = v.released, r.count >= 10 {
+                let day = String(r.prefix(10))
+                if day > today { out.updateValue(NewEpisodes.airs(day, today: today), forKey: v.id) }
+            } else if !out.isEmpty, v.season != 0 {
+                out.updateValue(nil, forKey: v.id)
+            }
+        }
+        return out
+    }
+
     /// Je S1E1 v poradí za S2E2?
     private static func isAfter(_ s1: Int, _ e1: Int, _ s2: Int, _ e2: Int) -> Bool {
         s1 != s2 ? s1 > s2 : e1 > e2
     }
 
-    static var today: String {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd"
-        f.locale = Locale(identifier: "en_US_POSIX")
-        return f.string(from: Date())
-    }
+    static var today: String { NewEpisodes.localDay(Date()) }
 }
 
 extension PlaybackTarget {
     func moved(to n: NextEpisode) -> PlaybackTarget {
         PlaybackTarget(metaId: metaId, type: type, name: name, poster: poster,
-                       videoId: n.videoId, season: n.season, episode: n.episode, year: year)
+                       videoId: n.videoId, season: n.season, episode: n.episode, year: year, localName: localName)
     }
 
     /// „Názov S1E2“ alebo len názov filmu.
-    var fullTitle: String { [name, subtitle].compactMap { $0 }.joined(separator: " ") }
+    var fullTitle: String { [title, subtitle].compactMap { $0 }.joined(separator: " ") }
 }
 
 func typeLabel(_ type: String) -> String {

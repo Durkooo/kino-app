@@ -16,7 +16,7 @@ struct PeopleSection: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: Metrics.spacing) {
                         ForEach(people) { p in
-                            Button { onSelect(p) } label: { card(p) }
+                            Button { onSelect(p) } label: { PersonCard(person: p) }
                                 .buttonStyle(FocusRingButtonStyle())
                         }
                     }
@@ -31,13 +31,17 @@ struct PeopleSection: View {
             if !Task.isCancelled && !found.isEmpty { people = found }
         }
     }
+}
 
-    private func card(_ p: Person) -> some View {
+struct PersonCard: View {
+    let person: Person
+
+    var body: some View {
         VStack(spacing: 8) {
-            PersonPhoto(url: p.photoURL, size: Metrics.photo)
+            PersonPhoto(url: person.photoURL, size: Metrics.photo)
             VStack(spacing: 2) {
-                Text(p.name).font(.caption.weight(.semibold))
-                Text(p.role ?? " ").font(.caption2).foregroundStyle(.secondary)
+                Text(person.name).font(.caption.weight(.semibold))
+                Text(person.role ?? " ").font(.caption2).foregroundStyle(.secondary)
             }
             .lineLimit(1)
             .frame(width: Metrics.photo + 24)

@@ -20,6 +20,8 @@ targets:
     platform: tvOS
     dependencies:
       - package: VLCKitSPM
+      # Prepínanie telky na počet snímok filmu. Bez výslovného pripojenia by knižnica v appke chýbala.
+      - sdk: AVKit.framework
     sources:
       - Kino
       - Resources-tvOS

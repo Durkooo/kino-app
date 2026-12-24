@@ -129,14 +129,36 @@ enum NewEpisodes {
         return f
     }()
 
-    static func ago(_ released: String, now: Date) -> String {
-        guard let d = formatter.date(from: released), let today = formatter.date(from: day(now)) else { return released }
+    static func ago(_ released: String, now: Date) -> String { ago(released, today: day(now)) }
+
+    static func ago(_ released: String, today: String) -> String {
+        guard let d = formatter.date(from: released), let today = formatter.date(from: today) else { return released }
         let n = Int((today.timeIntervalSince(d) / 86_400).rounded())
         switch n {
         case ...0: return "dnes"
         case 1: return "včera"
         default: return "pred \(n) dňami"
         }
+    }
+
+    /// „zajtra“, „v piatok 1. 1.“, „8. 3. 2027“
+    static func airs(_ day: String, today: String) -> String {
+        guard let d = formatter.date(from: day), let t = formatter.date(from: today) else { return day }
+        let n = Int((d.timeIntervalSince(t) / 86_400).rounded())
+        if n == 1 { return "zajtra" }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC") ?? .current
+        let c = cal.dateComponents([.day, .month, .year, .weekday], from: d)
+        let date = "\(c.day ?? 0). \(c.month ?? 0)."
+        guard n > 1 && n < 7 else { return "\(date) \(c.year ?? 0)" }
+        let names = ["v nedeľu", "v pondelok", "v utorok", "v stredu", "vo štvrtok", "v piatok", "v sobotu"]
+        return "\(names[(c.weekday ?? 1) - 1]) \(date)"
+    }
+
+    /// Dnešný deň podľa hodín zariadenia.
+    static func localDay(_ d: Date) -> String {
+        let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: d)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 
     static func day(_ d: Date) -> String { formatter.string(from: d) }

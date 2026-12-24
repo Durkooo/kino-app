@@ -58,6 +58,7 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ResumeRow(onPlay: { resume = $0.target }, onDetail: { opened = $0.meta })
                     NewEpisodesRow { openedNew = $0 }
+                    DubbedRow { opened = $0 }
                     RecommendationsRow { open($0) }
                 }
 
@@ -282,6 +283,10 @@ struct HomeView: View {
     }
 
     private func open(_ t: RecommendedTitle) {
+        if let id = t.imdbID {
+            opened = MetaItem(id: id, type: t.isMovie ? "movie" : "series", name: t.title, poster: t.poster)
+            return
+        }
         open {
             await TMDBClient.resolve(id: t.tmdbID, isMovie: t.isMovie, name: t.title, poster: t.poster,
                                      credential: tmdb.credential)
