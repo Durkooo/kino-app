@@ -1,18 +1,19 @@
 import Foundation
 
-struct SubtitleHit {
-    let url: URL
-    /// Titulky sme hľadali podľa kontrolného súčtu súboru (presne k tejto verzii filmu).
-    let matchedByHash: Bool
+/// Nájdené externé titulky: slovenské majú prednosť, české sú náhrada.
+struct SubtitleHits {
+    var slovak: URL?
+    var czech: URL?
 }
 
 enum SubtitleService {
     /// Vstavaný zdroj titulkov, aby fungoval aj bez ručnej inštalácie addonu.
     static let builtinBases = ["https://opensubtitles-v3.strem.io"]
     private static let slovakCodes: Set<String> = ["slk", "slo", "sk", "svk", "slovak", "slovenčina", "slovencina"]
+    private static let czechCodes: Set<String> = ["cze", "ces", "cz", "cs", "czech", "čeština", "cestina"]
 
-    static func findSlovak(type: String, id: String, url: URL, filename: String?,
-                           headers: [String: String], addons: [InstalledAddon]) async -> SubtitleHit? {
+    static func find(type: String, id: String, url: URL, filename: String?,
+                     headers: [String: String], addons: [InstalledAddon]) async -> SubtitleHits {
         let hash = await OSHash.compute(url: url, headers: headers)
         var extras: [(String, String)] = []
         if let h = hash {
@@ -41,13 +42,15 @@ enum SubtitleService {
             return all.sorted { $0.0 < $1.0 }.flatMap(\.1)
         }
 
+        var out = SubtitleHits()
         for item in lists {
+            guard let u = URL(string: item.url) else { continue }
             let lang = (item.lang ?? "").lowercased()
-            guard slovakCodes.contains(lang) || LangDetector.classifyTrack(lang) == .sk,
-                  let u = URL(string: item.url) else { continue }
-            return SubtitleHit(url: u, matchedByHash: hash != nil)
+            let known = LangDetector.classifyTrack(lang)
+            if out.slovak == nil, slovakCodes.contains(lang) || known == .sk { out.slovak = u }
+            else if out.czech == nil, czechCodes.contains(lang) || known == .cz { out.czech = u }
         }
-        return nil
+        return out
     }
 }
 

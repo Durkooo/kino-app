@@ -15,8 +15,8 @@ enum StreamLang: Int, Comparable {
         }
     }
 
-    /// Pri anglickom (alebo neoznačenom) zvuku hľadáme slovenské titulky.
-    var wantsSlovakSubtitles: Bool { self == .en || self == .unknown }
+    /// Pri anglickom (alebo neoznačenom) zvuku hľadáme slovenské, inak české titulky.
+    var wantsSubtitles: Bool { self == .en || self == .unknown }
 }
 
 enum LangDetector {
@@ -90,15 +90,6 @@ enum LangDetector {
         if found.contains(.en) { return .en }
         return nil
     }
-
-    static func quality(_ parts: [String?]) -> Int {
-        let t = parts.compactMap { $0 }.joined(separator: " ").lowercased()
-        if t.contains("2160") || t.contains("4k") || t.contains("uhd") { return 4 }
-        if t.contains("1080") { return 3 }
-        if t.contains("720") { return 2 }
-        if t.contains("480") || t.contains("sd") { return 1 }
-        return 0
-    }
 }
 
 /// Jeden zdroj v spoločnom zozname (zo všetkých addonov).
@@ -108,6 +99,14 @@ struct RankedStream: Identifiable {
     let stream: StreamItem
     let lang: StreamLang
     let quality: Int
+    /// Veľkosť v bajtoch, ak ju addon uvádza.
+    let size: Double?
+
+    /// „Full HD · 8,4 GB“
+    var details: String? {
+        let parts = [VideoQuality.label(quality), size.map(VideoQuality.format)].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
 
     var hint: SourceHint {
         SourceHint(addon: addonName, lang: lang.rawValue, quality: quality,
@@ -141,9 +140,12 @@ struct RankedStreams {
 
     var hiddenOtherLanguage = 0
     var hiddenUnsupported = 0
+    var hiddenTooBig = 0
+    var hiddenLowQuality = 0
 
     /// Spojí zdroje zo všetkých addonov do jedného zoznamu: SK, CZ, EN, potom neoznačené.
-    /// Iné jazyky a zdroje bez priameho odkazu (torrenty) sa skryjú.
+    /// Skryjú sa iné jazyky, zdroje bez priameho odkazu (torrenty), všetko nad Full HD a súbory od 20 GB.
+    /// SD ostane (na konci) len vtedy, keď niet HD s dabingom alebo vôbec nič iné.
     static func build(from groups: [StreamGroup]) -> RankedStreams {
         var out = RankedStreams()
         var tmp: [(Int, RankedStream)] = []
@@ -157,15 +159,31 @@ struct RankedStreams {
                 let parts = [s.name, s.title, s.description, fileName]
                 let lang = LangDetector.classify(parts, addonName: g.addon.manifest.name)
                 if lang == .other { out.hiddenOtherLanguage += 1; continue }
+                let quality = VideoQuality.detect(parts)
+                let size = s.behaviorHints?.videoSize?.value ?? VideoQuality.size(in: parts)
+                if quality > VideoQuality.fullHD || VideoQuality.isTooBig(size: size, parts: parts) {
+                    out.hiddenTooBig += 1
+                    continue
+                }
                 tmp.append((n, RankedStream(id: "\(g.addon.id)#\(i)", addonName: g.addon.manifest.name,
-                                            stream: s, lang: lang, quality: LangDetector.quality(parts))))
+                                            stream: s, lang: lang, quality: quality, size: size)))
             }
         }
-        out.items = tmp.sorted {
+
+        let isSD = { (x: (Int, RankedStream)) in x.1.quality == VideoQuality.sd }
+        let better = tmp.filter { !isSD($0) }
+        let hasDubbing = better.contains { $0.1.lang <= .cz }
+        let sd = tmp.filter(isSD).filter { better.isEmpty || (!hasDubbing && $0.1.lang <= .cz) }
+        out.hiddenLowQuality = tmp.count - better.count - sd.count
+        out.items = order(better) + order(sd)
+        return out
+    }
+
+    private static func order(_ list: [(Int, RankedStream)]) -> [RankedStream] {
+        list.sorted {
             if $0.1.lang != $1.1.lang { return $0.1.lang < $1.1.lang }
             if $0.1.quality != $1.1.quality { return $0.1.quality > $1.1.quality }
             return $0.0 < $1.0
         }.map(\.1)
-        return out
     }
 }

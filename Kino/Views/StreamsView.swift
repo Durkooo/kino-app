@@ -23,6 +23,10 @@ struct StreamsView: View {
     @State private var playbackFailed = false
     @State private var openingDetail = false
 
+    /// Zisťuje sa veľkosť súboru, ktorú addon neuviedol.
+    @State private var checking = false
+    @State private var tooBig: (item: RankedStream, size: Double)?
+
     /// - Parameter autoplay: „Pokračovať v pozeraní“ – zdroj sa vyberie sám a po zavretí prehrávača
     ///   sa vrátime tam, odkiaľ sme prišli.
     init(target: PlaybackTarget, autoplay: Bool = false) {
@@ -42,6 +46,15 @@ struct StreamsView: View {
                 list
             }
         }
+        .overlay {
+            if checking { ProgressView().scaleEffect(1.5) }
+        }
+        .alert("Súbor má \(VideoQuality.format(tooBig?.size ?? 0))",
+               isPresented: Binding(get: { tooBig != nil }, set: { if !$0 { tooBig = nil } }),
+               presenting: tooBig?.item) { item in
+            Button("Vybrať iný", role: .cancel) {}
+            Button("Prehrať aj tak") { play(item) }
+        }
         .navigationTitle(target.fullTitle)
         .task(id: target.videoId) {
             // Počas prehrávania (prechod na ďalšiu časť) zoznam netreba, načíta sa až pri návrate.
@@ -60,7 +73,9 @@ struct StreamsView: View {
             if loading {
                 ProgressView("Hľadám zdroje…")
             } else if ranked.items.isEmpty {
-                Text("Žiadne zdroje v slovenčine, češtine ani angličtine. Nainštaluj addon so streammi v Nastaveniach.")
+                Text(ranked.hiddenTooBig > 0
+                     ? "Našli sa len zdroje v 4K alebo súbory od 20 GB, tie sa nezobrazujú."
+                     : "Žiadne zdroje v slovenčine, češtine ani angličtine. Nainštaluj addon so streammi v Nastaveniach.")
                     .foregroundStyle(.secondary)
             } else if playbackFailed {
                 Text("Posledný zdroj sa nepodarilo prehrať. Vyber iný, bude pokračovať od rovnakej minúty.")
@@ -79,7 +94,8 @@ struct StreamsView: View {
                             if let t = item.stream.title ?? item.stream.description {
                                 Text(t).font(.caption).foregroundStyle(.secondary).lineLimit(4)
                             }
-                            Text(item.addonName).font(.caption2).foregroundStyle(.tertiary)
+                            Text([item.details, item.addonName].compactMap { $0 }.joined(separator: " · "))
+                                .font(.caption2).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -90,7 +106,7 @@ struct StreamsView: View {
                     Text(n).font(.caption2).foregroundStyle(.secondary)
                 }
             }
-            if ranked.hiddenOtherLanguage > 0 || ranked.hiddenUnsupported > 0 {
+            if let hiddenNote {
                 Text(hiddenNote)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -123,6 +139,17 @@ struct StreamsView: View {
     // MARK: Prehrávač
 
     private func start(_ item: RankedStream) {
+        guard item.size == nil, let url = item.stream.url.flatMap(URL.init(string:)) else { return play(item) }
+        guard !checking else { return }
+        checking = true
+        Task {
+            let size = await VideoQuality.probeSize(url: url, headers: item.stream.behaviorHints?.proxyHeaders?.request ?? [:])
+            checking = false
+            if let size, size >= VideoQuality.maxSize { tooBig = (item, size) } else { play(item) }
+        }
+    }
+
+    private func play(_ item: RankedStream) {
         playbackFailed = false
         session = PlayerSession(item, target: target)
     }
@@ -172,10 +199,12 @@ struct StreamsView: View {
                         in: RoundedRectangle(cornerRadius: 6))
     }
 
-    private var hiddenNote: String {
+    private var hiddenNote: String? {
         var parts: [String] = []
         if ranked.hiddenOtherLanguage > 0 { parts.append("\(ranked.hiddenOtherLanguage) v iných jazykoch") }
         if ranked.hiddenUnsupported > 0 { parts.append("\(ranked.hiddenUnsupported) bez priameho odkazu (torrenty)") }
-        return "Skryté: " + parts.joined(separator: ", ") + "."
+        if ranked.hiddenTooBig > 0 { parts.append("\(ranked.hiddenTooBig) v 4K alebo od 20 GB") }
+        if ranked.hiddenLowQuality > 0 { parts.append("\(ranked.hiddenLowQuality) v SD") }
+        return parts.isEmpty ? nil : "Skryté: " + parts.joined(separator: ", ") + "."
     }
 }

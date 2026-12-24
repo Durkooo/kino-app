@@ -24,8 +24,9 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
 
     /// Jazyk zvuku podľa zdroja; z názvov stôp v súbore sa spresní.
     var streamLang: StreamLang = .unknown
-    /// Beží od štartu: hľadanie slovenských titulkov (len pre anglický/neoznačený zvuk).
-    var subtitleSearch: Task<SubtitleHit?, Never>?
+    /// Hľadanie externých titulkov. Pri anglickom/neoznačenom zdroji beží už od štartu filmu.
+    var findSubtitles: (() async -> SubtitleHits)?
+    private var subtitleSearch: Task<SubtitleHits, Never>?
     var delayKey: String?
     private var policyApplied = false
 
@@ -46,6 +47,7 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     func load(url: URL, startAt: Double, headers: [String: String] = [:], subtitleSize: SubtitleSize = .standard) {
         self.startAt = startAt
         setSubtitleSize(subtitleSize)
+        if streamLang.wantsSubtitles { subtitleSearch = startSubtitleSearch() }
         let media = VLCMedia(url: url)
         // VLC vie len User-Agent a Referer (iné hlavičky z `proxyHeaders` nepodporuje).
         for (k, v) in headers {
@@ -104,7 +106,21 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         if let k = delayKey { UserDefaults.standard.set(subtitleDelay, forKey: k) }
     }
 
-    /// Zvuk a titulky podľa jazyka: SK/CZ = bez titulkov; EN = slovenské titulky (zo súboru, inak z addonu).
+    private func startSubtitleSearch() -> Task<SubtitleHits, Never> {
+        let find = findSubtitles
+        return Task { await find?() ?? SubtitleHits() }
+    }
+
+    /// Titulková stopa zo súboru. „Forced“ prekladajú len pár cudzích viet, preto sa nerátajú.
+    private func embeddedSubtitles(_ lang: StreamLang) -> Track? {
+        subtitleTracks.first {
+            let name = $0.name.folding(options: .diacriticInsensitive, locale: nil).lowercased()
+            return LangDetector.classifyTrack($0.name) == lang && !name.contains("forced") && !name.contains("vynuten")
+        }
+    }
+
+    /// Zvuk a titulky podľa jazyka: SK/CZ zvuk = bez titulkov. Pri anglickom v poradí:
+    /// slovenské zo súboru, slovenské z internetu, české zo súboru, české z internetu.
     @MainActor
     func applyLanguagePolicy() async {
         refreshTracks()
@@ -120,27 +136,48 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         }
 
         // 2) Titulky.
-        if !audioLang.wantsSlovakSubtitles {
+        if !audioLang.wantsSubtitles {
             selectSub(-1)
             return
         }
-        if let sk = subtitleTracks.first(where: { LangDetector.classifyTrack($0.name) == .sk }) {
-            selectSub(sk.id)
-            if subtitleDelay != 0 { setSubtitleDelay(subtitleDelay) }
-            flash("Slovenské titulky (zo súboru)")
+        if let sk = embeddedSubtitles(.sk) {
+            useSubtitles(sk, "Slovenské titulky (zo súboru)")
             return
         }
         selectSub(-1)
         status = "Hľadám slovenské titulky…"
-        if let hit = await subtitleSearch?.value {
-            _ = player.addPlaybackSlave(hit.url, type: .subtitle, enforce: true)
-            if subtitleDelay != 0 { setSubtitleDelay(subtitleDelay) }
-            try? await Task.sleep(nanoseconds: 800_000_000)
-            refreshTracks()
-            flash(hit.matchedByHash ? "Slovenské titulky pridané (podľa súboru)" : "Slovenské titulky pridané")
+        let search = subtitleSearch ?? startSubtitleSearch()
+        subtitleSearch = search
+        let found = await search.value
+        guard timer != nil, !ended else { return }
+        // Kým sme hľadali, používateľ si mohol vybrať titulky sám.
+        guard player.currentVideoSubTitleIndex < 0 else { status = nil; return }
+
+        if let url = found.slovak {
+            await addSubtitles(url, "Slovenské titulky")
+        } else if let cz = embeddedSubtitles(.cz) {
+            useSubtitles(cz, "Slovenské titulky sa nenašli, idú české (zo súboru)")
+        } else if let url = found.czech {
+            await addSubtitles(url, "Slovenské titulky sa nenašli, idú české")
         } else {
-            flash("Slovenské titulky sa nenašli")
+            flash("Slovenské ani české titulky sa nenašli")
         }
+    }
+
+    @MainActor
+    private func useSubtitles(_ track: Track, _ message: String) {
+        selectSub(track.id)
+        if subtitleDelay != 0 { setSubtitleDelay(subtitleDelay) }
+        flash(message)
+    }
+
+    @MainActor
+    private func addSubtitles(_ url: URL, _ message: String) async {
+        _ = player.addPlaybackSlave(url, type: .subtitle, enforce: true)
+        if subtitleDelay != 0 { setSubtitleDelay(subtitleDelay) }
+        try? await Task.sleep(nanoseconds: 800_000_000)
+        refreshTracks()
+        flash(message)
     }
 
     @MainActor

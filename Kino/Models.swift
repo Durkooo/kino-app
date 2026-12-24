@@ -161,6 +161,8 @@ struct StreamItem: Codable, Hashable {
     struct Hints: Codable, Hashable {
         var notWebReady: Bool?
         var filename: String?
+        /// Veľkosť súboru v bajtoch, ak ju addon uvádza.
+        var videoSize: FlexibleNumber?
         var proxyHeaders: ProxyHeaders?
 
         struct ProxyHeaders: Codable, Hashable {
@@ -173,6 +175,21 @@ struct StreamItem: Codable, Hashable {
 }
 
 // MARK: - Odpovede addonov
+
+/// Číslo, ktoré addony posielajú raz ako číslo, raz ako text. Nečakaná hodnota nesmie zahodiť celý zdroj.
+struct FlexibleNumber: Codable, Hashable {
+    let value: Double?
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        value = (try? c.decode(Double.self)) ?? (try? c.decode(String.self)).flatMap(Double.init)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(value)
+    }
+}
 
 struct Lossy<T: Decodable>: Decodable {
     let value: T?

@@ -1,0 +1,86 @@
+import Foundation
+
+/// Rozlíšenie a veľkosť zdroja z textov, ktoré posielajú addony.
+enum VideoQuality {
+    static let unknown = 0, sd = 1, hd = 2, fullHD = 3, aboveFullHD = 4
+
+    /// Od tejto veľkosti sa zdroje neponúkajú.
+    static let maxSize: Double = 20e9
+
+    static func label(_ q: Int) -> String? {
+        switch q {
+        case fullHD: return "Full HD"
+        case hd: return "HD"
+        case sd: return "SD"
+        default: return nil
+        }
+    }
+
+    static func format(_ size: Double) -> String {
+        size >= 1e9 ? String(format: "%.1f GB", size / 1e9).replacingOccurrences(of: ".", with: ",")
+                    : "\(Int(size / 1e6)) MB"
+    }
+
+    static func detect(_ parts: [String?]) -> Int {
+        let text = parts.compactMap { $0 }.joined(separator: " ").lowercased()
+        let t = Set(tokens(text))
+        func has(_ words: String...) -> Bool { words.contains { t.contains($0) } }
+
+        // Presné rozlíšenie má prednosť: „4K remaster 1080p“ je Full HD.
+        if has("2160p", "2160", "4320p", "4320", "1440p") { return aboveFullHD }
+        if let w = width(in: text) { return w > 1920 ? aboveFullHD : w > 1280 ? fullHD : w >= 1200 ? hd : sd }
+        if has("1080p", "1080i", "1080") { return fullHD }
+        if has("720p", "720i", "720") { return hd }
+        if has("576p", "576i", "480p", "480i", "360p") { return sd }
+        if has("4k", "uhd", "8k") { return aboveFullHD }
+        if has("fhd", "fullhd") || text.contains("full hd") || text.contains("full-hd") { return fullHD }
+        if has("hd") { return hd }
+        if has("sd", "dvdrip") { return sd }
+        return unknown
+    }
+
+    /// Prvá veľkosť v texte, napr. „4.2 GB“ alebo „850 MB“.
+    static func size(in parts: [String?]) -> Double? {
+        let text = parts.compactMap { $0 }.joined(separator: " ")
+        guard let m = sizePattern.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let n = Range(m.range(at: 1), in: text), let u = Range(m.range(at: 2), in: text),
+              let value = Double(text[n].replacingOccurrences(of: ",", with: ".")) else { return nil }
+        return value * (text[u].uppercased().hasPrefix("G") ? 1e9 : 1e6)
+    }
+
+    /// Bez známej veľkosti vyradíme aspoň neskomprimované kópie diskov (bežne 20 – 40 GB aj v 1080p).
+    static func isTooBig(size: Double?, parts: [String?]) -> Bool {
+        if let size { return size >= maxSize }
+        let t = Set(tokens(parts.compactMap { $0 }.joined(separator: " ").lowercased()))
+        return !t.isDisjoint(with: ["remux", "bdremux", "bdmv", "iso"])
+    }
+
+    /// Skutočná veľkosť súboru od servera (bez sťahovania). nil = nepodarilo sa zistiť.
+    static func probeSize(url: URL, headers: [String: String]) async -> Double? {
+        guard url.scheme?.hasPrefix("http") == true else { return nil }
+        var req = URLRequest(url: url)
+        for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+        req.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+        req.timeoutInterval = 5
+        guard let (bytes, resp) = try? await AddonClient.session.bytes(for: req) else { return nil }
+        bytes.task.cancel()
+        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
+        if let total = http.value(forHTTPHeaderField: "Content-Range")?.split(separator: "/").last,
+           let n = Double(total) { return n }
+        return http.statusCode == 200 && http.expectedContentLength > 0 ? Double(http.expectedContentLength) : nil
+    }
+
+    private static let sizePattern = try! NSRegularExpression(
+        pattern: #"(?<![\w.,])(\d{1,5}(?:[.,]\d{1,2})?)\s?(GB|GiB|MB|MiB)\b"#, options: [.caseInsensitive])
+    private static let widthPattern = try! NSRegularExpression(pattern: #"\b(\d{3,4})\s?[x×]\s?\d{3,4}\b"#)
+
+    private static func width(in text: String) -> Int? {
+        guard let m = widthPattern.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let r = Range(m.range(at: 1), in: text) else { return nil }
+        return Int(text[r])
+    }
+
+    private static func tokens(_ text: String) -> [String] {
+        text.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+    }
+}

@@ -654,11 +654,9 @@ struct VLCPlayerView: View {
         vlc.delayKey = "subtitleDelay.\(target.videoId)"
         let saved = UserDefaults.standard.double(forKey: vlc.delayKey ?? "")
         if saved != 0 { vlc.subtitleDelay = saved }
-        if lang.wantsSlovakSubtitles {
-            let t = target, u = url, f = filename, h = headers, a = subtitleAddons
-            vlc.subtitleSearch = Task {
-                await SubtitleService.findSlovak(type: t.type, id: t.videoId, url: u, filename: f, headers: h, addons: a)
-            }
+        let t = target, u = url, f = filename, h = headers, a = subtitleAddons
+        vlc.findSubtitles = {
+            await SubtitleService.find(type: t.type, id: t.videoId, url: u, filename: f, headers: h, addons: a)
         }
         vlc.load(url: url, startAt: startAt, headers: headers, subtitleSize: subtitleSize)
         scheduleHide()
