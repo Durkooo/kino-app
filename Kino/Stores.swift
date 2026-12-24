@@ -189,7 +189,7 @@ final class AddonStore: ObservableObject {
         }
     }
 
-    private nonisolated static func streams(from addon: InstalledAddon, for target: PlaybackTarget) async -> SourceBridge.Result {
+    nonisolated static func streams(from addon: InstalledAddon, for target: PlaybackTarget) async -> SourceBridge.Result {
         let type = target.type, id = target.videoId
         if addon.manifest.supports(resource: "stream", type: type, id: id),
            let s = try? await AddonClient.streams(addon, type: type, id: id), !s.isEmpty {
@@ -371,7 +371,7 @@ final class LibraryStore: ObservableObject {
             guard seen.insert(p.metaId).inserted, p.updated > since, p.dismissed != true else { continue }
             out.append(MetaItem(id: p.metaId, type: p.type, name: p.name, poster: p.poster))
         }
-        return Array(out.prefix(25))
+        return Array(out.prefix(40))
     }
 
     /// Skryje titul z „Pokračovať v pozeraní“, kým ho znova nepustíš.

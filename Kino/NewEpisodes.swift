@@ -8,7 +8,7 @@ struct AiredEpisode: Codable, Hashable {
     var released: String
 }
 
-/// Nedávno odvysielané časti jedného seriálu.
+/// Nedávno odvysielané a ohlásené časti jedného seriálu.
 struct SeriesNews: Codable, Hashable {
     var seriesId: String
     var name: String
@@ -26,13 +26,34 @@ struct NewEpisodeItem: Identifiable, Hashable {
     var id: String { meta.id }
 }
 
+/// Jeden seriál v jednom dni kalendára.
+struct CalendarEntry: Identifiable, Hashable {
+    let meta: MetaItem
+    let day: String
+    let season: Int
+    /// „S2E5“, „S3E1–E8“
+    let episodes: String
+    var id: String { meta.id + day }
+}
+
+struct CalendarDay: Identifiable, Hashable {
+    let day: String
+    let title: String
+    let entries: [CalendarEntry]
+    var id: String { day }
+}
+
 enum NewEpisodes {
     /// Ako dlho je časť „nová“.
     static let days = 21
+    /// Ako ďaleko dopredu siaha kalendár.
+    static let horizon = 90
 
     static func windowStart(now: Date = Date()) -> String { day(now.addingTimeInterval(-Double(days) * 86_400)) }
 
-    static func recent(in videos: [Video], from: String, to: String) -> [AiredEpisode] {
+    static func windowEnd(now: Date = Date()) -> String { day(now.addingTimeInterval(Double(horizon) * 86_400)) }
+
+    static func episodes(in videos: [Video], from: String, to: String) -> [AiredEpisode] {
         videos.compactMap { v -> AiredEpisode? in
             guard let r = v.released, r.count >= 10, (v.season ?? 1) > 0 else { return nil }
             let d = String(r.prefix(10))
@@ -45,22 +66,68 @@ enum NewEpisodes {
     /// Seriály s nevidenou novou časťou, najnovšie prvé.
     /// `offered` = časti, ktoré už ponúka „Pokračovať v pozeraní“ (aby neboli na obrazovke dvakrát).
     static func items(from news: [SeriesNews], watched: Set<String>, offered: Set<String>, now: Date = Date()) -> [NewEpisodeItem] {
-        let from = windowStart(now: now)
+        let from = windowStart(now: now), today = day(now)
         return news.compactMap { s -> NewEpisodeItem? in
-            let fresh = s.episodes.filter { $0.released >= from && !watched.contains($0.videoId) }
+            let fresh = s.episodes.filter { $0.released >= from && $0.released <= today && !watched.contains($0.videoId) }
             guard let first = fresh.first, let last = fresh.map(\.released).max(),
                   !offered.contains(first.videoId) else { return nil }
-            let caption: String
-            switch fresh.count {
-            case 1: caption = "S\(first.season)E\(first.episode) · \(ago(first.released, now: now))"
-            case 2...4: caption = "\(fresh.count) nové časti"
-            default: caption = "\(fresh.count) nových častí"
-            }
+            let caption = fresh.count == 1
+                ? "S\(first.season)E\(first.episode) · \(ago(first.released, now: now))"
+                : plural(fresh.count, "nová časť", "nové časti", "nových častí")
             return NewEpisodeItem(meta: MetaItem(id: s.seriesId, type: "series", name: s.name, poster: s.poster),
                                   season: first.season, videoIds: fresh.map(\.videoId), caption: caption, released: last)
         }
         .sorted { $0.released > $1.released }
     }
+
+    /// Od dneška dopredu, po dňoch. Časti jedného seriálu v ten istý deň sú spolu.
+    static func calendar(from news: [SeriesNews], now: Date = Date(), limit: Int = 40) -> [CalendarDay] {
+        let today = day(now), end = windowEnd(now: now)
+        var byDay: [String: [CalendarEntry]] = [:]
+        for s in news {
+            let upcoming = Dictionary(grouping: s.episodes.filter { $0.released >= today && $0.released <= end }, by: \.released)
+            for (d, eps) in upcoming {
+                guard let first = eps.first else { continue }
+                let meta = MetaItem(id: s.seriesId, type: "series", name: s.name, poster: s.poster)
+                byDay[d, default: []].append(CalendarEntry(meta: meta, day: d, season: first.season, episodes: label(eps)))
+            }
+        }
+        var left = limit
+        var out: [CalendarDay] = []
+        for d in byDay.keys.sorted() where left > 0 {
+            let entries = Array((byDay[d] ?? []).sorted { $0.meta.name < $1.meta.name }.prefix(left))
+            left -= entries.count
+            out.append(CalendarDay(day: d, title: dayTitle(d, now: now), entries: entries))
+        }
+        return out
+    }
+
+    private static func label(_ eps: [AiredEpisode]) -> String {
+        guard let first = eps.first, let last = eps.last else { return "" }
+        if eps.count == 1 { return "S\(first.season)E\(first.episode)" }
+        if first.season == last.season, last.episode - first.episode == eps.count - 1 {
+            return "S\(first.season)E\(first.episode)–E\(last.episode)"
+        }
+        return plural(eps.count, "časť", "časti", "častí")
+    }
+
+    static func dayTitle(_ day: String, now: Date) -> String {
+        guard let d = formatter.date(from: day), let today = formatter.date(from: Self.day(now)) else { return day }
+        let date = dayFormatter.string(from: d)
+        switch Int((d.timeIntervalSince(today) / 86_400).rounded()) {
+        case 0: return "Dnes · \(date)"
+        case 1: return "Zajtra · \(date)"
+        default: return date.prefix(1).uppercased() + date.dropFirst()
+        }
+    }
+
+    private static let dayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "EEEE d. M."
+        f.locale = Locale(identifier: "sk_SK")
+        f.timeZone = TimeZone(identifier: "UTC")
+        return f
+    }()
 
     static func ago(_ released: String, now: Date) -> String {
         guard let d = formatter.date(from: released), let today = formatter.date(from: day(now)) else { return released }
@@ -83,7 +150,7 @@ enum NewEpisodes {
     }()
 }
 
-/// Zisťuje nové časti sledovaných seriálov. Výsledok si pamätá, addony sa pýta najviac raz za 3 hodiny.
+/// Zisťuje nové a ohlásené časti sledovaných seriálov. Výsledok si pamätá, addony sa pýta najviac raz za 3 hodiny.
 @MainActor
 final class NewEpisodesModel: ObservableObject {
     private struct Cache: Codable {
@@ -99,7 +166,7 @@ final class NewEpisodesModel: ObservableObject {
     private var checked = Date.distantPast
     private var checkedIds: Set<String> = []
     private var running = false
-    private let key = "newEpisodes.v1"
+    private let key = "newEpisodes.v2"
 
     init() {
         hidden = Set(UserDefaults.standard.stringArray(forKey: hiddenKey) ?? [])
@@ -127,7 +194,7 @@ final class NewEpisodesModel: ObservableObject {
         running = true
         defer { running = false }
 
-        let from = NewEpisodes.windowStart(), to = Episodes.today
+        let from = NewEpisodes.windowStart(), to = NewEpisodes.windowEnd()
         var found = Dictionary(news.map { ($0.seriesId, $0) }, uniquingKeysWith: { a, _ in a })
         var done = checkedIds
         var answered = false
@@ -147,7 +214,7 @@ final class NewEpisodesModel: ObservableObject {
                 answered = true
                 done.insert(s.id)
                 found[s.id] = SeriesNews(seriesId: s.id, name: s.name, poster: s.poster ?? meta.poster,
-                                         episodes: NewEpisodes.recent(in: meta.videos ?? [], from: from, to: to))
+                                         episodes: NewEpisodes.episodes(in: meta.videos ?? [], from: from, to: to))
             }
         }
         news = series.compactMap { found[$0.id] }.filter { !$0.episodes.isEmpty }

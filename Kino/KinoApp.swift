@@ -9,6 +9,7 @@ struct KinoApp: App {
     @StateObject private var addons = AddonStore()
     @StateObject private var library = LibraryStore()
     @StateObject private var tmdb = TMDBStore()
+    @StateObject private var episodes = NewEpisodesModel()
     @State private var watchlist = WatchlistManager()
 
     init() {
@@ -21,6 +22,7 @@ struct KinoApp: App {
                 .environmentObject(addons)
                 .environmentObject(library)
                 .environmentObject(tmdb)
+                .environmentObject(episodes)
                 .environment(watchlist)
         }
     }

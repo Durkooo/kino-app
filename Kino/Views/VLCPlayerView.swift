@@ -12,6 +12,7 @@ struct VLCPlayerView: View {
     let startAt: Double
     /// Krátka správa po štarte (napr. ktorý náhradný zdroj hrá).
     let notice: String?
+    @ObservedObject var sleep: SleepTimer
     /// Ďalšia časť seriálu, ak existuje.
     let next: NextEpisode?
     let onProgress: (Double, Double) -> Void
@@ -134,7 +135,7 @@ struct VLCPlayerView: View {
     /// Malá karta v rohu, len keď je ovládanie skryté (v ovládaní je vlastné tlačidlo „Ďalšia časť“).
     private var endCard: EndCard? {
         guard !controlsVisible, !vlc.failed else { return nil }
-        if let next, !nextCancelled, vlc.duration > 60 {
+        if let next, !nextCancelled, sleep.choice != .endOfEpisode, vlc.duration > 60 {
             let left = vlc.duration - vlc.position
             if left <= min(60, vlc.duration * 0.05) { return .next(next, secondsLeft: max(0, Int(left))) }
         }
@@ -328,7 +329,7 @@ struct VLCPlayerView: View {
                             ctl("forward.end.fill", .next, text: "Ďalšia časť") { onNext() }
                         }
                         Spacer()
-                        ctl("slider.horizontal.3", .openPanel, text: "Zvuk a titulky") { openPanel() }
+                        ctl("slider.horizontal.3", .openPanel, text: "Zvuk, titulky, časovač") { openPanel() }
                     }
                     .padding(.top, 20)
                 }
@@ -422,6 +423,11 @@ struct VLCPlayerView: View {
                     .focused($focus, equals: .sizePlus)
                     .accessibilityLabel("Väčšie titulky")
                 }
+                panelHeader("Časovač spánku" + (sleep.remaining().map { " · \($0)" } ?? ""), "moon.zzz")
+                panelRow("Vypnutý", selected: sleep.choice == nil, id: .sleep(nil)) { sleep.set(nil) }
+                ForEach(SleepTimer.options(series: target.type == "series"), id: \.self) { c in
+                    panelRow(c.label, selected: sleep.choice == c, id: .sleep(c)) { sleep.set(c) }
+                }
                 panelRow("Od začiatku", icon: "backward.end.fill", id: .panelRestart) {
                     vlc.seek(to: 0)
                     closePanel()
@@ -499,6 +505,33 @@ struct VLCPlayerView: View {
         }
     }
 
+    private var sleepMenu: some View {
+        Menu {
+            Section("Časovač spánku") {
+                sleepOption("Vypnutý", nil)
+                ForEach(SleepTimer.options(series: target.type == "series"), id: \.self) { sleepOption($0.label, $0) }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: sleep.choice == nil ? "moon.zzz" : "moon.zzz.fill").font(.title3)
+                if let left = sleep.remaining() { Text(left).font(.footnote.monospacedDigit().weight(.semibold)) }
+            }
+            .padding(.horizontal, 12)
+            .frame(minWidth: 44, minHeight: 44)
+            .background(.black.opacity(0.5), in: Capsule())
+        }
+        .accessibilityLabel("Časovač spánku")
+    }
+
+    private func sleepOption(_ text: String, _ choice: SleepTimer.Choice?) -> some View {
+        Button {
+            sleep.set(choice)
+            showControls()
+        } label: {
+            if sleep.choice == choice { Label(text, systemImage: "checkmark") } else { Text(text) }
+        }
+    }
+
     private var trackItems: some View {
         HStack(spacing: 12) {
             menuItem("speaker.wave.2", "Zvuk") {
@@ -552,6 +585,7 @@ struct VLCPlayerView: View {
                 }
                 Text(titleText).font(.headline).lineLimit(1)
                 Spacer()
+                sleepMenu
             }
             Spacer()
             VStack(spacing: 22) {
@@ -672,6 +706,7 @@ struct VLCPlayerView: View {
         }
         vlc.streamLang = lang
         vlc.onNearEnd = { if target.type == "movie" { showSimilarCard() } }
+        vlc.onPlayingTick = { checkSleep() }
         vlc.onEnded = { onEnded(!nextCancelled) }
         vlc.onFailure = { pos, played in onFailure(pos, played) }
         vlc.choiceKey = "subtitleChoice.\(target.videoId)"
@@ -685,6 +720,24 @@ struct VLCPlayerView: View {
         vlc.load(url: url, startAt: startAt, headers: headers, subtitleSize: subtitleSize)
         if let notice { Task { @MainActor in vlc.flash(notice) } }
         scheduleHide()
+    }
+
+    private func checkSleep() {
+        switch sleep.check() {
+        case .warning:
+            vlc.flash("Časovač: o minútu sa prehrávanie zastaví")
+        case .stop:
+            vlc.pause()
+            vlc.flash("Časovač zastavil prehrávanie")
+            showControls()
+            Task { @MainActor in
+                // Nech môže zariadenie zaspať (VLCKit pri prehrávaní drží obrazovku zapnutú).
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                if !vlc.isPlaying { UIApplication.shared.isIdleTimerDisabled = false }
+            }
+        case nil:
+            break
+        }
     }
 
     private func finish() {
@@ -734,6 +787,7 @@ private enum PlayerFocus: Hashable {
     case close, restart, back, play, fwd, next, scrub, openPanel
     case delayMinus, delayPlus, sizeMinus, sizePlus, panelRestart
     case audioTrack(Int32), subTrack(Int32), onlineSub(String), findSubs
+    case sleep(SleepTimer.Choice?)
 }
 
 /// Malé nenápadné blikanie namiesto točiaceho sa kolieska.

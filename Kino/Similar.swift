@@ -133,11 +133,14 @@ extension TMDBClient {
     }
 
     static func resolve(_ item: TMDBItem, isMovie: Bool, credential: String) async -> MetaItem? {
-        guard let ids = try? await get(TMDBExternalIDs.self,
-                                       path: "\(isMovie ? "movie" : "tv")/\(item.id)/external_ids",
+        await resolve(id: item.id, isMovie: isMovie, name: item.displayName, poster: item.posterURL, credential: credential)
+    }
+
+    static func resolve(id: Int, isMovie: Bool, name: String, poster: String?, credential: String) async -> MetaItem? {
+        guard let ids = try? await get(TMDBExternalIDs.self, path: "\(isMovie ? "movie" : "tv")/\(id)/external_ids",
                                        credential: credential),
               let imdb = ids.imdbId, !imdb.isEmpty else { return nil }
-        return MetaItem(id: imdb, type: isMovie ? "movie" : "series", name: item.displayName, poster: item.posterURL)
+        return MetaItem(id: imdb, type: isMovie ? "movie" : "series", name: name, poster: poster)
     }
 
     /// Popis v slovenčine, inak v češtine. nil = TMDB ho nemá (ostane pôvodný z addonu).

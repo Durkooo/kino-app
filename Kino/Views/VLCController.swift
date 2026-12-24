@@ -41,6 +41,8 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     var onProgress: ((Double, Double) -> Void)?
     /// Pozícia ≥ 95 % (záverečné titulky). Spustí sa najviac raz.
     var onNearEnd: (() -> Void)?
+    /// Každú polsekundu, kým sa prehráva.
+    var onPlayingTick: (() -> Void)?
     /// Prehralo sa až do konca. Spustí sa najviac raz.
     var onEnded: (() -> Void)?
     /// Zdroj nejde alebo vypadol: pozícia, od ktorej treba pokračovať, a koľko sekúnd sa z neho prehralo.
@@ -83,6 +85,10 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
 
     func toggle() {
         if player.isPlaying { player.pause() } else { player.play() }
+    }
+
+    func pause() {
+        if player.isPlaying { player.pause() }
     }
 
     func seek(to seconds: Double) {
@@ -356,6 +362,7 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         }
         report(force: false)
         watchForStall(playing: playing)
+        if playing && !ended { onPlayingTick?() }
     }
 
     /// VLC pri mŕtvom serveri často nenahlási chybu, len stojí.

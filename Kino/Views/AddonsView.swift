@@ -7,6 +7,11 @@ struct AddonsView: View {
     @State private var message: String?
     @State private var report: [String] = []
     @State private var testing = false
+    /// Stav podľa id addonu; kým chýba, ešte sa zisťuje.
+    @State private var status: [String: AddonStatus] = [:]
+    @State private var subtitles: AddonStatus?
+    @State private var checking = false
+    @State private var removing: InstalledAddon?
 
     var body: some View {
         List {
@@ -24,8 +29,32 @@ struct AddonsView: View {
                 }
                 if let message { Text(message).font(.caption).foregroundStyle(.secondary) }
             }
-            Section("Diagnostika addonov") {
-                Button(testing ? "Testujem…" : "Otestovať addony") {
+            Section("Nainštalované (synchronizujú sa cez iCloud)") {
+                ForEach(addons.addons) { addon in
+                    Button { removing = addon } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(addon.manifest.name).font(.headline)
+                                Text([addon.manifest.version.map { "v\($0)" }, addon.manifest.description]
+                                    .compactMap { $0 }.joined(separator: " · "))
+                                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                statusLine(status[addon.id])
+                            }
+                            Spacer()
+                            Image(systemName: "trash").foregroundStyle(.red)
+                        }
+                    }
+                    .tint(Color.primary)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Titulky (OpenSubtitles, vstavané)").font(.headline)
+                    statusLine(subtitles)
+                }
+                Button(checking ? "Zisťujem stav…" : "Zistiť stav znova") { Task { await check() } }
+                    .disabled(checking)
+            }
+            Section("Podrobný technický výpis") {
+                Button(testing ? "Testujem…" : "Vypísať podrobnosti") {
                     testing = true
                     report = []
                     Task {
@@ -38,24 +67,55 @@ struct AddonsView: View {
                     Text(line).font(.caption.monospaced()).foregroundStyle(line.hasPrefix("■") ? .primary : .secondary)
                 }
             }
-            Section("Nainštalované (synchronizujú sa cez iCloud)") {
-                ForEach(addons.addons) { addon in
-                    Button(role: .destructive) { addons.remove(addon) } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(addon.manifest.name).font(.headline)
-                                Text([addon.manifest.version.map { "v\($0)" }, addon.manifest.description]
-                                    .compactMap { $0 }.joined(separator: " · "))
-                                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                            }
-                            Spacer()
-                            Image(systemName: "trash")
-                        }
-                    }
-                }
-            }
         }
         .navigationTitle("Addony")
+        .task(id: addons.addons.map(\.id)) { await check() }
+        .alert("Odstrániť addon \(removing?.manifest.name ?? "")?",
+               isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+               presenting: removing) { addon in
+            Button("Odstrániť", role: .destructive) { addons.remove(addon) }
+            Button("Zrušiť", role: .cancel) {}
+        }
+    }
+
+    private func statusLine(_ s: AddonStatus?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: icon(s?.level)).foregroundStyle(color(s?.level))
+            Text(s?.text ?? "Zisťujem…")
+        }
+        .font(.caption)
+    }
+
+    private func icon(_ level: AddonStatus.Level?) -> String {
+        switch level {
+        case .ok: return "checkmark.circle.fill"
+        case .warning: return "exclamationmark.triangle.fill"
+        case .problem: return "xmark.octagon.fill"
+        case nil: return "circle.dotted"
+        }
+    }
+
+    private func color(_ level: AddonStatus.Level?) -> Color {
+        switch level {
+        case .ok: return .green
+        case .warning: return .orange
+        case .problem: return .red
+        case nil: return .gray
+        }
+    }
+
+    private func check() async {
+        checking = true
+        status = [:]
+        subtitles = nil
+        await withTaskGroup(of: (String?, AddonStatus).self) { group in
+            for a in addons.addons { group.addTask { (a.id, await AddonHealth.check(a)) } }
+            group.addTask { (nil, await AddonHealth.checkBuiltinSubtitles()) }
+            for await (id, s) in group where !Task.isCancelled {
+                if let id { status[id] = s } else { subtitles = s }
+            }
+        }
+        if !Task.isCancelled { checking = false }
     }
 
     private func add(_ text: String) {

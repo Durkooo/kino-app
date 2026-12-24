@@ -14,7 +14,6 @@ struct HomeView: View {
     @State private var loadedAddons: [String]?
     @State private var resume: PlaybackTarget?
     @StateObject private var model = DiscoverModel()
-    @StateObject private var newEpisodes = NewEpisodesModel()
     @State private var openedNew: NewEpisodeItem?
     @State private var opened: MetaItem?
     @State private var resolving = false
@@ -58,7 +57,8 @@ struct HomeView: View {
             LazyVStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 0) {
                     ResumeRow(onPlay: { resume = $0.target }, onDetail: { opened = $0.meta })
-                    NewEpisodesRow(model: newEpisodes) { openedNew = $0 }
+                    NewEpisodesRow { openedNew = $0 }
+                    RecommendationsRow { open($0) }
                 }
 
                 chipRow {
@@ -278,10 +278,21 @@ struct HomeView: View {
     }
 
     private func open(_ item: TMDBItem) {
+        open { await model.resolve(item) }
+    }
+
+    private func open(_ t: RecommendedTitle) {
+        open {
+            await TMDBClient.resolve(id: t.tmdbID, isMovie: t.isMovie, name: t.title, poster: t.poster,
+                                     credential: tmdb.credential)
+        }
+    }
+
+    private func open(_ resolve: @escaping @MainActor () async -> MetaItem?) {
         guard !resolving else { return }
         resolving = true
         Task {
-            let meta = await model.resolve(item)
+            let meta = await resolve()
             resolving = false
             if let meta { opened = meta } else { notFound = true }
         }

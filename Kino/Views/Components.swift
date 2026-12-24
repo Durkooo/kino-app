@@ -166,15 +166,9 @@ struct ResumeRow: View {
 
 /// „Nové časti“ seriálov zo zoznamu a tých, ktoré pozeráš.
 struct NewEpisodesRow: View {
-    @ObservedObject var model: NewEpisodesModel
     let onOpen: (NewEpisodeItem) -> Void
+    @EnvironmentObject private var model: NewEpisodesModel
     @EnvironmentObject private var library: LibraryStore
-    @EnvironmentObject private var addons: AddonStore
-    @Environment(\.scenePhase) private var phase
-
-    private struct RefreshKey: Equatable {
-        let series: [String], addons: [String], active: Bool
-    }
 
     private var items: [NewEpisodeItem] {
         let watched = Set(library.progress.values.filter(\.isWatched).map(\.videoId))
@@ -184,7 +178,6 @@ struct NewEpisodesRow: View {
 
     var body: some View {
         let items = items
-        let series = library.followedSeries
         // VStack ostáva aj prázdny, aby hľadanie nových častí bežalo vždy.
         VStack(alignment: .leading, spacing: 0) {
             if !items.isEmpty {
@@ -211,9 +204,6 @@ struct NewEpisodesRow: View {
                 }
             }
         }
-        .task(id: RefreshKey(series: series.map(\.id).sorted(), addons: addons.addons.map(\.id), active: phase == .active)) {
-            guard phase == .active else { return }
-            await model.refresh(series: series, addons: addons)
-        }
+        .refreshesEpisodes()
     }
 }

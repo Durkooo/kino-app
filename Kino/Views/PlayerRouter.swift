@@ -43,6 +43,7 @@ struct PlayerRouter: View {
     /// Pozícia, od ktorej pokračuje náhradný zdroj (inak platí uložená pozícia).
     @State private var resumeAt: Double?
     @State private var notice: String?
+    @StateObject private var sleep = SleepTimer()
 
     @State private var showPostWatch = false
     @State private var postWatchShown = false
@@ -100,6 +101,7 @@ struct PlayerRouter: View {
                           headers: s.stream.behaviorHints?.proxyHeaders?.request ?? [:],
                           startAt: resumeAt ?? library.resumePosition(for: s.target.videoId),
                           notice: notice,
+                          sleep: sleep,
                           next: next,
                           onProgress: { pos, dur in
                               library.record(target: s.target, position: pos, duration: dur, source: s.source, next: next)
@@ -117,7 +119,9 @@ struct PlayerRouter: View {
     }
 
     private func ended(autoNext: Bool) {
-        if showPostWatch {
+        if sleep.choice == .endOfEpisode {
+            dismiss()
+        } else if showPostWatch {
             movieEnded = true   // okno je už otvorené; prehrávač sa zavrie až s ním
         } else if autoNext && next != nil {
             playNext()
@@ -229,7 +233,7 @@ struct PlayerRouter: View {
     /// Posledné štyri minúty časti: nájdi zdroj ďalšej, aby na seba nadväzovali bez čakania.
     private func prepareNext(after current: PlaybackTarget, remaining: Double) {
         // Posledné hlásenie zo zatváraného prehrávača môže prísť až po prechode na ďalšiu časť.
-        guard remaining <= 240, let n = next, loadingNext == nil, current == active.target else { return }
+        guard remaining <= 240, sleep.choice != .endOfEpisode, let n = next, loadingNext == nil, current == active.target else { return }
         let t = current.moved(to: n)
         guard prepared?.target != t else { return }
         prepared?.task.cancel()
