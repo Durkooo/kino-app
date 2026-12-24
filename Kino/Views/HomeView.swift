@@ -47,6 +47,7 @@ struct HomeView: View {
                 rows = await addons.homeRows()
                 loadingRows = false
             }
+            .refreshesDubbing()
         }
     }
 

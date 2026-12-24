@@ -213,20 +213,11 @@ struct DubbedRow: View {
     let onOpen: (MetaItem) -> Void
     @EnvironmentObject private var watch: DubbingWatch
     @EnvironmentObject private var library: LibraryStore
-    @EnvironmentObject private var addons: AddonStore
-    @Environment(\.scenePhase) private var phase
-
-    private struct Key: Equatable {
-        let films: [String], addons: [String], active: Bool
-    }
 
     var body: some View {
-        let watched = library.watchedIDs
-        let films = Dubbing.news(library.watchlist, records: watch.records, watched: watched)
-        let waiting = library.watchlist.filter { $0.type == "movie" && !watched.contains($0.id) }
-        // VStack ostáva aj prázdny, inak by sa `.task` nespustilo.
-        VStack(alignment: .leading, spacing: 0) {
-            if !films.isEmpty {
+        let films = Dubbing.news(library.watchlist, records: watch.records, watched: library.watchedIDs)
+        if !films.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
                 Text("Pribudol dabing")
                     .font(.title3.bold())
                     .padding(.leading, Metrics.edge)
@@ -248,9 +239,31 @@ struct DubbedRow: View {
                 }
             }
         }
-        .task(id: Key(films: waiting.map(\.id).sorted(), addons: addons.addons.map(\.id), active: phase == .active)) {
+    }
+}
+
+/// Kým je otvorený Domov, zisťuje dabing nepozretých filmov z Môjho zoznamu. Patrí na celú obrazovku:
+/// samotný riadok systém pri rolovaní nadol uvoľní a hľadanie by sa prerušilo.
+private struct DubbingRefresh: ViewModifier {
+    @EnvironmentObject private var watch: DubbingWatch
+    @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var addons: AddonStore
+    @Environment(\.scenePhase) private var phase
+
+    private struct Key: Equatable {
+        let films: [String], addons: [String], active: Bool
+    }
+
+    func body(content: Content) -> some View {
+        let watched = library.watchedIDs
+        let films = library.watchlist.filter { $0.type == "movie" && !watched.contains($0.id) }
+        content.task(id: Key(films: films.map(\.id).sorted(), addons: addons.addons.map(\.id), active: phase == .active)) {
             guard phase == .active else { return }
-            await watch.refresh(films: waiting, addons: addons.addons)
+            await watch.refresh(films: films, addons: addons.addons)
         }
     }
+}
+
+extension View {
+    func refreshesDubbing() -> some View { modifier(DubbingRefresh()) }
 }
