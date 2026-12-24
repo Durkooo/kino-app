@@ -281,6 +281,8 @@ struct VLCVideoSurface: UIViewRepresentable {
     func makeUIView(context: Context) -> UIView {
         let v = UIView()
         v.backgroundColor = .black
+        // Dotyky nesmie zachytávať video, ale SwiftUI vrstva nad ním (ukázanie ovládania).
+        v.isUserInteractionEnabled = false
         controller.player.drawable = v
         return v
     }
@@ -317,6 +319,14 @@ struct VLCPlayerView: View {
         ZStack {
             Color.black.ignoresSafeArea()
             VLCVideoSurface(controller: vlc).ignoresSafeArea()
+
+            #if !os(tvOS)
+            // Dotyk kdekoľvek do obrazu ukáže/skryje ovládanie.
+            Color.clear
+                .contentShape(Rectangle())
+                .ignoresSafeArea()
+                .onTapGesture { toggleControls() }
+            #endif
 
             if vlc.buffering && !vlc.failed {
                 VStack {
@@ -357,8 +367,6 @@ struct VLCPlayerView: View {
         }
         .onMoveCommand { _ in showControls() }
         .onTapGesture { showControls() }
-        #else
-        .onTapGesture { toggleControls() }
         #endif
         .onChange(of: focus) { _, _ in if controlsVisible { scheduleHide() } }
         .onAppear { start() }
@@ -375,6 +383,7 @@ struct VLCPlayerView: View {
         LinearGradient(colors: [.black.opacity(0.65), .clear, .black.opacity(0.85)],
                        startPoint: .top, endPoint: .bottom)
             .ignoresSafeArea()
+            .allowsHitTesting(false)
     }
 
     @ViewBuilder private func trackButtons(_ tracks: [VLCController.Track], current: Int32,
@@ -419,7 +428,17 @@ struct VLCPlayerView: View {
     private var controls: some View {
         ZStack(alignment: .trailing) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(titleText).font(.title2.bold()).lineLimit(1)
+                HStack(spacing: 18) {
+                    Button { goBack() } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.title2.weight(.bold))
+                            .frame(width: 64, height: 64)
+                            .background(Color.white.opacity(0.18), in: Circle())
+                    }
+                    .buttonStyle(FocusRingButtonStyle(cornerRadius: 32))
+                    .focused($focus, equals: .close)
+                    Text(titleText).font(.title2.bold()).lineLimit(1)
+                }
                 Spacer()
                 progressBar
                 if !panelOpen {
@@ -521,6 +540,11 @@ struct VLCPlayerView: View {
         }
     }
 
+    /// Šípka vľavo hore = jeden krok späť (najprv zavrie panel, potom prehrávač).
+    private func goBack() {
+        if panelOpen { closePanel() } else { dismiss() }
+    }
+
     private func closePanel() {
         panelOpen = false
         DispatchQueue.main.async { focus = .openPanel }
@@ -591,7 +615,7 @@ struct VLCPlayerView: View {
         VStack {
             HStack(spacing: 16) {
                 Button { dismiss() } label: {
-                    Image(systemName: "xmark")
+                    Image(systemName: "chevron.left")
                         .font(.title3.bold())
                         .frame(width: 44, height: 44)
                         .background(.black.opacity(0.5), in: Circle())
@@ -757,7 +781,7 @@ struct VLCPlayerView: View {
 
 
 private enum PlayerFocus: Hashable {
-    case restart, back, play, fwd, scrub, openPanel, delayMinus, delayPlus, panelRestart
+    case close, restart, back, play, fwd, scrub, openPanel, delayMinus, delayPlus, panelRestart
     case audioTrack(Int32), subTrack(Int32)
 }
 
