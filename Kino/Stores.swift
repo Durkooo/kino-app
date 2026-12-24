@@ -140,36 +140,63 @@ final class AddonStore: ObservableObject {
 
     /// Streamy zo všetkých addonov. Ak addon nepozná IMDb ID, film nájde podľa názvu a roka.
     /// `notes` vysvetľujú, prečo niektorý addon nič nevrátil.
-    func streams(for target: PlaybackTarget) async -> (groups: [StreamGroup], notes: [String]) {
-        let type = target.type, id = target.videoId
+    /// - Parameter onPartial: volá sa po odpovedi každého addonu s tým, čo už máme. Po `patience` sekundách
+    ///   sa zavolá ešte raz s `late = true`. Vrátenie `true` = stačí, na zvyšné addony sa nečaká.
+    func streams(for target: PlaybackTarget, patience: Double = 6,
+                 onPartial: (@MainActor ([StreamGroup], _ late: Bool) -> Bool)? = nil) async -> (groups: [StreamGroup], notes: [String]) {
+        enum Event {
+            case answer(Int, StreamGroup?, String?)
+            case late
+        }
         let candidates = addons.filter { $0.manifest.resources.contains { $0.name == "stream" } }
-        return await withTaskGroup(of: (Int, StreamGroup?, String?).self) { group in
+        return await withTaskGroup(of: Event.self) { group in
             for (i, addon) in candidates.enumerated() {
                 group.addTask {
-                    var s: [StreamItem] = []
-                    var note: String?
-                    if addon.manifest.supports(resource: "stream", type: type, id: id) {
-                        s = (try? await AddonClient.streams(addon, type: type, id: id)) ?? []
+                    // Jeden nefunkčný addon nesmie držať celé hľadanie.
+                    let r = await withDeadline(seconds: 20) { await Self.streams(from: addon, for: target) }
+                    guard let r else { return .answer(i, nil, "\(addon.manifest.name): addon neodpovedal") }
+                    if r.streams.isEmpty {
+                        return .answer(i, nil, "\(addon.manifest.name): \(r.note ?? "žiadne zdroje")")
                     }
-                    if s.isEmpty, id.hasPrefix("tt") {
-                        let r = await SourceBridge.resolve(addon: addon, target: target)
-                        s = r.streams
-                        note = r.note
-                    }
-                    if s.isEmpty {
-                        return (i, nil, "\(addon.manifest.name): \(note ?? "žiadne zdroje")")
-                    }
-                    return (i, StreamGroup(addon: addon, streams: s), nil)
+                    return .answer(i, StreamGroup(addon: addon, streams: r.streams), nil)
                 }
             }
+            if onPartial != nil {
+                group.addTask {
+                    try? await Task.sleep(nanoseconds: UInt64(patience * 1_000_000_000))
+                    return .late
+                }
+            }
+
             var groups: [(Int, StreamGroup)] = []
             var notes: [(Int, String)] = []
-            for await (i, g, n) in group {
-                if let g { groups.append((i, g)) }
-                if let n { notes.append((i, n)) }
+            var waiting = candidates.count
+            var late = false
+            while waiting > 0, let event = await group.next() {
+                switch event {
+                case .answer(let i, let g, let n):
+                    waiting -= 1
+                    if let g { groups.append((i, g)) }
+                    if let n { notes.append((i, n)) }
+                case .late:
+                    late = true
+                }
+                if let onPartial, !Task.isCancelled,
+                   onPartial(groups.sorted { $0.0 < $1.0 }.map(\.1), late) { break }
             }
+            group.cancelAll()
             return (groups.sorted { $0.0 < $1.0 }.map(\.1), notes.sorted { $0.0 < $1.0 }.map(\.1))
         }
+    }
+
+    private nonisolated static func streams(from addon: InstalledAddon, for target: PlaybackTarget) async -> SourceBridge.Result {
+        let type = target.type, id = target.videoId
+        if addon.manifest.supports(resource: "stream", type: type, id: id),
+           let s = try? await AddonClient.streams(addon, type: type, id: id), !s.isEmpty {
+            return SourceBridge.Result(streams: s)
+        }
+        guard id.hasPrefix("tt") else { return SourceBridge.Result() }
+        return await SourceBridge.resolve(addon: addon, target: target)
     }
 
     func streams(type: String, id: String) async -> [StreamGroup] {
@@ -333,6 +360,18 @@ final class LibraryStore: ObservableObject {
 
     private nonisolated static func unfinished(_ p: WatchProgress) -> ResumeItem {
         ResumeItem(target: p.target, fraction: p.fraction, remaining: max(0, p.duration - p.position))
+    }
+
+    /// Seriály, pri ktorých sledujeme nové časti: zo zoznamu a tie, ktoré si za posledného pol roka pozeral.
+    var followedSeries: [MetaItem] {
+        var out = watchlist.filter { $0.type == "series" }
+        var seen = Set(out.map(\.id))
+        let since = Date().addingTimeInterval(-180 * 86_400)
+        for p in progress.values.sorted(by: { $0.updated > $1.updated }) where p.type == "series" {
+            guard seen.insert(p.metaId).inserted, p.updated > since, p.dismissed != true else { continue }
+            out.append(MetaItem(id: p.metaId, type: p.type, name: p.name, poster: p.poster))
+        }
+        return Array(out.prefix(25))
     }
 
     /// Skryje titul z „Pokračovať v pozeraní“, kým ho znova nepustíš.

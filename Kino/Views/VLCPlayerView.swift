@@ -10,6 +10,8 @@ struct VLCPlayerView: View {
     let filename: String?
     let headers: [String: String]
     let startAt: Double
+    /// Krátka správa po štarte (napr. ktorý náhradný zdroj hrá).
+    let notice: String?
     /// Ďalšia časť seriálu, ak existuje.
     let next: NextEpisode?
     let onProgress: (Double, Double) -> Void
@@ -18,7 +20,8 @@ struct VLCPlayerView: View {
     let onShowSimilar: () -> Void
     /// Prehralo sa do konca; `true` = má sa pustiť ďalšia časť.
     let onEnded: (Bool) -> Void
-    let onFailure: () -> Void
+    /// Zdroj nejde alebo vypadol: pozícia a koľko sekúnd sa z neho prehralo.
+    let onFailure: (Double, Double) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var vlc = VLCController()
@@ -62,12 +65,6 @@ struct VLCPlayerView: View {
                 }
                 .padding(28)
             }
-            if vlc.failed {
-                VStack(spacing: 12) {
-                    Text("Prehrávanie zlyhalo").font(.headline)
-                    Text("Vráť sa späť a vyber iný zdroj.").font(.caption).foregroundStyle(.secondary)
-                }
-            }
             if let st = vlc.status {
                 VStack {
                     Text(st)
@@ -79,7 +76,7 @@ struct VLCPlayerView: View {
                 .padding(.top, 24)
             }
             if skipTotal != 0 { skipBadge }
-            if controlsVisible || vlc.failed { controls }
+            if controlsVisible { controls }
             if let card = endCard { endCardView(card) }
         }
         .foregroundStyle(.white)
@@ -107,10 +104,17 @@ struct VLCPlayerView: View {
         }
         #endif
         .onChange(of: subtitleSize) { _, size in vlc.setSubtitleSize(size) }
-        .onChange(of: vlc.failed) { _, failed in if failed { onFailure() } }
         .onChange(of: focus) { _, _ in if controlsVisible { scheduleHide() } }
         .onAppear { start() }
         .onDisappear { finish() }
+    }
+
+    private var searchLabel: String {
+        switch vlc.onlineState {
+        case .idle: return "Nájsť titulky"
+        case .searching: return "Hľadám…"
+        case .done: return vlc.online.isEmpty ? "Nenašli sa, hľadať znova" : "Hľadať znova"
+        }
     }
 
     // MARK: Karta na konci
@@ -371,11 +375,17 @@ struct VLCPlayerView: View {
                     panelRow(t.name, selected: t.id == vlc.currentAudio, id: .audioTrack(t.id)) { vlc.selectAudio(t.id) }
                 }
                 panelHeader("Titulky", "captions.bubble")
-                ForEach(vlc.subtitleTracks) { t in
+                ForEach(vlc.fileSubtitles) { t in
                     panelRow(t.id < 0 ? "Vypnuté" : t.name, selected: t.id == vlc.currentSub, id: .subTrack(t.id)) {
-                        vlc.selectSub(t.id)
+                        vlc.choose(track: t.id)
                     }
                 }
+                panelHeader("Titulky z internetu", "globe")
+                ForEach(vlc.online) { o in
+                    panelRow(o.label, selected: vlc.isActive(o), id: .onlineSub(o.id)) { vlc.choose(online: o) }
+                }
+                // Riadok ostáva stále, aby pod ovládačom nezmizol vybraný prvok.
+                panelRow(searchLabel, icon: "magnifyingglass", id: .findSubs) { vlc.searchOnline() }
                 panelHeader("Čas titulkov", "timer")
                 HStack(spacing: 12) {
                     Button { vlc.shiftSubtitles(by: -0.5); scheduleHide() } label: {
@@ -496,7 +506,19 @@ struct VLCPlayerView: View {
             }
             .disabled(vlc.audioTracks.isEmpty)
             menuItem("captions.bubble", "Titulky") {
-                trackButtons(vlc.subtitleTracks, current: vlc.currentSub) { vlc.selectSub($0) }
+                trackButtons(vlc.fileSubtitles, current: vlc.currentSub) { vlc.choose(track: $0) }
+                Section("Z internetu") {
+                    ForEach(vlc.online) { o in
+                        Button {
+                            vlc.choose(online: o)
+                            showControls()
+                        } label: {
+                            if vlc.isActive(o) { Label(o.label, systemImage: "checkmark") } else { Text(o.label) }
+                        }
+                    }
+                    Button { vlc.searchOnline() } label: { Label(searchLabel, systemImage: "magnifyingglass") }
+                        .disabled(vlc.onlineState == .searching)
+                }
                 Menu("Veľkosť") {
                     ForEach(SubtitleSize.allCases) { size in
                         Button {
@@ -651,6 +673,8 @@ struct VLCPlayerView: View {
         vlc.streamLang = lang
         vlc.onNearEnd = { if target.type == "movie" { showSimilarCard() } }
         vlc.onEnded = { onEnded(!nextCancelled) }
+        vlc.onFailure = { pos, played in onFailure(pos, played) }
+        vlc.choiceKey = "subtitleChoice.\(target.videoId)"
         vlc.delayKey = "subtitleDelay.\(target.videoId)"
         let saved = UserDefaults.standard.double(forKey: vlc.delayKey ?? "")
         if saved != 0 { vlc.subtitleDelay = saved }
@@ -659,6 +683,7 @@ struct VLCPlayerView: View {
             await SubtitleService.find(type: t.type, id: t.videoId, url: u, filename: f, headers: h, addons: a)
         }
         vlc.load(url: url, startAt: startAt, headers: headers, subtitleSize: subtitleSize)
+        if let notice { Task { @MainActor in vlc.flash(notice) } }
         scheduleHide()
     }
 
@@ -708,7 +733,7 @@ private enum PlayerFocus: Hashable {
     case surface, card, cardClose
     case close, restart, back, play, fwd, next, scrub, openPanel
     case delayMinus, delayPlus, sizeMinus, sizePlus, panelRestart
-    case audioTrack(Int32), subTrack(Int32)
+    case audioTrack(Int32), subTrack(Int32), onlineSub(String), findSubs
 }
 
 /// Malé nenápadné blikanie namiesto točiaceho sa kolieska.

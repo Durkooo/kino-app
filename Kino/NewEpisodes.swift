@@ -1,0 +1,160 @@
+import Foundation
+
+struct AiredEpisode: Codable, Hashable {
+    var videoId: String
+    var season: Int
+    var episode: Int
+    /// yyyy-MM-dd
+    var released: String
+}
+
+/// Nedávno odvysielané časti jedného seriálu.
+struct SeriesNews: Codable, Hashable {
+    var seriesId: String
+    var name: String
+    var poster: String?
+    var episodes: [AiredEpisode]
+}
+
+struct NewEpisodeItem: Identifiable, Hashable {
+    let meta: MetaItem
+    /// Séria prvej nevidenej novej časti (detail sa otvorí na nej).
+    let season: Int
+    let videoIds: [String]
+    let caption: String
+    let released: String
+    var id: String { meta.id }
+}
+
+enum NewEpisodes {
+    /// Ako dlho je časť „nová“.
+    static let days = 21
+
+    static func windowStart(now: Date = Date()) -> String { day(now.addingTimeInterval(-Double(days) * 86_400)) }
+
+    static func recent(in videos: [Video], from: String, to: String) -> [AiredEpisode] {
+        videos.compactMap { v -> AiredEpisode? in
+            guard let r = v.released, r.count >= 10, (v.season ?? 1) > 0 else { return nil }
+            let d = String(r.prefix(10))
+            guard d >= from, d <= to else { return nil }
+            return AiredEpisode(videoId: v.id, season: v.season ?? 1, episode: v.episodeNumber, released: d)
+        }
+        .sorted { $0.season != $1.season ? $0.season < $1.season : $0.episode < $1.episode }
+    }
+
+    /// Seriály s nevidenou novou časťou, najnovšie prvé.
+    /// `offered` = časti, ktoré už ponúka „Pokračovať v pozeraní“ (aby neboli na obrazovke dvakrát).
+    static func items(from news: [SeriesNews], watched: Set<String>, offered: Set<String>, now: Date = Date()) -> [NewEpisodeItem] {
+        let from = windowStart(now: now)
+        return news.compactMap { s -> NewEpisodeItem? in
+            let fresh = s.episodes.filter { $0.released >= from && !watched.contains($0.videoId) }
+            guard let first = fresh.first, let last = fresh.map(\.released).max(),
+                  !offered.contains(first.videoId) else { return nil }
+            let caption: String
+            switch fresh.count {
+            case 1: caption = "S\(first.season)E\(first.episode) · \(ago(first.released, now: now))"
+            case 2...4: caption = "\(fresh.count) nové časti"
+            default: caption = "\(fresh.count) nových častí"
+            }
+            return NewEpisodeItem(meta: MetaItem(id: s.seriesId, type: "series", name: s.name, poster: s.poster),
+                                  season: first.season, videoIds: fresh.map(\.videoId), caption: caption, released: last)
+        }
+        .sorted { $0.released > $1.released }
+    }
+
+    static func ago(_ released: String, now: Date) -> String {
+        guard let d = formatter.date(from: released), let today = formatter.date(from: day(now)) else { return released }
+        let n = Int((today.timeIntervalSince(d) / 86_400).rounded())
+        switch n {
+        case ...0: return "dnes"
+        case 1: return "včera"
+        default: return "pred \(n) dňami"
+        }
+    }
+
+    static func day(_ d: Date) -> String { formatter.string(from: d) }
+
+    private static let formatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        return f
+    }()
+}
+
+/// Zisťuje nové časti sledovaných seriálov. Výsledok si pamätá, addony sa pýta najviac raz za 3 hodiny.
+@MainActor
+final class NewEpisodesModel: ObservableObject {
+    private struct Cache: Codable {
+        var checked: Date
+        var ids: [String]
+        var news: [SeriesNews]
+    }
+
+    @Published private(set) var news: [SeriesNews] = []
+    /// Časti, ktoré používateľ z riadka odstránil.
+    @Published private(set) var hidden: Set<String>
+    private let hiddenKey = "newEpisodes.hidden.v1"
+    private var checked = Date.distantPast
+    private var checkedIds: Set<String> = []
+    private var running = false
+    private let key = "newEpisodes.v1"
+
+    init() {
+        hidden = Set(UserDefaults.standard.stringArray(forKey: hiddenKey) ?? [])
+        if let data = UserDefaults.standard.data(forKey: key), let c = try? JSONDecoder().decode(Cache.self, from: data) {
+            news = c.news
+            checked = c.checked
+            checkedIds = Set(c.ids)
+        }
+    }
+
+    func hide(_ item: NewEpisodeItem) {
+        // Staré záznamy, ktoré už v okne nie sú, netreba držať.
+        let known = Set(news.flatMap(\.episodes).map(\.videoId))
+        hidden = hidden.intersection(known).union(item.videoIds)
+        UserDefaults.standard.set(Array(hidden), forKey: hiddenKey)
+    }
+
+    func refresh(series: [MetaItem], addons: AddonStore) async {
+        guard !running, !series.isEmpty, !addons.addons.isEmpty else { return }
+        let ids = Set(series.map(\.id))
+        let stale = Date().timeIntervalSince(checked) > 3 * 3600
+        // Pri pridaní seriálu stačí zistiť len ten nový.
+        let todo = stale ? series : series.filter { !checkedIds.contains($0.id) }
+        guard !todo.isEmpty else { return }
+        running = true
+        defer { running = false }
+
+        let from = NewEpisodes.windowStart(), to = Episodes.today
+        var found = Dictionary(news.map { ($0.seriesId, $0) }, uniquingKeysWith: { a, _ in a })
+        var done = checkedIds
+        var answered = false
+        // Po štyroch, nech sa pri štarte nezahltí sieť.
+        for start in stride(from: 0, to: todo.count, by: 4) {
+            let batch = Array(todo[start..<min(start + 4, todo.count)])
+            let results = await withTaskGroup(of: (MetaItem, MetaItem?).self) { group in
+                for s in batch { group.addTask { (s, await addons.meta(type: s.type, id: s.id)) } }
+                var out: [(MetaItem, MetaItem?)] = []
+                for await r in group { out.append(r) }
+                return out
+            }
+            if Task.isCancelled { return }
+            for (s, meta) in results {
+                // Keď addon neodpovie, ostane posledný známy stav.
+                guard let meta else { continue }
+                answered = true
+                done.insert(s.id)
+                found[s.id] = SeriesNews(seriesId: s.id, name: s.name, poster: s.poster ?? meta.poster,
+                                         episodes: NewEpisodes.recent(in: meta.videos ?? [], from: from, to: to))
+            }
+        }
+        news = series.compactMap { found[$0.id] }.filter { !$0.episodes.isEmpty }
+        checkedIds = done.intersection(ids)
+        if stale && answered { checked = Date() }
+        if let data = try? JSONEncoder().encode(Cache(checked: checked, ids: Array(checkedIds), news: news)) {
+            UserDefaults.standard.set(data, forKey: key)
+        }
+    }
+}

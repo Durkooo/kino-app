@@ -14,6 +14,7 @@ struct StreamsView: View {
     @State private var notes: [String] = []
     @State private var loading = true
     @State private var loadedFor: String?
+    @State private var loadingFor: String?
     @State private var session: PlayerSession?
     @State private var nextDetail: MetaItem?
 
@@ -71,7 +72,8 @@ struct StreamsView: View {
     private var list: some View {
         List {
             if loading {
-                ProgressView("Hľadám zdroje…")
+                // Zdroje pribúdajú postupne, ako addony odpovedajú.
+                ProgressView(ranked.items.isEmpty ? "Hľadám zdroje…" : "Hľadám ďalšie zdroje…")
             } else if ranked.items.isEmpty {
                 Text(ranked.hiddenTooBig > 0
                      ? "Našli sa len zdroje v 4K alebo súbory od 20 GB, tie sa nezobrazujú."
@@ -115,21 +117,32 @@ struct StreamsView: View {
     }
 
     private func load() async {
-        guard loadedFor != target.videoId else { return }
         let wanted = target
+        guard loadedFor != wanted.videoId, loadingFor != wanted.videoId else { return }
+        loadingFor = wanted.videoId
+        defer { if loadingFor == wanted.videoId { loadingFor = nil } }
+        let hint = library.sourceHint(for: wanted)
         loading = true
         ranked = RankedStreams()
         notes = []
-        let r = await addons.streams(for: wanted)
-        if Task.isCancelled { return }
+        var stoppedEarly = false
+        let r = await addons.streams(for: wanted) { groups, late in
+            guard target == wanted else { return true }
+            ranked = RankedStreams.build(from: groups)
+            // Pri „Pokračovať v pozeraní“ netreba čakať na všetky addony, ak už máme to, čo hralo naposledy.
+            stoppedEarly = autoplayPending && (ranked.hasCloseMatch(to: hint) || (late && !ranked.items.isEmpty))
+            return stoppedEarly
+        }
+        guard !Task.isCancelled, target == wanted else { return }
         ranked = RankedStreams.build(from: r.groups)
         notes = r.notes
         loading = false
-        loadedFor = wanted.videoId
+        // Neúplný zoznam sa pri návrate z prehrávača načíta celý.
+        if !stoppedEarly { loadedFor = wanted.videoId }
 
         if autoplayPending {
             autoplayPending = false
-            if let best = ranked.pick(like: library.sourceHint(for: wanted)) {
+            if let best = ranked.pick(like: hint) {
                 leaveOnClose = true
                 start(best)
             }
@@ -151,7 +164,7 @@ struct StreamsView: View {
 
     private func play(_ item: RankedStream) {
         playbackFailed = false
-        session = PlayerSession(item, target: target)
+        session = PlayerSession(item, target: target, pool: ranked.pool)
     }
 
     private func player(_ s: PlayerSession) -> some View {
@@ -169,7 +182,7 @@ struct StreamsView: View {
                          target = t
                          leaveOnClose = true
                      },
-                     onFailure: { playbackFailed = true })
+                     onFailureChange: { playbackFailed = $0 })
             .environmentObject(addons)
             .environmentObject(tmdb)
             .environmentObject(library)
@@ -204,7 +217,7 @@ struct StreamsView: View {
         if ranked.hiddenOtherLanguage > 0 { parts.append("\(ranked.hiddenOtherLanguage) v iných jazykoch") }
         if ranked.hiddenUnsupported > 0 { parts.append("\(ranked.hiddenUnsupported) bez priameho odkazu (torrenty)") }
         if ranked.hiddenTooBig > 0 { parts.append("\(ranked.hiddenTooBig) v 4K alebo od 20 GB") }
-        if ranked.hiddenLowQuality > 0 { parts.append("\(ranked.hiddenLowQuality) v SD") }
+        if !ranked.hiddenSD.isEmpty { parts.append("\(ranked.hiddenSD.count) v SD") }
         return parts.isEmpty ? nil : "Skryté: " + parts.joined(separator: ", ") + "."
     }
 }

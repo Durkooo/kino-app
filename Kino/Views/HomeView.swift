@@ -14,6 +14,8 @@ struct HomeView: View {
     @State private var loadedAddons: [String]?
     @State private var resume: PlaybackTarget?
     @StateObject private var model = DiscoverModel()
+    @StateObject private var newEpisodes = NewEpisodesModel()
+    @State private var openedNew: NewEpisodeItem?
     @State private var opened: MetaItem?
     @State private var resolving = false
     @State private var notFound = false
@@ -27,6 +29,7 @@ struct HomeView: View {
             .navigationTitle("Domov")
             #endif
             .navigationDestination(item: $opened) { DetailView(item: $0) }
+            .navigationDestination(item: $openedNew) { DetailView(item: $0.meta, initialSeason: $0.season) }
             .navigationDestination(item: $resume) { StreamsView(target: $0, autoplay: true) }
             .navigationDestination(for: MetaItem.self) { DetailView(item: $0) }
             .task(id: tmdb.credential) {
@@ -53,7 +56,10 @@ struct HomeView: View {
     private var content: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
-                ResumeRow(onPlay: { resume = $0.target }, onDetail: { opened = $0.meta })
+                VStack(alignment: .leading, spacing: 0) {
+                    ResumeRow(onPlay: { resume = $0.target }, onDetail: { opened = $0.meta })
+                    NewEpisodesRow(model: newEpisodes) { openedNew = $0 }
+                }
 
                 chipRow {
                     chip("Filmy", selected: mode == .discover && model.isMovie) {

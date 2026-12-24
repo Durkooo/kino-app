@@ -208,6 +208,16 @@ struct StreamResponse: Decodable {
     let streams: [Lossy<StreamItem>]
 }
 
+/// Titulky z internetu, ktoré sa dajú vybrať v prehrávači.
+struct OnlineSubtitle: Identifiable, Hashable {
+    let url: URL
+    let lang: StreamLang
+    /// Poradie v rámci jazyka (addony k titulkom neposielajú názvy).
+    let number: Int
+    var id: String { url.absoluteString }
+    var label: String { "\(lang == .sk ? "Slovenské" : "České") \(number)" }
+}
+
 struct SubtitleItem: Decodable {
     let url: String
     let lang: String?
@@ -265,12 +275,28 @@ struct PlayerSession: Identifiable {
     let target: PlaybackTarget
     let lang: StreamLang
     let source: SourceHint
+    /// `RankedStream.id` zdroja (addon + poradie v jeho zozname).
+    let sourceId: String
+    /// Ostatné zdroje známe pri spustení; z nich sa berie náhrada, keď tento nejde.
+    let pool: [RankedStream]
 
-    init(_ ranked: RankedStream, target: PlaybackTarget) {
+    init(_ ranked: RankedStream, target: PlaybackTarget, pool: [RankedStream]) {
         stream = ranked.stream
         self.target = target
         lang = ranked.lang
         source = ranked.hint
+        sourceId = ranked.id
+        self.pool = pool
+    }
+
+    /// Ten istý zdroj odznova (nové `id` = nový prehrávač).
+    init(restarting s: PlayerSession) {
+        stream = s.stream
+        target = s.target
+        lang = s.lang
+        source = s.source
+        sourceId = s.sourceId
+        pool = s.pool
     }
 }
 

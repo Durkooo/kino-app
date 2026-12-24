@@ -161,3 +161,57 @@ struct ResumeRow: View {
         }
     }
 }
+
+/// „Nové časti“ seriálov zo zoznamu a tých, ktoré pozeráš.
+struct NewEpisodesRow: View {
+    @ObservedObject var model: NewEpisodesModel
+    let onOpen: (NewEpisodeItem) -> Void
+    @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var addons: AddonStore
+    @Environment(\.scenePhase) private var phase
+
+    private struct RefreshKey: Equatable {
+        let series: [String], addons: [String], active: Bool
+    }
+
+    private var items: [NewEpisodeItem] {
+        let watched = Set(library.progress.values.filter(\.isWatched).map(\.videoId))
+        return NewEpisodes.items(from: model.news, watched: watched.union(model.hidden),
+                                 offered: Set(library.continueWatching.map(\.target.videoId)))
+    }
+
+    var body: some View {
+        let items = items
+        let series = library.followedSeries
+        // VStack ostáva aj prázdny, aby hľadanie nových častí bežalo vždy.
+        VStack(alignment: .leading, spacing: 0) {
+            if !items.isEmpty {
+                Text("Nové časti")
+                    .font(.title3.bold())
+                    .padding(.leading, Metrics.edge)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: Metrics.spacing) {
+                        ForEach(items) { item in
+                            Button { onOpen(item) } label: {
+                                PosterView(title: item.meta.name, url: item.meta.poster, caption: item.caption)
+                            }
+                            .posterButtonStyle()
+                            .contextMenu {
+                                Button { onOpen(item) } label: { Label("Detail", systemImage: "info.circle") }
+                                Button(role: .destructive) { model.hide(item) } label: {
+                                    Label("Skryť tieto časti", systemImage: "eye.slash")
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, Metrics.edge)
+                    .padding(.vertical, Metrics.spacing)
+                }
+            }
+        }
+        .task(id: RefreshKey(series: series.map(\.id).sorted(), addons: addons.addons.map(\.id), active: phase == .active)) {
+            guard phase == .active else { return }
+            await model.refresh(series: series, addons: addons)
+        }
+    }
+}

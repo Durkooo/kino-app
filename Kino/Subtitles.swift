@@ -1,19 +1,14 @@
 import Foundation
 
-/// Nájdené externé titulky: slovenské majú prednosť, české sú náhrada.
-struct SubtitleHits {
-    var slovak: URL?
-    var czech: URL?
-}
-
 enum SubtitleService {
     /// Vstavaný zdroj titulkov, aby fungoval aj bez ručnej inštalácie addonu.
     static let builtinBases = ["https://opensubtitles-v3.strem.io"]
     private static let slovakCodes: Set<String> = ["slk", "slo", "sk", "svk", "slovak", "slovenčina", "slovencina"]
     private static let czechCodes: Set<String> = ["cze", "ces", "cz", "cs", "czech", "čeština", "cestina"]
 
+    /// Slovenské a za nimi české titulky, v poradí od najvhodnejších podľa addonu.
     static func find(type: String, id: String, url: URL, filename: String?,
-                     headers: [String: String], addons: [InstalledAddon]) async -> SubtitleHits {
+                     headers: [String: String], addons: [InstalledAddon]) async -> [OnlineSubtitle] {
         let hash = await OSHash.compute(url: url, headers: headers)
         var extras: [(String, String)] = []
         if let h = hash {
@@ -42,15 +37,23 @@ enum SubtitleService {
             return all.sorted { $0.0 < $1.0 }.flatMap(\.1)
         }
 
-        var out = SubtitleHits()
-        for item in lists {
-            guard let u = URL(string: item.url) else { continue }
+        return sort(lists)
+    }
+
+    static func sort(_ items: [SubtitleItem], perLanguage: Int = 8) -> [OnlineSubtitle] {
+        var seen = Set<URL>()
+        var slovak: [URL] = [], czech: [URL] = []
+        for item in items {
+            guard let u = URL(string: item.url), seen.insert(u).inserted else { continue }
             let lang = (item.lang ?? "").lowercased()
             let known = LangDetector.classifyTrack(lang)
-            if out.slovak == nil, slovakCodes.contains(lang) || known == .sk { out.slovak = u }
-            else if out.czech == nil, czechCodes.contains(lang) || known == .cz { out.czech = u }
+            if slovakCodes.contains(lang) || known == .sk { slovak.append(u) }
+            else if czechCodes.contains(lang) || known == .cz { czech.append(u) }
         }
-        return out
+        func list(_ urls: [URL], _ lang: StreamLang) -> [OnlineSubtitle] {
+            urls.prefix(perLanguage).enumerated().map { OnlineSubtitle(url: $1, lang: lang, number: $0 + 1) }
+        }
+        return list(slovak, .sk) + list(czech, .cz)
     }
 }
 

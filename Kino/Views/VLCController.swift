@@ -25,9 +25,17 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     /// Jazyk zvuku podľa zdroja; z názvov stôp v súbore sa spresní.
     var streamLang: StreamLang = .unknown
     /// Hľadanie externých titulkov. Pri anglickom/neoznačenom zdroji beží už od štartu filmu.
-    var findSubtitles: (() async -> SubtitleHits)?
-    private var subtitleSearch: Task<SubtitleHits, Never>?
+    var findSubtitles: (() async -> [OnlineSubtitle])?
+    private var subtitleSearch: Task<[OnlineSubtitle], Never>?
+    enum OnlineState { case idle, searching, done }
+    @Published private(set) var onlineState = OnlineState.idle
+    @Published private(set) var online: [OnlineSubtitle] = []
+    /// Titulky z internetu, ktoré sú už pridané v prehrávači (id → stopa).
+    @Published private var onlineTracks: [String: Int32] = [:]
+    private var addingSubtitles = false
     var delayKey: String?
+    /// Titulky z internetu, ktoré si používateľ pri tomto videu vybral sám.
+    var choiceKey: String?
     private var policyApplied = false
 
     var onProgress: ((Double, Double) -> Void)?
@@ -35,6 +43,8 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     var onNearEnd: (() -> Void)?
     /// Prehralo sa až do konca. Spustí sa najviac raz.
     var onEnded: (() -> Void)?
+    /// Zdroj nejde alebo vypadol: pozícia, od ktorej treba pokračovať, a koľko sekúnd sa z neho prehralo.
+    var onFailure: ((_ position: Double, _ played: Double) -> Void)?
     private var nearEndFired = false
     private var ended = false
     /// Po skoku VLC ešte chvíľu hlási starý čas; dovtedy ukazujeme cieľ, aby bežec neposkakoval.
@@ -43,6 +53,12 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     private var didResume = false
     private var timer: Timer?
     private var lastReport = Date.distantPast
+
+    // Stráženie zaseknutého streamu. Rátajú sa tiky (0,5 s), nie čas: uspaná appka nesmie vyzerať ako výpadok.
+    private var startTicks = 0
+    private var stalledTicks = 0
+    private var movingTicks = 0
+    private var lastTime: Int32 = -1
 
     func load(url: URL, startAt: Double, headers: [String: String] = [:], subtitleSize: SubtitleSize = .standard) {
         self.startAt = startAt
@@ -106,9 +122,57 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         if let k = delayKey { UserDefaults.standard.set(subtitleDelay, forKey: k) }
     }
 
-    private func startSubtitleSearch() -> Task<SubtitleHits, Never> {
+    private func startSubtitleSearch() -> Task<[OnlineSubtitle], Never> {
+        if let running = subtitleSearch { return running }
         let find = findSubtitles
-        return Task { await find?() ?? SubtitleHits() }
+        onlineState = .searching
+        let t = Task { @MainActor [weak self] in
+            let found = await find?() ?? []
+            if !Task.isCancelled {
+                self?.online = found
+                self?.onlineState = .done
+            }
+            return found
+        }
+        subtitleSearch = t
+        return t
+    }
+
+    /// Stopy priamo zo súboru (bez tých, ktoré sme pridali z internetu).
+    var fileSubtitles: [Track] {
+        let added = Set(onlineTracks.values)
+        return subtitleTracks.filter { !added.contains($0.id) }
+    }
+
+    func isActive(_ o: OnlineSubtitle) -> Bool { onlineTracks[o.id].map { $0 == currentSub } ?? false }
+
+    /// Ručné hľadanie, napr. pri dabovanom filme, kde sa samo nespúšťa.
+    @MainActor
+    func searchOnline() {
+        guard onlineState != .searching else { return }
+        subtitleSearch = nil
+        let search = startSubtitleSearch()
+        Task { @MainActor in
+            let n = await search.value.count
+            flash(n == 0 ? "Na internete sa titulky nenašli" : "Nájdené titulky: \(n)")
+        }
+    }
+
+    /// Výber stopy zo súboru alebo vypnutie titulkov.
+    func choose(track id: Int32) {
+        if let k = choiceKey { UserDefaults.standard.removeObject(forKey: k) }
+        selectSub(id)
+    }
+
+    /// Výber titulkov z internetu; zapamätá sa pre toto video.
+    @MainActor
+    func choose(online o: OnlineSubtitle) {
+        guard !addingSubtitles else { return flash("Titulky sa ešte načítavajú…") }
+        if let k = choiceKey { UserDefaults.standard.set(o.id, forKey: k) }
+        // Posun bol nastavený k iným titulkom.
+        if subtitleDelay != 0 && !isActive(o) { setSubtitleDelay(0) }
+        status = "Načítavam titulky…"
+        Task { @MainActor in await use(online: o, "Titulky: \(o.label)") }
     }
 
     /// Titulková stopa zo súboru. „Forced“ prekladajú len pár cudzích viet, preto sa nerátajú.
@@ -135,30 +199,35 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
             if best.0.id != currentAudio { selectAudio(best.0.id) }
         }
 
-        // 2) Titulky.
-        if !audioLang.wantsSubtitles {
+        // 2) Titulky. Čo si používateľ pri tomto videu vybral naposledy, má prednosť.
+        let choice = choiceKey.flatMap { UserDefaults.standard.string(forKey: $0) }
+        if !audioLang.wantsSubtitles && choice == nil {
             selectSub(-1)
             return
         }
-        if let sk = embeddedSubtitles(.sk) {
+        if choice == nil, let sk = embeddedSubtitles(.sk) {
             useSubtitles(sk, "Slovenské titulky (zo súboru)")
             return
         }
         selectSub(-1)
         status = "Hľadám slovenské titulky…"
-        let search = subtitleSearch ?? startSubtitleSearch()
-        subtitleSearch = search
-        let found = await search.value
+        let found = await startSubtitleSearch().value
         guard timer != nil, !ended else { return }
         // Kým sme hľadali, používateľ si mohol vybrať titulky sám.
         guard player.currentVideoSubTitleIndex < 0 else { status = nil; return }
 
-        if let url = found.slovak {
-            await addSubtitles(url, "Slovenské titulky")
+        if let mine = found.first(where: { $0.id == choice }) {
+            await use(online: mine, "Titulky: \(mine.label)")
+        } else if !audioLang.wantsSubtitles {
+            status = nil
+        } else if let sk = embeddedSubtitles(.sk) {
+            useSubtitles(sk, "Slovenské titulky (zo súboru)")
+        } else if let o = found.first(where: { $0.lang == .sk }) {
+            await use(online: o, "Slovenské titulky")
         } else if let cz = embeddedSubtitles(.cz) {
             useSubtitles(cz, "Slovenské titulky sa nenašli, idú české (zo súboru)")
-        } else if let url = found.czech {
-            await addSubtitles(url, "Slovenské titulky sa nenašli, idú české")
+        } else if let o = found.first(where: { $0.lang == .cz }) {
+            await use(online: o, "Slovenské titulky sa nenašli, idú české")
         } else {
             flash("Slovenské ani české titulky sa nenašli")
         }
@@ -171,17 +240,38 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         flash(message)
     }
 
+    /// Pridá titulky do prehrávača (alebo prepne na už pridané) a zistí, ktorá stopa im patrí.
     @MainActor
-    private func addSubtitles(_ url: URL, _ message: String) async {
-        _ = player.addPlaybackSlave(url, type: .subtitle, enforce: true)
-        if subtitleDelay != 0 { setSubtitleDelay(subtitleDelay) }
-        try? await Task.sleep(nanoseconds: 800_000_000)
+    private func use(online o: OnlineSubtitle, _ message: String) async {
+        if let id = onlineTracks[o.id], subtitleTracks.contains(where: { $0.id == id }) {
+            selectSub(id)
+            flash(message)
+            return
+        }
+        guard !addingSubtitles else { return }
+        addingSubtitles = true
+        defer { addingSubtitles = false }
+
         refreshTracks()
-        flash(message)
+        let before = Set(subtitleTracks.map(\.id))
+        _ = player.addPlaybackSlave(o.url, type: .subtitle, enforce: true)
+        for _ in 0..<15 {
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard timer != nil, !ended else { return }
+            refreshTracks()
+            if let new = subtitleTracks.first(where: { $0.id >= 0 && !before.contains($0.id) }) {
+                onlineTracks[o.id] = new.id
+                if currentSub != new.id { selectSub(new.id) }
+                if subtitleDelay != 0 { setSubtitleDelay(subtitleDelay) }
+                flash(message)
+                return
+            }
+        }
+        flash("Titulky „\(o.label)“ sa nepodarilo načítať")
     }
 
     @MainActor
-    private func flash(_ text: String) {
+    func flash(_ text: String) {
         status = text
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 4_000_000_000)
@@ -219,9 +309,8 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         case .paused:
             isPlaying = false
         case .error:
-            failed = true
-            buffering = false
             isPlaying = false
+            fail()
         case .ended:
             isPlaying = false
             handleEnd()
@@ -235,16 +324,23 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     /// VLC hlási koniec aj pri výpadku streamu; za dopozerané berieme len skutočný záver.
     private func handleEnd() {
         guard !ended else { return }
+        guard duration > 0, position / duration >= 0.9 else { return fail() }
         ended = true
         buffering = false
         timer?.invalidate()
-        if duration > 0, position / duration >= 0.9 {
-            position = duration
-            report(force: true)
-            onEnded?()
-        } else {
-            failed = true
-        }
+        position = duration
+        report(force: true)
+        onEnded?()
+    }
+
+    private func fail() {
+        guard !ended else { return }
+        ended = true
+        buffering = false
+        timer?.invalidate()
+        report(force: true)
+        failed = true
+        onFailure?(didResume ? position : startAt, Double(movingTicks) / 2)
     }
 
     private func tick() {
@@ -259,6 +355,27 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
             onNearEnd?()
         }
         report(force: false)
+        watchForStall(playing: playing)
+    }
+
+    /// VLC pri mŕtvom serveri často nenahlási chybu, len stojí.
+    private func watchForStall(playing: Bool) {
+        guard didResume else {
+            startTicks += 1
+            if startTicks >= 50 { fail() }      // 25 s sa nezačalo prehrávať
+            return
+        }
+        let now = player.time.intValue
+        if now != lastTime {
+            lastTime = now
+            stalledTicks = 0
+            movingTicks += 1
+        } else if playing {
+            stalledTicks += 1
+            if stalledTicks >= 60 { fail() }    // 30 s stojí, hoci nie je pauza
+        } else {
+            stalledTicks = 0
+        }
     }
 
     private func report(force: Bool) {

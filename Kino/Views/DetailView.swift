@@ -2,6 +2,8 @@ import SwiftUI
 
 struct DetailView: View {
     let item: MetaItem
+    /// Séria, na ktorej sa má seriál otvoriť (z riadka „Nové časti“).
+    var initialSeason: Int? = nil
     @EnvironmentObject var addons: AddonStore
     @EnvironmentObject var library: LibraryStore
     @EnvironmentObject var tmdb: TMDBStore
@@ -23,7 +25,7 @@ struct DetailView: View {
     private var isSeries: Bool { shown.type == "series" && !videos.isEmpty }
 
     private var seasons: [Int] { Set(videos.compactMap(\.season)).sorted() }
-    private var activeSeason: Int { season ?? resumeEpisode?.season ?? seasons.first(where: { $0 > 0 }) ?? seasons.first ?? 1 }
+    private var activeSeason: Int { season ?? initialSeason ?? resumeEpisode?.season ?? seasons.first(where: { $0 > 0 }) ?? seasons.first ?? 1 }
     private var episodes: [Video] {
         videos.filter { ($0.season ?? 1) == activeSeason }.sorted { $0.episodeNumber < $1.episodeNumber }
     }

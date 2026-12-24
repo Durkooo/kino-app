@@ -116,10 +116,24 @@ struct RankedStream: Identifiable {
 
 struct RankedStreams {
     var items: [RankedStream] = []
+    /// SD zdroje, ktoré sa nezobrazujú, ale poslúžia, keď HD nejdú.
+    var hiddenSD: [RankedStream] = []
+
+    /// Z čoho sa vyberá náhrada za nefunkčný zdroj.
+    var pool: [RankedStream] { items + hiddenSD }
 
     /// Zdroj na automatické spustenie: ten istý ako naposledy, inak najpodobnejší, inak prvý v poradí.
     func pick(like hint: SourceHint?) -> RankedStream? {
-        guard let hint else { return items.first }
+        best(like: hint)?.stream
+    }
+
+    /// Rovnaký addon, jazyk aj kvalita ako naposledy: na pomalšie addony už netreba čakať.
+    func hasCloseMatch(to hint: SourceHint?) -> Bool {
+        (best(like: hint)?.score ?? 0) >= 14
+    }
+
+    private func best(like hint: SourceHint?) -> (stream: RankedStream, score: Int)? {
+        guard let hint else { return items.first.map { ($0, 0) } }
         func score(_ s: RankedStream) -> Int {
             let h = s.hint
             var n = 0
@@ -135,13 +149,12 @@ struct RankedStreams {
             let n = score(s)
             if best.map({ n > $0.score }) ?? true { best = (s, n) }
         }
-        return best?.stream
+        return best
     }
 
     var hiddenOtherLanguage = 0
     var hiddenUnsupported = 0
     var hiddenTooBig = 0
-    var hiddenLowQuality = 0
 
     /// Spojí zdroje zo všetkých addonov do jedného zoznamu: SK, CZ, EN, potom neoznačené.
     /// Skryjú sa iné jazyky, zdroje bez priameho odkazu (torrenty), všetko nad Full HD a súbory od 20 GB.
@@ -173,9 +186,10 @@ struct RankedStreams {
         let isSD = { (x: (Int, RankedStream)) in x.1.quality == VideoQuality.sd }
         let better = tmp.filter { !isSD($0) }
         let hasDubbing = better.contains { $0.1.lang <= .cz }
-        let sd = tmp.filter(isSD).filter { better.isEmpty || (!hasDubbing && $0.1.lang <= .cz) }
-        out.hiddenLowQuality = tmp.count - better.count - sd.count
-        out.items = order(better) + order(sd)
+        let showSD = { (x: (Int, RankedStream)) in better.isEmpty || (!hasDubbing && x.1.lang <= .cz) }
+        let sd = tmp.filter(isSD)
+        out.items = order(better) + order(sd.filter(showSD))
+        out.hiddenSD = order(sd.filter { !showSD($0) })
         return out
     }
 
