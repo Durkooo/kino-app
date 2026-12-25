@@ -206,7 +206,8 @@ final class DiscoverModel: ObservableObject {
         StreamingPlatform(id: 1899, name: "Max"),
         StreamingPlatform(id: 119, name: "Prime Video"),
         StreamingPlatform(id: 350, name: "Apple TV+"),
-        StreamingPlatform(id: 1773, name: "SkyShowtime"),
+        // Neviditeľná medzera: na úzkej dlaždici sa názov zalomí za „Sky“.
+        StreamingPlatform(id: 1773, name: "Sky\u{200B}Showtime"),
     ]
 
     @Published private(set) var genres: [TMDBGenre] = []
@@ -238,13 +239,16 @@ final class DiscoverModel: ObservableObject {
     func setType(_ movie: Bool) async {
         guard movie != isMovie else { return }
         isMovie = movie
-        provider = nil
+        // Filmy a seriály majú rôzne žánre, platformy rovnaké.
         selectedGenres = []
         await loadFilters()
         await reload()
     }
 
+    /// - Parameter id: nil = všetky platformy
     func setProvider(_ id: Int?) async {
+        // Po výpadku internetu tá istá platforma skúsi načítanie znova.
+        guard id != provider || (results.isEmpty && !loading) else { return }
         provider = id
         await reload()
     }

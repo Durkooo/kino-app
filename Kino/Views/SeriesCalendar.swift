@@ -34,6 +34,7 @@ struct SeriesCalendar: View {
 }
 
 /// Zistí nové a ohlásené časti, keď je obrazovka viditeľná, appka aktívna alebo sa zmení zoznam seriálov.
+/// Na Domove patrí na celú obrazovku: riadok „Nové časti“ pri vybranej platforme zmizne.
 private struct EpisodesRefresh: ViewModifier {
     @EnvironmentObject private var model: NewEpisodesModel
     @EnvironmentObject private var library: LibraryStore

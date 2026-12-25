@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Domov: rozpozerané tituly, objavovanie (TMDB) a katalógy z addonov na jednom mieste.
+/// Domov: platformy, rozpozerané tituly, objavovanie (TMDB) a katalógy z addonov na jednom mieste.
 struct HomeView: View {
     private enum Mode { case discover, catalogs }
 
@@ -21,6 +21,9 @@ struct HomeView: View {
     @State private var opened: MetaItem?
     @State private var resolving = false
     @State private var notFound = false
+    #if !os(tvOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
 
     var body: some View {
         NavigationStack {
@@ -46,6 +49,7 @@ struct HomeView: View {
                 if mode == .catalogs { await catalogRows.load(addons.homeCatalogs) }
             }
             .refreshesDubbing()
+            .refreshesEpisodes()
         }
     }
 
@@ -54,10 +58,15 @@ struct HomeView: View {
     private var content: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 0) {
-                    ResumeRow(onPlay: { resume = $0.target }, onDetail: { opened = $0.meta })
-                    NewEpisodesRow { openedNew = $0 }
-                    DubbedRow { opened = $0 }
+                if tmdb.hasCredential { platformTiles }
+
+                // Po výbere platformy sú hneď pod ňou jej tituly.
+                if platform == nil {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ResumeRow(onPlay: { resume = $0.target }, onDetail: { opened = $0.meta })
+                        NewEpisodesRow { openedNew = $0 }
+                        DubbedRow { opened = $0 }
+                    }
                 }
 
                 ChipRow {
@@ -69,7 +78,9 @@ struct HomeView: View {
                         mode = .discover
                         Task { await model.setType(false) }
                     }
-                    Chip("Katalógy addonov", selected: mode == .catalogs) { mode = .catalogs }
+                    if platform == nil {
+                        Chip("Katalógy addonov", selected: mode == .catalogs) { mode = .catalogs }
+                    }
                 }
 
                 if mode == .catalogs {
@@ -112,8 +123,6 @@ struct HomeView: View {
     }
 
     @ViewBuilder private var discover: some View {
-        platformTiles
-
         if !model.genres.isEmpty {
             ChipRow {
                 Chip("Všetky žánre", selected: model.selectedGenres.isEmpty) {
@@ -170,11 +179,16 @@ struct HomeView: View {
 
     // MARK: Platformy
 
+    /// Bez TMDB kľúča dlaždice nie sú, preto vtedy výber nesmie nič skryť.
+    private var platform: Int? { tmdb.hasCredential ? model.provider : nil }
+
+    /// Na telke a iPade sú všetky vedľa seba, na iPhone v dvoch radoch.
     private var platformColumns: [GridItem] {
+        let all = DiscoverModel.platforms.count + 1
         #if os(tvOS)
-        Array(repeating: GridItem(.flexible(), spacing: 20), count: 6)
+        return Array(repeating: GridItem(.flexible(), spacing: 20), count: all)
         #else
-        Array(repeating: GridItem(.flexible(), spacing: 10), count: 3)
+        return Array(repeating: GridItem(.flexible(), spacing: 8), count: sizeClass == .regular ? all : 4)
         #endif
     }
 
@@ -182,7 +196,7 @@ struct HomeView: View {
         #if os(tvOS)
         .callout.weight(.semibold)
         #else
-        .headline
+        .subheadline.weight(.semibold)
         #endif
     }
 
@@ -190,12 +204,13 @@ struct HomeView: View {
         #if os(tvOS)
         110
         #else
-        60
+        52
         #endif
     }
 
-    private func tint(for id: Int) -> Color {
+    private func tint(for id: Int?) -> Color {
         switch id {
+        case nil: return Color(red: 0.06, green: 0.40, blue: 0.36)
         case 8: return Color(red: 0.55, green: 0.08, blue: 0.10)
         case 337: return Color(red: 0.10, green: 0.22, blue: 0.55)
         case 1899: return Color(red: 0.32, green: 0.14, blue: 0.58)
@@ -212,31 +227,39 @@ struct HomeView: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, Metrics.edge)
             LazyVGrid(columns: platformColumns, spacing: 10) {
-                ForEach(DiscoverModel.platforms) { p in
-                    let selected = model.provider == p.id
-                    Button {
-                        Task { await model.setProvider(selected ? nil : p.id) }
-                    } label: {
-                        Text(p.name)
-                            .font(platformFont)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.5)
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity, minHeight: platformTileHeight)
-                            .background(
-                                LinearGradient(colors: [tint(for: p.id), Color.black.opacity(0.85)],
-                                               startPoint: .topLeading, endPoint: .bottomTrailing),
-                                in: RoundedRectangle(cornerRadius: 14))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 14)
-                                    .strokeBorder(selected ? Color.blue : Color.white.opacity(0.15),
-                                                  lineWidth: selected ? 3 : 1))
-                    }
-                    .buttonStyle(FocusRingButtonStyle())
-                }
+                platformTile("Všetky", id: nil)
+                ForEach(DiscoverModel.platforms) { platformTile($0.name, id: $0.id) }
             }
             .padding(.horizontal, Metrics.edge)
         }
+    }
+
+    private func platformTile(_ name: String, id: Int?) -> some View {
+        let selected = mode == .discover && model.provider == id
+        return Button {
+            mode = .discover
+            // Druhé ťuknutie na vybranú platformu ju zruší.
+            Task { await model.setProvider(selected ? nil : id) }
+        } label: {
+            Text(name)
+                .font(platformFont)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+                .minimumScaleFactor(0.6)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 6)
+                .frame(maxWidth: .infinity, minHeight: platformTileHeight)
+                .background(
+                    LinearGradient(colors: [tint(for: id), Color.black.opacity(0.85)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: RoundedRectangle(cornerRadius: 14))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14)
+                        .strokeBorder(selected ? Color.blue : Color.white.opacity(0.15),
+                                      lineWidth: selected ? 3 : 1))
+        }
+        .buttonStyle(FocusRingButtonStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var breadcrumb: String? {

@@ -376,9 +376,8 @@ struct NewEpisodesRow: View {
 
     var body: some View {
         let items = items
-        // VStack ostáva aj prázdny, aby hľadanie nových častí bežalo vždy.
-        VStack(alignment: .leading, spacing: 0) {
-            if !items.isEmpty {
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
                 Text("Nové časti")
                     .font(.title3.bold())
                     .padding(.leading, Metrics.edge)
@@ -402,7 +401,6 @@ struct NewEpisodesRow: View {
                 }
             }
         }
-        .refreshesEpisodes()
     }
 }
 
