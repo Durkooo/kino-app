@@ -39,7 +39,7 @@ class H(http.server.BaseHTTPRequestHandler):
         m=re.match(r'/3/(movie|tv)/(\d+)$',p)
         if m:
             i=int(m[2]); tv=m[1]=='tv'; o,cs,sk,y,v=(TV if tv else F)[i]; k='name' if tv else 'title'
-            assert q['append_to_response']=='translations,alternative_titles'
+            assert q['append_to_response']=='translations,alternative_titles,images,external_ids'
             col=next((c for c,l in C.items() if i in l),None) if not tv else None
             d=item(i,'en',tv); d['translations']={'translations':[{'iso_3166_1':c,'iso_639_1':l,'data':{k:'' if t is None or t==o else t,'overview':'popis '+l}} for c,l,t in [('CZ','cs',cs),('SK','sk',sk),('US','en',o)]]}
             alt=[{'iso_3166_1':c,'title':t,'type':''} for c,t in ALT.get(i,[])]; d['alternative_titles']={'results' if tv else 'titles':alt}
