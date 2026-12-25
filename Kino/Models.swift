@@ -172,6 +172,13 @@ struct StreamItem: Codable, Hashable {
 
     /// Prehrať vieme len priame URL (HTTP/HLS).
     var isPlayable: Bool { url != nil }
+
+    /// Názov súboru, ak ho addon uvádza. Bez neho (Sosáč) titul určil sám addon.
+    var fileName: String? {
+        if let f = behaviorHints?.filename, !f.isEmpty { return f }
+        return [title, description, name].compactMap { $0 }.flatMap { $0.components(separatedBy: .newlines) }
+            .first { $0.range(of: #"\.(mkv|avi|mp4|m4v|ts|m2ts|mov|wmv|mpe?g|webm)\s*$"#, options: [.regularExpression, .caseInsensitive]) != nil }
+    }
 }
 
 // MARK: - Odpovede addonov
@@ -281,6 +288,8 @@ struct PlayerSession: Identifiable {
     let source: SourceHint
     /// `RankedStream.id` zdroja (addon + poradie v jeho zozname).
     let sourceId: String
+    /// Istota, že zdroj patrí k titulu; náhradný nesmie byť neistejší.
+    let match: TitleMatch
     /// Ostatné zdroje známe pri spustení; z nich sa berie náhrada, keď tento nejde.
     let pool: [RankedStream]
 
@@ -290,6 +299,7 @@ struct PlayerSession: Identifiable {
         lang = ranked.lang
         source = ranked.hint
         sourceId = ranked.id
+        match = ranked.match
         self.pool = pool
     }
 
@@ -300,6 +310,7 @@ struct PlayerSession: Identifiable {
         lang = s.lang
         source = s.source
         sourceId = s.sourceId
+        match = s.match
         pool = s.pool
     }
 }

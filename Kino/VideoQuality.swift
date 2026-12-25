@@ -23,7 +23,11 @@ enum VideoQuality {
 
     static func detect(_ parts: [String?]) -> Int {
         let text = parts.compactMap { $0 }.joined(separator: " ").lowercased()
-        let t = Set(ReleaseName.tokens(text))
+        var t = Set(ReleaseName.tokens(text))
+        // Aj zlepené s ďalším údajom: „1080pHEVC“, „HD1080p“.
+        for m in glued.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            if let r = Range(m.range(at: 1), in: text) { t.insert(text[r] + "p") }
+        }
         func has(_ words: String...) -> Bool { words.contains { t.contains($0) } }
 
         // Presné rozlíšenie má prednosť: „4K remaster 1080p“ je Full HD.
@@ -37,6 +41,21 @@ enum VideoQuality {
         if has("hd") { return hd }
         if has("sd", "dvdrip") { return sd }
         return unknown
+    }
+
+    /// Odhad, keď rozlíšenie v názve nie je: podľa pôvodu, formátu a veľkosti súboru.
+    static func estimate(_ parts: [String?], size: Double?, isEpisode: Bool) -> Int {
+        let text = parts.compactMap { $0 }.joined(separator: " ").lowercased()
+        let t = Set(ReleaseName.tokens(text))
+        if !t.isDisjoint(with: ["avi", "xvid", "divx", "dvd", "dvd5", "dvd9", "dvdscr", "vhs", "vhsrip", "tvrip", "satrip", "dvbrip", "mpg", "wmv"]) {
+            return sd
+        }
+        let isHD = !t.isDisjoint(with: ["bluray", "brrip", "bdrip", "web", "webdl", "webrip", "hdtv", "hdrip"]) || text.contains("blu-ray")
+        guard let size else { return isHD ? hd : unknown }
+        // Časť seriálu trvá asi polovicu filmu.
+        let film = isEpisode ? size * 2.2 : size
+        if film >= (isHD ? 4.5e9 : 5e9) { return fullHD }
+        return film >= (isHD ? 0.9e9 : 2e9) ? hd : unknown
     }
 
     /// Prvá veľkosť v texte, napr. „4.2 GB“ alebo „850 MB“.
@@ -70,6 +89,7 @@ enum VideoQuality {
         return http.statusCode == 200 && http.expectedContentLength > 0 ? Double(http.expectedContentLength) : nil
     }
 
+    private static let glued = try! NSRegularExpression(pattern: #"(?<![a-z0-9])(?:f?hd)?(2160|1440|1080|720|576|480|360)[pi]"#)
     private static let sizePattern = try! NSRegularExpression(
         pattern: #"(?<![\w.,])(\d{1,5}(?:[.,]\d{1,2})?)\s?(GB|GiB|MB|MiB)\b"#, options: [.caseInsensitive])
     private static let widthPattern = try! NSRegularExpression(pattern: #"\b(\d{3,4})\s?[x×]\s?\d{3,4}\b"#)

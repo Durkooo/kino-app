@@ -138,18 +138,27 @@ final class AddonStore: ObservableObject {
         return Episodes.next(afterSeason: s, episode: e, in: m.videos ?? [])
     }
 
-    /// Streamy zo všetkých addonov. Ak addon nepozná IMDb ID, film nájde podľa názvu a roka.
+    /// Zoradené zdroje zo všetkých addonov. Ak addon nepozná IMDb ID, film nájde podľa názvu a roka.
     /// `notes` vysvetľujú, prečo niektorý addon nič nevrátil.
     /// - Parameter onPartial: volá sa po odpovedi každého addonu s tým, čo už máme. Po `patience` sekundách
     ///   sa zavolá ešte raz s `late = true`. Vrátenie `true` = stačí, na zvyšné addony sa nečaká.
-    func streams(for target: PlaybackTarget, patience: Double = 6,
-                 onPartial: (@MainActor ([StreamGroup], _ late: Bool) -> Bool)? = nil) async -> (groups: [StreamGroup], notes: [String]) {
+    func ranked(for target: PlaybackTarget, patience: Double = 6,
+                onPartial: (@MainActor (RankedStreams, _ late: Bool) -> Bool)? = nil) async -> (streams: RankedStreams, notes: [String]) {
         enum Event {
             case answer(Int, StreamGroup?, String?)
+            case title(TitleMatcher?)
             case late
         }
         let candidates = addons.filter { $0.manifest.resources.contains { $0.name == "stream" } }
+        // Kým neodpovie TMDB, súbory sa porovnávajú len s názvom z addonu.
+        let compares = !candidates.isEmpty && ["movie", "series"].contains(target.type)
+        var title = compares ? TitleMatcher(target) : nil
         return await withTaskGroup(of: Event.self) { group in
+            if compares {
+                group.addTask {
+                    .title(await withDeadline(seconds: 8) { await LocalTitles.shared.matcher(for: target, credential: TMDBStore.savedCredential) })
+                }
+            }
             for (i, addon) in candidates.enumerated() {
                 group.addTask {
                     // Jeden nefunkčný addon nesmie držať celé hľadanie.
@@ -170,23 +179,32 @@ final class AddonStore: ObservableObject {
 
             var groups: [(Int, StreamGroup)] = []
             var notes: [(Int, String)] = []
-            var waiting = candidates.count
+            var waiting = candidates.count + (compares ? 1 : 0)
             var late = false
+            var out = RankedStreams()
             while waiting > 0, let event = await group.next() {
                 switch event {
                 case .answer(let i, let g, let n):
                     waiting -= 1
                     if let g { groups.append((i, g)) }
                     if let n { notes.append((i, n)) }
+                case .title(let t):
+                    waiting -= 1
+                    title = t ?? title
                 case .late:
                     late = true
                 }
-                if let onPartial, !Task.isCancelled,
-                   onPartial(groups.sorted { $0.0 < $1.0 }.map(\.1), late) { break }
+                out = await Self.rank(groups.sorted { $0.0 < $1.0 }.map(\.1), title)
+                if let onPartial, !Task.isCancelled, onPartial(out, late) { break }
             }
             group.cancelAll()
-            return (groups.sorted { $0.0 < $1.0 }.map(\.1), notes.sorted { $0.0 < $1.0 }.map(\.1))
+            return (out, notes.sorted { $0.0 < $1.0 }.map(\.1))
         }
+    }
+
+    /// Mimo hlavného vlákna: pri stovkách súborov by obrazovka zatrhla.
+    private nonisolated static func rank(_ groups: [StreamGroup], _ title: TitleMatcher?) async -> RankedStreams {
+        RankedStreams.build(from: groups, for: title)
     }
 
     nonisolated static func streams(from addon: InstalledAddon, for target: PlaybackTarget) async -> SourceBridge.Result {
@@ -201,21 +219,6 @@ final class AddonStore: ObservableObject {
         var r = await SourceBridge.resolve(addon: addon, target: target)
         if failed { r.failed = true }
         return r
-    }
-
-    func streams(type: String, id: String) async -> [StreamGroup] {
-        let candidates = addons.filter { $0.manifest.supports(resource: "stream", type: type, id: id) }
-        return await withTaskGroup(of: (Int, StreamGroup?).self) { group in
-            for (i, addon) in candidates.enumerated() {
-                group.addTask {
-                    guard let s = try? await AddonClient.streams(addon, type: type, id: id), !s.isEmpty else { return (i, nil) }
-                    return (i, StreamGroup(addon: addon, streams: s))
-                }
-            }
-            var out: [(Int, StreamGroup)] = []
-            for await (i, g) in group { if let g { out.append((i, g)) } }
-            return out.sorted { $0.0 < $1.0 }.map(\.1)
-        }
     }
 }
 

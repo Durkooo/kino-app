@@ -163,7 +163,7 @@ struct PlayerRouter: View {
             // Zoznam mohol byť neúplný alebo starý: raz ho načítaj odznova.
             if found == nil, !failover.exhausted, !refreshedSources, !Task.isCancelled {
                 refreshedSources = true
-                pool = RankedStreams.build(from: await addons.streams(for: s.target).groups).pool
+                pool = await addons.ranked(for: s.target).streams.pool(for: s.match)
                 found = await playable(failover.next(in: pool, after: s.lang), in: pool, lang: s.lang)
             }
             finishSwitch(to: found, pool: pool, target: s.target)
@@ -179,9 +179,10 @@ struct PlayerRouter: View {
         switching = true
         onFailureChange(false)
         switchTask = Task { @MainActor in
-            let ranked = RankedStreams.build(from: await addons.streams(for: s.target).groups)
-            let found = await playable(ranked.pick(like: s.source), in: ranked.pool, lang: s.lang)
-            finishSwitch(to: found, pool: ranked.pool, target: s.target)
+            let ranked = await addons.ranked(for: s.target).streams
+            let first = ranked.pick(like: s.source)
+            let pool = ranked.pool(for: first?.match ?? .right)
+            finishSwitch(to: await playable(first, in: pool, lang: s.lang), pool: pool, target: s.target)
         }
     }
 
@@ -246,14 +247,13 @@ struct PlayerRouter: View {
 
     /// Rovnaký jazyk, addon a kvalita ako pri predchádzajúcej časti; na pomalé addony sa nečaká.
     private func findSource(for t: PlaybackTarget, hint: SourceHint) async -> NextSource? {
-        let r = await addons.streams(for: t) { groups, late in
-            let ranked = RankedStreams.build(from: groups)
-            return ranked.hasCloseMatch(to: hint) || (late && ranked.pick(like: hint) != nil)
-        }
-        let ranked = RankedStreams.build(from: r.groups)
+        let ranked = await addons.ranked(for: t) { ranked, late in
+            ranked.hasCloseMatch(to: hint) || (late && ranked.pick(like: hint) != nil)
+        }.streams
         guard let best = ranked.pick(like: hint) else { return nil }
-        let found = await Self.firstPlayable(best, in: ranked.pool, lang: best.lang, failover: SourceFailover())
-        return found.stream.map { NextSource(stream: $0, pool: ranked.pool, failover: found.failover) }
+        let pool = ranked.pool(for: best.match)
+        let found = await Self.firstPlayable(best, in: pool, lang: best.lang, failover: SourceFailover())
+        return found.stream.map { NextSource(stream: $0, pool: pool, failover: found.failover) }
     }
 
     private func playNext() {

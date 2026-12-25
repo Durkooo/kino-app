@@ -51,11 +51,12 @@ enum Dubbing {
 
     /// Jazyk dabingu, ktorý sa dá naozaj pustiť. Samotné „CZ“ v názve súboru môže znamenať aj titulky,
     /// preto stačí jeden zdroj len zo Sosáča alebo so slovom dabing, inak musia byť aspoň dva rôzne.
-    static func language(in groups: [StreamGroup]) -> StreamLang? {
+    /// - Parameter title: vyradí súbory s iným filmom, inak by „Toy Story 3 SK“ bol dabing k piatemu dielu.
+    static func language(in groups: [StreamGroup], for title: TitleMatcher? = nil) -> StreamLang? {
         func has(_ r: NSRegularExpression, _ s: String) -> Bool { r.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil }
         var sure: [StreamLang] = []
         var maybe: [String: StreamLang] = [:]
-        for s in RankedStreams.build(from: groups).pool where s.lang == .sk || s.lang == .cz {
+        for s in RankedStreams.build(from: groups, for: title).pool where s.lang == .sk || s.lang == .cz {
             let text = [s.stream.name, s.stream.title, s.stream.description, s.stream.behaviorHints?.filename]
                 .compactMap { $0 }.joined(separator: "\n").replacingOccurrences(of: "_", with: " ")
                 .folding(options: .diacriticInsensitive, locale: nil).lowercased()
@@ -114,7 +115,9 @@ enum Dubbing {
 final class DubbingWatch: ObservableObject {
     @Published private(set) var records: [String: DubbingRecord] = [:]
 
-    private let key = "dubbing.v1"
+    private let key = "dubbing.v2"
+    /// Do prvej verzie sa zapísal aj dabing iných dielov. Platí z nej len to, že dabing ešte nebol.
+    private let oldKey = "dubbing.v1"
     /// Addony, ktoré už niekedy dabing ukázali; bez niektorého z nich sa nedá povedať, že film dabing nemá.
     private let sourcesKey = "dubbing.sources.v1"
     private let kvs = NSUbiquitousKeyValueStore.default
@@ -123,7 +126,9 @@ final class DubbingWatch: ObservableObject {
     private var pausedUntil = Date.distantPast
 
     init() {
-        records = Self.decode(UserDefaults.standard.data(forKey: key)) ?? [:]
+        let d = UserDefaults.standard
+        records = Self.decode(d.data(forKey: key)) ?? (Self.decode(d.data(forKey: oldKey)) ?? [:]).filter { $0.value.found == nil }
+        d.removeObject(forKey: oldKey)
         observer = NotificationCenter.default.addObserver(
             forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification, object: kvs, queue: .main
         ) { [weak self] _ in
@@ -184,15 +189,18 @@ final class DubbingWatch: ObservableObject {
 
     /// Addony, ktoré pri skúšobnom filme dabing ukázali.
     private nonisolated static func working(_ addons: [InstalledAddon]) async -> [InstalledAddon] {
-        await streams(for: Dubbing.control, from: addons).groups.filter { Dubbing.language(in: [$0]) != nil }.map(\.addon)
+        let title = TitleMatcher(Dubbing.control)
+        return await streams(for: Dubbing.control, from: addons).groups.filter { Dubbing.language(in: [$0], for: title) != nil }.map(\.addon)
     }
 
     /// `complete` = všetky addony odpovedali, takže sa dá veriť aj tomu, že dabing nie je.
     private nonisolated static func look(for f: MetaItem, in addons: [InstalledAddon]) async -> (lang: StreamLang?, complete: Bool) {
         let year = f.releaseInfo.flatMap { Int($0.prefix(4)) }
-        let r = await streams(for: PlaybackTarget(metaId: f.id, type: f.type, name: f.name, poster: f.poster, videoId: f.id,
-                                                  season: nil, episode: nil, year: year), from: addons)
-        return (Dubbing.language(in: r.groups), r.complete)
+        let target = PlaybackTarget(metaId: f.id, type: f.type, name: f.name, poster: f.poster, videoId: f.id,
+                                    season: nil, episode: nil, year: year)
+        async let title = LocalTitles.shared.matcher(for: target, credential: TMDBStore.savedCredential)
+        let r = await streams(for: target, from: addons)
+        return (Dubbing.language(in: r.groups, for: await title), r.complete)
     }
 
     private nonisolated static func streams(for target: PlaybackTarget, from addons: [InstalledAddon]) async -> (groups: [StreamGroup], complete: Bool) {

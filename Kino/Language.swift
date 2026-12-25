@@ -95,6 +95,20 @@ enum LangDetector {
         return out
     }
 
+    private static let marks: Set<String> = [
+        "dab", "dabing", "dabbing", "dabingu", "dabovane", "dabovany", "dabovana", "dabovano", "dub", "dubbed", "dubbing", "dual", "multi",
+        "titulky", "titulkami", "tit", "titl", "titulkovane", "sub", "subs", "subbed", "subtitles", "forced", "zvuk", "audio",
+    ]
+
+    /// Údaj o jazyku, dabingu alebo titulkoch: v názve súboru sa pri ňom končí názov filmu.
+    static func isMark(_ token: String) -> Bool {
+        let low = token.lowercased()
+        let short = codes(in: token)
+        if !short.isEmpty { return short != [.en] || low.count > 2 || token == token.uppercased() }
+        return marks.contains(low) || skWords.contains(low) || czWords.contains(low) || enWords.contains(low) || otherWords.contains(low)
+            || skCodes.contains(token) || czCodes.contains(token) || otherCodes.contains(token)
+    }
+
     private static func detect(_ raw: String, stripSubtitleMentions: Bool) -> Set<Found> {
         var out = Set<Found>()
         if raw.contains("🇸🇰") { out.insert(.sk) }
@@ -169,6 +183,10 @@ struct RankedStream: Identifiable {
     let stream: StreamItem
     let lang: StreamLang
     let quality: Int
+    /// Rozlíšenie zdroj neuvádza, `quality` je len odhad.
+    var isEstimate = false
+    /// Je to naozaj hľadaný titul?
+    var match = TitleMatch.right
     /// Veľkosť v bajtoch, ak ju addon uvádza.
     let size: Double?
     /// „5.1“, „7.1“, „Atmos“ alebo „stereo“, ak to zdroj uvádza.
@@ -180,12 +198,14 @@ struct RankedStream: Identifiable {
     /// Hlavný riadok v zozname: „Full HD · 8,4 GB · 5.1 · titulky CZ“
     var summary: String {
         // Pri nahrávke z kina by „Full HD“ len zavádzalo.
-        var parts = [fromCinema ? "Nahrávka z kina" : VideoQuality.label(quality) ?? "Neuvedená kvalita"]
+        var parts = [fromCinema ? "Nahrávka z kina" : qualityLabel ?? "Neuvedená kvalita"]
         if let size { parts.append(VideoQuality.format(size)) }
         if let audio { parts.append(audio) }
         if !subtitles.isEmpty { parts.append("titulky " + subtitles.map(\.badge).joined(separator: ", ")) }
         return parts.joined(separator: " · ")
     }
+
+    private var qualityLabel: String? { VideoQuality.label(quality).map { isEstimate ? "asi \($0)" : $0 } }
 
     /// Pôvodný text z addonu v jednom odseku.
     var originalText: String {
@@ -199,7 +219,7 @@ struct RankedStream: Identifiable {
 
     /// „Full HD · 8,4 GB“
     var details: String? {
-        let parts = [VideoQuality.label(quality), size.map(VideoQuality.format)].compactMap { $0 }
+        let parts = [qualityLabel, size.map(VideoQuality.format)].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
@@ -210,12 +230,23 @@ struct RankedStream: Identifiable {
 }
 
 struct RankedStreams {
+    /// Zdroje, ktoré naozaj patria k titulu.
     var items: [RankedStream] = []
+    /// Podobný názov, ale istota chýba (napr. rovnomenný film a súbor bez roka).
+    var unsure: [RankedStream] = []
+    /// Iné diely a filmy, zobrazia sa len na požiadanie.
+    var others: [RankedStream] = []
     /// SD zdroje, ktoré sa nezobrazujú, ale poslúžia, keď HD nejdú.
     var hiddenSD: [RankedStream] = []
+    /// Pri seriáli stačí na spustenie označenie časti, pri filme musí sedieť názov.
+    var isSeries = false
 
-    /// Z čoho sa vyberá náhrada za nefunkčný zdroj. Nahrávka z kina náhradou nie je.
-    var pool: [RankedStream] { (items + hiddenSD).filter { !$0.fromCinema } }
+    var pool: [RankedStream] { pool(for: .right) }
+
+    /// Z čoho sa vyberá náhrada za nefunkčný zdroj. Nahrávka z kina ani iný film náhradou nie sú.
+    func pool(for match: TitleMatch) -> [RankedStream] {
+        match == .other ? [] : (items + unsure + hiddenSD).filter { !$0.fromCinema && $0.match <= match }
+    }
 
     /// Zdroj na automatické spustenie: ten istý ako naposledy, inak najpodobnejší, inak prvý v poradí.
     func pick(like hint: SourceHint?) -> RankedStream? {
@@ -228,19 +259,14 @@ struct RankedStreams {
     }
 
     private func best(like hint: SourceHint?) -> (stream: RankedStream, score: Int)? {
-        // Nahrávku z kina pustí appka sama, len ak si presne túto používateľ pri titule už vybral.
-        let items = self.items.filter { s in
-            !s.fromCinema || (hint.map { $0.addon == s.addonName && $0.label == s.hint.label && !$0.label.isEmpty } ?? false)
-        }
+        // Súbor, ktorý si používateľ pri titule už vybral, platí vždy, aj nahrávka z kina.
+        if let hint, !hint.label.isEmpty,
+           let same = (items + unsure + others).first(where: { $0.addonName == hint.addon && $0.hint.label == hint.label }) { return (same, 100) }
+        var items = self.items.filter { !$0.fromCinema }
+        if items.isEmpty, isSeries { items = unsure.filter { !$0.fromCinema } }
         guard let hint else { return items.first.map { ($0, 0) } }
         func score(_ s: RankedStream) -> Int {
-            let h = s.hint
-            var n = 0
-            if h.addon == hint.addon && h.label == hint.label && !h.label.isEmpty { n += 100 }
-            if h.lang == hint.lang { n += 8 }
-            if h.addon == hint.addon { n += 4 }
-            if h.quality == hint.quality { n += 2 }
-            return n
+            (s.lang.rawValue == hint.lang ? 8 : 0) + (s.addonName == hint.addon ? 4 : 0) + (s.quality == hint.quality ? 2 : 0)
         }
         // Pri rovnosti vyhráva skorší v zozname (jazyk, kvalita).
         var best: (stream: RankedStream, score: Int)?
@@ -258,8 +284,10 @@ struct RankedStreams {
     /// Spojí zdroje zo všetkých addonov do jedného zoznamu: SK, CZ, EN, potom neoznačené.
     /// Skryjú sa iné jazyky, zdroje bez priameho odkazu (torrenty), všetko nad Full HD a súbory od 20 GB.
     /// SD ostane (na konci) len vtedy, keď niet HD s dabingom alebo vôbec nič iné. Úplne posledné sú nahrávky z kina.
-    static func build(from groups: [StreamGroup]) -> RankedStreams {
+    /// - Parameter title: rozozná súbory s iným filmom; nil = všetky zdroje patria k titulu.
+    static func build(from groups: [StreamGroup], for title: TitleMatcher? = nil) -> RankedStreams {
         var out = RankedStreams()
+        out.isSeries = title?.isSeries ?? false
         var tmp: [(Int, RankedStream)] = []
         var n = 0
         for g in groups {
@@ -270,30 +298,42 @@ struct RankedStreams {
                     ?? s.url.flatMap { URL(string: $0)?.lastPathComponent.removingPercentEncoding }
                 let parts = [s.name, s.title, s.description, fileName]
                 let lang = LangDetector.classify(parts, addonName: g.addon.manifest.name)
-                if lang == .other { out.hiddenOtherLanguage += 1; continue }
-                let quality = VideoQuality.detect(parts)
                 let size = s.behaviorHints?.videoSize?.value ?? VideoQuality.size(in: parts)
-                if quality > VideoQuality.fullHD || VideoQuality.isTooBig(size: size, parts: parts) {
-                    out.hiddenTooBig += 1
+                let match = title.flatMap { t in s.fileName.map { t.judge($0, size: size) } } ?? .right
+                // Koľko je skrytých, zaujíma len pri zdrojoch, ktoré k titulu patria.
+                let counts = match == .other ? 0 : 1
+                if lang == .other { out.hiddenOtherLanguage += counts; continue }
+                let stated = VideoQuality.detect(parts)
+                if stated > VideoQuality.fullHD || VideoQuality.isTooBig(size: size, parts: parts) {
+                    out.hiddenTooBig += counts
                     continue
                 }
+                let quality = stated == VideoQuality.unknown
+                    ? VideoQuality.estimate(parts, size: size, isEpisode: out.isSeries) : stated
                 tmp.append((n, RankedStream(id: "\(g.addon.id)#\(i)", addonName: g.addon.manifest.name,
-                                            stream: s, lang: lang, quality: quality, size: size,
+                                            stream: s, lang: lang, quality: quality,
+                                            isEstimate: quality != stated, match: match, size: size,
                                             audio: AudioFormat.detect(parts),
                                             subtitles: LangDetector.subtitleLanguages(parts),
                                             fromCinema: CinemaRecording.detect(parts))))
             }
         }
 
-        let cinema = tmp.filter { $0.1.fromCinema }
-        tmp.removeAll { $0.1.fromCinema }
-        let isSD = { (x: (Int, RankedStream)) in x.1.quality == VideoQuality.sd }
-        let better = tmp.filter { !isSD($0) }
-        let hasDubbing = better.contains { $0.1.lang <= .cz }
-        let showSD = { (x: (Int, RankedStream)) in better.isEmpty || (!hasDubbing && x.1.lang <= .cz) }
-        let sd = tmp.filter(isSD)
-        out.items = order(better) + order(sd.filter(showSD)) + order(cinema)
-        out.hiddenSD = order(sd.filter { !showSD($0) })
+        out.others = order(tmp.filter { $0.1.match == .other })
+        // Lepšie než SD môže byť pri neistých súboroch aj to, čo k titulu patrí určite.
+        var better: [(Int, RankedStream)] = []
+        func visible(_ list: [(Int, RankedStream)]) -> [RankedStream] {
+            let cinema = list.filter { $0.1.fromCinema }
+            let sd = list.filter { !$0.1.fromCinema && $0.1.quality == VideoQuality.sd }
+            let hd = list.filter { !$0.1.fromCinema && $0.1.quality != VideoQuality.sd }
+            better += hd
+            let hasDubbing = better.contains { $0.1.lang <= .cz }
+            let showSD = { (x: (Int, RankedStream)) in better.isEmpty || (!hasDubbing && x.1.lang <= .cz) }
+            out.hiddenSD += order(sd.filter { !showSD($0) })
+            return order(hd) + order(sd.filter(showSD)) + order(cinema)
+        }
+        out.items = visible(tmp.filter { $0.1.match == .right })
+        out.unsure = visible(tmp.filter { $0.1.match == .unsure })
         return out
     }
 
@@ -301,6 +341,7 @@ struct RankedStreams {
         list.sorted {
             if $0.1.lang != $1.1.lang { return $0.1.lang < $1.1.lang }
             if $0.1.quality != $1.1.quality { return $0.1.quality > $1.1.quality }
+            if $0.1.isEstimate != $1.1.isEstimate { return $1.1.isEstimate }
             return $0.0 < $1.0
         }.map(\.1)
     }

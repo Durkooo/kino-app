@@ -22,6 +22,7 @@ struct StreamsView: View {
     /// Po zavretí prehrávača nezostávaj v zozname zdrojov.
     @State private var leaveOnClose = false
     @State private var playbackFailed = false
+    @State private var showsOthers = false
     @State private var openingDetail = false
 
     /// Zisťuje sa veľkosť súboru, ktorú addon neuviedol.
@@ -75,28 +76,25 @@ struct StreamsView: View {
                 // Zdroje pribúdajú postupne, ako addony odpovedajú.
                 ProgressView(ranked.items.isEmpty ? "Hľadám zdroje…" : "Hľadám ďalšie zdroje…")
             } else if ranked.items.isEmpty {
-                Text(ranked.hiddenTooBig > 0
-                     ? "Našli sa len zdroje v 4K alebo súbory od 20 GB, tie sa nezobrazujú."
-                     : "Žiadne zdroje v slovenčine, češtine ani angličtine. Nainštaluj addon so streammi v Nastaveniach.")
-                    .foregroundStyle(.secondary)
+                Text(emptyMessage).foregroundStyle(.secondary)
             } else if playbackFailed {
                 Text("Posledný zdroj sa nepodarilo prehrať. Vyber iný, bude pokračovať od rovnakej minúty.")
                     .foregroundStyle(.secondary)
             }
 
-            ForEach(ranked.items) { item in
-                Button {
-                    leaveOnClose = false
-                    start(item)
-                } label: {
-                    HStack(alignment: .top, spacing: 14) {
-                        badge(item.lang)
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(item.summary).font(.headline)
-                                .foregroundStyle(item.fromCinema ? Color.orange : Color.primary)
-                            Text(item.addonName).font(.caption).foregroundStyle(.secondary)
-                            Text(item.originalText).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
-                        }
+            ForEach(ranked.items) { row($0) }
+
+            // Kým sa hľadá, istota sa ešte môže zmeniť, preto sa iné filmy ponúknu až nakoniec.
+            if !ranked.unsure.isEmpty {
+                Section(isSeries ? "Možno iný seriál" : "Možno iný film") {
+                    ForEach(ranked.unsure) { row($0) }
+                }
+            }
+            if !loading, !ranked.others.isEmpty {
+                Section {
+                    Button(showsOthers ? "Skryť iné \(kind)" : "Zobraziť iné \(kind) (\(ranked.others.count))") { showsOthers.toggle() }
+                    if showsOthers {
+                        ForEach(ranked.others) { row($0) }
                     }
                 }
             }
@@ -114,6 +112,35 @@ struct StreamsView: View {
         }
     }
 
+    private func row(_ item: RankedStream) -> some View {
+        Button {
+            leaveOnClose = false
+            start(item)
+        } label: {
+            HStack(alignment: .top, spacing: 14) {
+                badge(item.lang)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(item.summary).font(.headline)
+                        .foregroundStyle(item.fromCinema ? Color.orange : Color.primary)
+                    Text(item.addonName).font(.caption).foregroundStyle(.secondary)
+                    Text(item.originalText).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                }
+            }
+        }
+    }
+
+    private var isSeries: Bool { target.type == "series" }
+    private var kind: String { isSeries ? "časti a seriály" : "filmy" }
+
+    private var emptyMessage: String {
+        if ranked.hiddenTooBig > 0 { return "Našli sa len zdroje v 4K alebo súbory od 20 GB, tie sa nezobrazujú." }
+        if !ranked.unsure.isEmpty || !ranked.others.isEmpty {
+            return isSeries ? "Túto časť zatiaľ addony nemajú. Našli sa len iné s podobným názvom."
+                            : "Tento film zatiaľ addony nemajú. Našli sa len iné s podobným názvom."
+        }
+        return "Žiadne zdroje v slovenčine, češtine ani angličtine. Nainštaluj addon so streammi v Nastaveniach."
+    }
+
     private func load() async {
         let wanted = target
         guard loadedFor != wanted.videoId, loadingFor != wanted.videoId else { return }
@@ -122,17 +149,18 @@ struct StreamsView: View {
         let hint = library.sourceHint(for: wanted)
         loading = true
         ranked = RankedStreams()
+        showsOthers = false
         notes = []
         var stoppedEarly = false
-        let r = await addons.streams(for: wanted) { groups, late in
+        let r = await addons.ranked(for: wanted) { found, late in
             guard target == wanted else { return true }
-            ranked = RankedStreams.build(from: groups)
+            ranked = found
             // Pri „Pokračovať v pozeraní“ netreba čakať na všetky addony, ak už máme to, čo hralo naposledy.
             stoppedEarly = autoplayPending && (ranked.hasCloseMatch(to: hint) || (late && ranked.pick(like: hint) != nil))
             return stoppedEarly
         }
         guard !Task.isCancelled, target == wanted else { return }
-        ranked = RankedStreams.build(from: r.groups)
+        ranked = r.streams
         notes = r.notes
         loading = false
         // Neúplný zoznam sa pri návrate z prehrávača načíta celý.
@@ -162,7 +190,7 @@ struct StreamsView: View {
 
     private func play(_ item: RankedStream) {
         playbackFailed = false
-        session = PlayerSession(item, target: target, pool: ranked.pool)
+        session = PlayerSession(item, target: target, pool: ranked.pool(for: item.match))
     }
 
     private func player(_ s: PlayerSession) -> some View {
