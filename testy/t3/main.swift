@@ -35,8 +35,8 @@ let rec = NewEpisodes.episodes(in: [v(1,1,"2020-01-01"),v(2,4,"2026-12-23"),v(2,
 check("okno 21 dni, bez buducich a specialov", rec.map(\.episode) == [3,4])
 let news = [SeriesNews(seriesId: "tt1", name: "A", poster: nil, episodes: rec)]
 func items(_ w: Set<String> = [], _ o: Set<String> = []) -> [NewEpisodeItem] { NewEpisodes.items(from: news, watched: w, offered: o, now: now) }
-check("viac casti", items().first?.caption == "2 nové časti" && items().first?.season == 2)
-check("jedna nevidena", items(["tt1:2:3"]).first?.caption == "S2E4 · včera")
+check("viac casti", items().first?.caption == "2 nové časti" && items().first?.season == 2 && items().first?.episode == 3)
+check("jedna nevidena", items(["tt1:2:3"]).first?.caption == "S2E4 · včera" && items(["tt1:2:3"]).first?.episode == 4)
 check("vsetko videne", items(["tt1:2:3","tt1:2:4"]).isEmpty)
 check("uz v pokracovani", items([], ["tt1:2:3"]).isEmpty)
 check("dnes / dni", NewEpisodes.ago("2026-12-24", now: now) == "dnes" && NewEpisodes.ago("2026-12-20", now: now) == "pred 4 dňami")

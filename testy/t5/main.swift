@@ -13,7 +13,7 @@ let b = NewEpisodes.episodes(in: (1...8).map { v(3,$0,"2026-12-25") }, from: fro
 let news = [SeriesNews(seriesId: "tt1", name: "Beta", poster: nil, episodes: a), SeriesNews(seriesId: "tt2", name: "Alfa", poster: nil, episodes: b)]
 let cal = NewEpisodes.calendar(from: news, now: now)
 for d in cal { print("   ", d.title, d.entries.map { $0.meta.name + " " + $0.episodes }) }
-check("kalendar", cal.map(\.day) == ["2026-12-24","2026-12-25","2027-01-01"] && cal[1].entries.map(\.episodes) == ["S3E1–E8","S2E6"])
+check("kalendar", cal.map(\.day) == ["2026-12-24","2026-12-25","2027-01-01"] && cal[1].entries.map(\.episodes) == ["S3E1–E8","S2E6"] && cal[1].entries.map(\.episode) == [1, 6])
 check("limit kalendara", NewEpisodes.calendar(from: news, now: now, limit: 2).flatMap(\.entries).count == 2)
 let it = NewEpisodes.items(from: news, watched: [], offered: [], now: now)
 check("nove casti bez buducich", it.count == 1 && it[0].caption == "3 nové časti")

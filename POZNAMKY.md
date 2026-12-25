@@ -10,7 +10,7 @@ a ten ide do TestFlightu. Text `[ci skip]` v správe commitu build nespustí.
 2. Rozpracované zmeny: `git fetch origin pomocne && git show origin/pomocne:rozpracovane.patch | git apply`
    (platí pre commit zapísaný v `rozpracovane.zaklad`; prázdny súbor = nič nie je rozpracované).
 3. Testy: skopírovať `testy` do `<pracovný priečinok>/tc`, spustiť `./priprava.sh` (stiahne prekladač Swiftu),
-   potom `./all.sh` (všetko, asi 40 s). `./check.sh` = typová kontrola iOS aj tvOS proti vlastným náhradám SwiftUI,
+   potom `./all.sh` (všetko, asi minútu). `./check.sh` = typová kontrola iOS aj tvOS proti vlastným náhradám SwiftUI,
    `./bt.sh <test> <zdroje…>` = jeden test. Skutočný Xcode ani zariadenia tu nie sú.
 4. Priebežné uloženie: `uloz.sh "čo sa zmenilo"`.
 5. Stav buildu: `gh api repos/Durkooo/kino-app/commits/<sha>/check-runs`. Nový push zruší bežiaci build.
@@ -22,44 +22,61 @@ a ten ide do TestFlightu. Text `[ci skip]` v správe commitu build nespustí.
 - Do repozitára (je verejný) nikdy kľúče, tokeny, adresy addonov s osobnými parametrami ani odkazy na videá.
 - Robiť len to, čo bolo odsúhlasené; ďalšie nápady najprv ponúknuť.
 
-## Schválené a rozpracované
+## Stav: nič nie je rozpracované
 
-Zadanie: vylepšiť triedenie zdrojov (pri „Toy Story 5“ boli hore súbory s Toy Story 3 a 2) a nasadiť všetkých desať návrhov.
-Najprv build A (triedenie + návrh 3), potom build B (zvyšok). 
+Zadanie „vylepši triedenie“ + „sprav všetky návrhy“ (desať návrhov) je hotové a nahraté na `main`:
 
-### Build A: triedenie zdrojov + návrh 3 – HOTOVÉ, nahraté ako commit `df3f984`
+- **Build A** `df3f984`: triedenie zdrojov a odhad kvality.
+- **Build B** `5ffbf3f`: ostatných deväť návrhov. Stav buildu overiť cez `build.sh 5ffbf3f` (oba archívy).
 
-Skontrolovať oba archívy (`build.sh <sha>`). Ako to funguje:
+Na zariadení sa odtiaľto nedá overiť: vzhľad, fokus a dlhé podržanie na Apple TV, skutočné odpovede TMDB a Webshare.
+
+### Ako funguje triedenie zdrojov (build A)
+
 - `TitleMatch.swift` porovná názov súboru s titulom: správny / možno iný / iný (testy `t16`, `t17`).
 - `TitleFacts.swift` zistí z TMDB ostatné diely série a podobne nazvané filmy, výsledok drží `LocalTitles.matcher(for:credential:)`.
 - `AddonStore.ranked(for:patience:onPartial:)` vracia `RankedStreams` (`items`, `unsure`, `others`, `hiddenSD`, `pool(for:)`).
 - `VideoQuality.estimate` odhaduje kvalitu („asi HD“). Strážca dabingu ráta len správne súbory, kľúč `dubbing.v2`.
 
-### Build B: ostatné návrhy (rozhodnuté riešenie)
+### Ako funguje build B
 
-1. [ ] **Katalógy.** `AddonStore.homeRows`: všetky katalógy (nie prvých 8), najviac 4 naraz, riadky pribúdajú postupne v poradí, načítať až
-   po otvorení „Katalógy addonov“. Riadok ukáže prvých 30 titulov, názov je tlačidlo a na konci je karta „Celý zoznam“. Nový
-   `CatalogListView` (mriežka, ďalšia strana `skip` = počet prijatých, koniec keď nič nové). Sosáč má 100 titulov na stranu.
-   Názov „CZ - (Original) - CZ - (2026)“ zobraziť čisto (`SourceBridge.parse`), rok ako popis.
-2. [ ] **Prepojenie na IMDb.** Nový `TitleLinks` (vlastné ID addonu → IMDb ID, súbor v Caches): TMDB hľadanie podľa názvov a roka + `external_ids`.
-   `DetailView` pri ID bez `tt` najprv prepojí a potom používa IMDb ID všade; bez prepojenia funguje ako doteraz. `LibraryStore.adopt`
-   prenesie pozíciu a záznam v zozname zo starého ID (časť seriálu → `tt…:S:E`). `SourceBridge` pozná pôvodné ID, takže ho nemusí hľadať.
-4. [ ] **Seriál na správnej časti.** Bez posúvania stránky: zoznam časti sa začína tou, kde sa skončilo, nad ňou „Predchádzajúce časti (n)“.
-5. [ ] **Dabing pri návrhoch.** Len filmy, len práve zobrazené (`onAppear`/`onDisappear`), po jednom, najviac 40 na spustenie, súbor v Caches;
-   ukázať len „po česky“ / „po slovensky“.
-6. [ ] **Značky na plagátoch.** `PosterView`: vľavo hore fajka (pozretý film) a záložka (v zozname), vpravo dole hodnotenie. Stav dáva
-   `TitleIndex` z `LibraryStore` podľa IMDb ID, inak podľa názvov a roka (TMDB tituly IMDb ID nemajú).
-7. [ ] **Uloženie podržaním.** `contextMenu` na všetkých plagátoch; TMDB tituly cez `WatchlistManager.toggle(tmdb:isMovie:)`.
-8. [ ] **Pokračovanie ako prvé.** `recommendations(for:)` doplní neskoršie, už vydané diely kolekcie (`isSequel`, najviac 3), popis „pokračovanie“;
-   nový názov súboru s pamäťou, aby sa návrhy načítali odznova.
-9. [ ] **Môj zoznam sa čistí sám.** Film zmizne, keď je dopozeraný neskôr, než bol pridaný (pri zázname, štarte aj po synchronizácii).
-10. [ ] **„Stále pozeráte?“** `PlayerRouter` ráta automaticky spustené časti od posledného dotyku; po tretej sa na konci spýta
-   („Pokračovať“ / „Zavrieť“). Karta s odpočtom vtedy nesľubuje spustenie.
+- **Katalógy** (`Catalogs.swift`, `CatalogViews.swift`): `CatalogRowsModel` načíta všetky katalógy, najviac 4 naraz, až po otvorení
+  „Katalógy addonov“, obnoví po 3 hodinách; po chybe ostane starý riadok. `CatalogListModel` stránkuje celý zoznam.
+- **Prepojenie na IMDb** (`TitleLinks.swift`, súbor `links.json` v Caches): vlastné ID addonu → IMDb ID podľa názvov, roka a dĺžky.
+  Seriál sa prepojí, len keď k nemu Cinemeta má zoznam častí a addon odpovedal na údaje (inak by sa z jednej časti stal celý seriál).
+  `LibraryStore.adopt` presunie históriu aj miesto v zozname; starý záznam ostane ako „náhrobok“ (`moved`), aby ho nevrátilo druhé
+  zariadenie. `SourceBridge.resolve` známe vlastné ID použije rovno, bez hľadania.
+- **Značky a ukladanie** (`PosterTitle.swift`, `Watchlist.swift`, `TitleCard` v `Components.swift`): `TitleIndex` = čo je pozreté a uložené,
+  `TitleIDs` = TMDB ID → IMDb ID (súbor `title-ids.json`), `WatchlistManager.set(_:saved:…)` a `identify` (na pozadí 5 s po štarte).
+- **Návrhy**: ďalšie diely prvé (`sequels(of:)`, najviac 3, len už vydané), dabing pod plagátom (`DubbingHints.swift`, len viditeľné filmy,
+  po jednom, najviac 40 na otvorenie, `dubbing-hints.json`). Pamäť návrhov je `recommendations-2.json`.
+- **Seriál na správnej časti**: `DetailView(item:part:)`, `Episodes.split`, „Predchádzajúce časti (n)“.
+- **„Stále pozeráte?“**: `StillWatching.swift` + `PlayerRouter.askScreen`. **Môj zoznam sa čistí sám**: `LibraryStore.removeWatched`.
 
-Potom celé testy, commit, push, kontrola buildu, krátka správa po slovensky (čo pribudlo a čo treba vyskúšať na zariadení).
+### Sosáč – overené správanie (adresa bez osobného ID: `https://stremio.sosac.tv/cs`)
+
+- 20 katalógov na Domov (9 filmových, 11 seriálových); „Historie“, „Rozkoukané“ a „Vaše oblíbené“ sú podľa používateľa.
+- Strana má mať 100 titulov, v skutočnosti 96 až 100 aj uprostred; `skip` musí byť násobok 100.
+- `imdbRating` je v percentách („90“ = 9,0), `runtime` je „97 min“. Názov: „Temný rytíř - (The Dark Knight) - CZ - (2008)“.
+- ID: `sosac2_…:movies`, `sosac2_…:serials` (časti `sosac2_141:1:1`), katalógy epizód majú záznam na každú časť `sosac2_…:episodes`,
+  ich `meta` sa volá „… - (2005) - 23x5“ a nemá `videos`. Streamy dáva len podľa vlastných ID, na `tt…` vráti prázdno.
+
+### Skúšky
+
+`all.sh` spustí všetko (štyri naraz, asi minúta). `t18` = katalógy, prepojenie, presun histórie, samočistenie; `t19` = značky, ukladanie,
+ďalší diel, dabing, „Stále pozeráte?“; obe používajú umelý svet `t18/srv.py`. `opak/beh.sh <test> <port>` opakuje už skompilovanú skúšku
+(do kópie programu `opak/run<port>` sa `sed`om vpíše iný, rovnako dlhý port).
+Na Linuxe `URLSessionTask.cancel()` vie uviaznuť, keď otázka práve dobieha (chyba tamojšej knižnice, nie appky); preto `stubs/Siet.swift`.
 
 ## Čo už appka vie (nenavrhovať znova)
 
 Jeden prehrávač (VLC), náhradné zdroje, automatické české titulky, nahrávky z kina na konci, len Full HD/HD do 20 GB,
 strážca dabingu, kalendár seriálov, časovač vypnutia, stav addonov, naposledy hľadané, herci a režiséri, záložka Návrhy
-(posledných 10 filmov), odstránenie z rozpozeraných, snímková frekvencia na Apple TV, zlučovanie zoznamov cez iCloud.
+(posledných 10 filmov), odstránenie z rozpozeraných, snímková frekvencia na Apple TV, zlučovanie zoznamov cez iCloud
+a všetko z buildov A a B vyššie.
+
+Už ponúknuté, nevybraté (nepredstavovať ako nové): prehrať jedným ťuknutím z detailu, označiť ako pozreté, plagáty do pamäte, preskočenie
+úvodu, šetrenie dát mimo Wi-Fi, sťahovanie, ovládanie zo zamknutej obrazovky a slúchadiel, triedenie Môjho zoznamu, gestá na iPhone,
+rýchlosť prehrávania, detský režim, upozornenie na novú časť, pustenie na TV z iPhonu, hlasnejší zvuk, prehľad histórie, zapamätaný jazyk
+seriálu, ďalšie filtre na Domove, náhodný výber, ukážka, páči/nepáči sa, vlastné zoznamy, profily, vlastné pravidlá zdrojov, farba titulkov,
+Siri a skratky, widget a Top Shelf, pauza pri hovore, väčšia vyrovnávacia pamäť, priblíženie na celú obrazovku iPhonu.
