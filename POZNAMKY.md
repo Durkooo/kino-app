@@ -33,6 +33,20 @@ Zadanie „vylepši triedenie“ + „sprav všetky návrhy“ (desať návrhov)
 
 Čaká sa na skúsenosti zo zariadení (najmä dlhé podržanie plagátu a katalógy na Apple TV).
 
+### Grafické návrhy vzhľadu (iba obrázky, v appke z nich nie je nič)
+
+Na žiadosť vzniklo päť návrhov vzhľadu, každý má Domov a detail pre Apple TV aj iPhone. Sú na súkromnom plátne
+„Kino – 5 nových návrhov vzhľadu“ (medzi artefaktmi účtu; ďalšie zmeny robiť na ňom, nezakladať nové plátno):
+1 Javisko, 2 Kanály, 3 Titulky, 4 Nástenka, 5 Regál. Filmy v nich sú vymyslené. **Čaká sa na výber čísla**, dovtedy nič nenasadzovať.
+
+Pre Javisko je hotové aj triedenie podľa žánrov (vlastný riadok na plátne):
+
+- Apple TV: hore za platformami tlačidlo „Žánre“ → vľavo zoznam všetkých žánrov, zvolený je veľký a pozadie je jeho prvý film;
+  vpravo „Populárne / Najlepšie hodnotené / Najnovšie“, prepínač Filmy / Seriály a plagáty. Po prechode na plagáty zoznam odíde,
+  plagáty sú na celú šírku a späť vedie tlačidlo „‹ názov žánru“.
+- iPhone: pod platformami „Filmy“, „Seriály“, „Žánre“ → mriežka obrázkových dlaždíc → veľký prvý film žánru, triedenie a plagáty v troch stĺpcoch.
+- Pri filme v zozname žánru je vždy napísaný aj zvolený žáner.
+
 Na zariadení sa odtiaľto nedá overiť: vzhľad, fokus a dlhé podržanie na Apple TV, skutočné odpovede TMDB a Webshare.
 
 ### Ako funguje triedenie zdrojov (build A)
