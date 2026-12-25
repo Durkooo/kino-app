@@ -41,9 +41,10 @@ Na žiadosť vzniklo päť návrhov vzhľadu, každý má Domov a detail pre App
 
 Pre Javisko je hotové aj triedenie podľa žánrov (vlastný riadok na plátne):
 
-- Apple TV: hore za platformami tlačidlo „Žánre“ → vľavo zoznam všetkých žánrov, zvolený je veľký a pozadie je jeho prvý film;
-  vpravo „Populárne / Najlepšie hodnotené / Najnovšie“, prepínač Filmy / Seriály a plagáty. Po prechode na plagáty zoznam odíde,
-  plagáty sú na celú šírku a späť vedie tlačidlo „‹ názov žánru“.
+- Apple TV (podľa označeného miesta na obrázku): žánre sú stále v jednom vodorovnom riadku hneď pod platformami, na Domove aj pri filmoch;
+  tlačidlo „Žánre“ ani zoznam vľavo už nie sú. Prvé je „Všetky žánre“ (= bežný Domov s rozpozeranými). Po výbere žánru je na pozadí jeho prvý
+  film, pod ním „Populárne / Najlepšie hodnotené / Najnovšie“, prepínač Filmy / Seriály a plagáty. Riadok sa posúva za vybraným žánrom.
+  Biela = kde je práve zameranie, polopriehľadná = čo je zvolené.
 - iPhone: pod platformami „Filmy“, „Seriály“, „Žánre“ → mriežka obrázkových dlaždíc → veľký prvý film žánru, triedenie a plagáty v troch stĺpcoch.
 - Pri filme v zozname žánru je vždy napísaný aj zvolený žáner.
 
