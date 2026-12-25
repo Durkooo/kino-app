@@ -28,6 +28,7 @@ Zadanie „vylepši triedenie“ + „sprav všetky návrhy“ (desať návrhov)
 
 - **Build A** `df3f984`: triedenie zdrojov a odhad kvality. Oba archívy (iOS, tvOS) úspešné.
 - **Build B** `5ffbf3f`: ostatných deväť návrhov. Oba archívy úspešné, bez chýb a varovaní.
+- **Build C** `15f92dd`: „Daj na začiatok platformy všetky“ – platformy úplne hore na Domove a medzi nimi prvá dlaždica „Všetky“.
 
 Čaká sa na skúsenosti zo zariadení (najmä dlhé podržanie plagátu a katalógy na Apple TV).
 
@@ -55,6 +56,14 @@ Na zariadení sa odtiaľto nedá overiť: vzhľad, fokus a dlhé podržanie na A
 - **Seriál na správnej časti**: `DetailView(item:part:)`, `Episodes.split`, „Predchádzajúce časti (n)“.
 - **„Stále pozeráte?“**: `StillWatching.swift` + `PlayerRouter.askScreen`. **Môj zoznam sa čistí sám**: `LibraryStore.removeWatched`.
 
+### Platformy na Domove (build C)
+
+- Poradie na Domove: platformy → pokračovať v pozeraní, nové časti, dabing → Filmy / Seriály / Katalógy addonov → žánre → výsledky.
+- Po výbere platformy sa rozpozerané, nové časti, dabing aj „Katalógy addonov“ skryjú, aby boli jej tituly hneď pod dlaždicami.
+  „Všetky“ alebo druhé ťuknutie na vybranú platformu ich vráti. Bez TMDB kľúča dlaždice nie sú a nič sa neskrýva (`HomeView.platform`).
+- `DiscoverModel.setType` platformu nechá, zruší len žáner. `setProvider` s tou istou hodnotou načíta znova iba vtedy, keď je zoznam prázdny.
+- `refreshesEpisodes()` je preto na celom Domove, nie v riadku „Nové časti“. Zoznam šiestich platforiem je pevný (Rakuten a Canal+ sú na želanie preč).
+
 ### Sosáč – overené správanie (adresa bez osobného ID: `https://stremio.sosac.tv/cs`)
 
 - 20 katalógov na Domov (9 filmových, 11 seriálových); „Historie“, „Rozkoukané“ a „Vaše oblíbené“ sú podľa používateľa.
@@ -66,7 +75,7 @@ Na zariadení sa odtiaľto nedá overiť: vzhľad, fokus a dlhé podržanie na A
 ### Skúšky
 
 `all.sh` spustí všetko (štyri naraz, asi minúta). `t18` = katalógy, prepojenie, presun histórie, samočistenie; `t19` = značky, ukladanie,
-ďalší diel, dabing, „Stále pozeráte?“; obe používajú umelý svet `t18/srv.py`. `opak/beh.sh <test> <port>` opakuje už skompilovanú skúšku
+ďalší diel, dabing, „Stále pozeráte?“, platformy; obe používajú umelý svet `t18/srv.py`. `opak/beh.sh <test> <port>` opakuje už skompilovanú skúšku
 (do kópie programu `opak/run<port>` sa `sed`om vpíše iný, rovnako dlhý port).
 Na Linuxe `URLSessionTask.cancel()` vie uviaznuť, keď otázka práve dobieha (chyba tamojšej knižnice, nie appky); preto `stubs/Siet.swift`.
 

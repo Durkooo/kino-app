@@ -158,3 +158,19 @@ extension Color { public static var green: Color { .red }; public static var ora
 public struct _ViewModifier_Content<M>: Prim { }
 @MainActor @preconcurrency public protocol ViewModifier { associatedtype Body: View; typealias Content = _ViewModifier_Content<Self>; @ViewBuilder func body(content: Content) -> Body }
 extension View { nonisolated public func modifier<M: ViewModifier>(_ m: M) -> some View { self } }
+
+public struct AccessibilityTraits: SetAlgebra {
+    public init() {}
+    public static let isSelected = AccessibilityTraits()
+    public static let isButton = AccessibilityTraits()
+    public func contains(_ member: AccessibilityTraits) -> Bool { false }
+    public func union(_ other: AccessibilityTraits) -> AccessibilityTraits { self }
+    public func intersection(_ other: AccessibilityTraits) -> AccessibilityTraits { self }
+    public func symmetricDifference(_ other: AccessibilityTraits) -> AccessibilityTraits { self }
+    public mutating func insert(_ n: AccessibilityTraits) -> (inserted: Bool, memberAfterInsert: AccessibilityTraits) { (true, n) }
+    public mutating func remove(_ m: AccessibilityTraits) -> AccessibilityTraits? { nil }
+    public mutating func update(with n: AccessibilityTraits) -> AccessibilityTraits? { nil }
+    public mutating func formUnion(_ other: AccessibilityTraits) {}
+    public mutating func formIntersection(_ other: AccessibilityTraits) {}
+    public mutating func formSymmetricDifference(_ other: AccessibilityTraits) {}
+}

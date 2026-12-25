@@ -147,6 +147,20 @@ func sequels() async {
   let h4 = DubbingHints(file: nil); h4.show(ts5); await h4.run(addons: [cine], delay: 0.02); check("bez addonu so zdrojmi nic", h4.caption("tt29355505") == nil)
   try? FileManager.default.removeItem(at: file)
 }
+@MainActor func platforms() async {
+  let m = DiscoverModel(); m.credential = "k"; _ = await log(); await m.reload()
+  func step(_ f: () async -> Void) async -> [String] { await f(); return await log().filter { $0.contains("discover") } }
+  check("na zaciatku vsetky platformy", await log() == ["/3/discover/movie|-|-"] && m.provider == nil && m.results.count == 15)
+  let n = await step { await m.setProvider(8) }; check("Netflix: \(n)", n == ["/3/discover/movie|8|-"] && m.results.first?.id == 900800)
+  let same = await step { await m.setProvider(8) }; check("ta ista platforma sa znova nepyta", same.isEmpty && m.results.count == 15)
+  _ = await step { await m.toggleGenre(16) }
+  let tv = await step { await m.setType(false) }; check("pri serialoch platforma ostane, zaner nie: \(tv)", tv == ["/3/discover/tv|8|-"] && m.provider == 8 && m.selectedGenres.isEmpty && m.results.first?.id == 900850)
+  let all = await step { await m.setProvider(nil) }; check("vsetky ju zrusia: \(all)", all == ["/3/discover/tv|-|-"] && m.provider == nil)
+  let none = await step { await m.setProvider(nil) }; check("dvakrat vsetky nic nerobi", none.isEmpty)
+  await tell("bad=discover"); let e = await step { await m.setProvider(337) }; check("vypadok ukaze chybu: \(e)", m.provider == 337 && m.results.isEmpty && m.error != nil && !m.loading)
+  await tell("bad=-"); let r = await step { await m.setProvider(337) }; check("po vypadku ta ista platforma skusi znova: \(r)", r == ["/3/discover/tv|337|-"] && m.results.first?.id == 933750 && m.error == nil)
+  check("sest platforiem, kazda raz", DiscoverModel.platforms.count == 6 && Set(DiscoverModel.platforms.map(\.id)).count == 6)
+}
 func speed() {
   let prog = Dictionary(uniqueKeysWithValues: (0..<600).map { i in let x = p("tt\(i + 100000)", name: "Pán prstenov: Spoločenstvo prsteňa \(i)", year: 2001, local: "Príbeh číslo \(i)"); return (x.videoId, x) })
   let list = (0..<300).map { film("tt\($0 + 200000)", "Môj obľúbený film \($0)", year: "2001") }
@@ -155,6 +169,6 @@ func speed() {
   for i in 0..<1000 { if ix.marks(for: tmdb(i, ["Návrh číslo \(i)", "Suggestion \(i)"], 2001), imdb: nil).isSaved { n += 1 } }
   print(String(format: "    zoznam znaciek pri 900 tituloch: %.1f ms, jeden plagat: %.3f ms", build, Date().timeIntervalSince(t)), n)
 }
-marks(); ratings(); parts(); await manager(); await sequels(); await hints(); speed()
+marks(); ratings(); parts(); await manager(); await sequels(); await hints(); await platforms(); speed()
 print(bad == 0 ? "VSETKO OK" : "CHYBY: \(bad)")
 exit(bad == 0 ? 0 : 1)

@@ -50,6 +50,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == '/set': S.update(q); return self.out({})
         if p == '/log': l = list(LOG); LOG.clear(); return self.out(l)
         if p == '/most': m = NOW[1]; NOW[1] = 0; return self.out(m)
+        if p.startswith('/3/discover/'): LOG.append(f"{p}|{q.get('with_watch_providers', '-')}|{q.get('with_genres', '-')}"); return self.discover(p, q)
         LOG.append(p + ('?' + q['query'] + '|' + (q.get('year') or q.get('first_air_date_year') or '-') if 'query' in q else ''))
         a = p.split('/')[1]
         if S.get('down-' + a) == '1': return self.out({}, 503)
@@ -91,6 +92,10 @@ class H(http.server.BaseHTTPRequestHandler):
         m = re.match(r'/sos/stream/(movie|series)/(.+)\.json$', p)
         if m: return self.out({'streams': [{'title': 'CZ - HD', 'url': 'http://x/' + str(k)} for k in range(0 if m[2].startswith('tt') else 2)]})
         self.out({}, 404)
+    def discover(self, p, q):
+        if S.get('bad') == 'discover': return self.out({}, 500)
+        tv = p.endswith('/tv'); n = int(q.get('with_watch_providers', '0'))
+        return self.out({'page': 1, 'total_pages': 1, 'results': [{**item(M[862], tv), 'id': 900000 + n * 100 + (50 if tv else 0) + k} for k in range(15)]})
     def tmdb(self, p, q):
         m = re.match(r'/3/search/(movie|tv)$', p)
         if m:

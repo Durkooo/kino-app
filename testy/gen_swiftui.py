@@ -54,6 +54,7 @@ func id<I: Hashable>(_ id: I)
 func tabItem<V: View>(@ViewBuilder _ c: () -> V)
 func contextMenu<M: View>(@ViewBuilder menuItems: () -> M)
 func accessibilityLabel<S: StringProtocol>(_ s: S)
+func accessibilityAddTraits(_ traits: AccessibilityTraits)
 func autocorrectionDisabled(_ b: Bool = true)
 '''.strip().split('\n')
 tv = '''
