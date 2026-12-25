@@ -38,13 +38,12 @@ struct SuggestionsView: View {
 
         NavigationStack {
             page(seeds, showsSeries: showsSeries, both: !films.isEmpty && !series.isEmpty)
+                .tvPage("Pretože ste pozerali", isCovered: opened != nil)
                 // Patrí na stránku, nie na celú záložku: počas pozerania filmu sa nič zisťovať nemá.
                 .task(id: HintsKey(addons: addons.addons.map(\.id), active: phase == .active)) {
                     if phase == .active { await hints.run(addons: addons.addons) }
                 }
-                #if os(tvOS)
-                .navigationTitle("")
-                #else
+                #if !os(tvOS)
                 .navigationTitle("Pretože ste pozerali")
                 #endif
                 .navigationDestination(item: $opened) { DetailView(item: $0) }
@@ -77,9 +76,6 @@ struct SuggestionsView: View {
     private func page(_ seeds: [RecommendationSeed], showsSeries: Bool, both: Bool) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Metrics.spacing) {
-                #if os(tvOS)
-                Text("Pretože ste pozerali").font(.title2.bold()).padding(.horizontal, Metrics.edge)
-                #endif
                 if both {
                     ChipRow {
                         Chip("Filmy", selected: !showsSeries) { wantsSeries = false }

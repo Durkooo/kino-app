@@ -25,15 +25,20 @@ struct StreamsView: View {
     @State private var showsOthers = false
     @State private var openingDetail = false
 
+    /// „Od začiatku“: platí len pre prvé prehratie, výber iného zdroja už pokračuje tam, kde sa skončilo.
+    @State private var fromStart: Bool
+
     /// Zisťuje sa veľkosť súboru, ktorú addon neuviedol.
     @State private var checking = false
     @State private var tooBig: (item: RankedStream, size: Double)?
 
-    /// - Parameter autoplay: „Pokračovať v pozeraní“ – zdroj sa vyberie sám a po zavretí prehrávača
-    ///   sa vrátime tam, odkiaľ sme prišli.
-    init(target: PlaybackTarget, autoplay: Bool = false) {
+    /// - Parameters:
+    ///   - autoplay: zdroj sa vyberie sám a po zavretí prehrávača sa vrátime tam, odkiaľ sme prišli
+    ///   - fromStart: uložené miesto sa nepoužije
+    init(target: PlaybackTarget, autoplay: Bool = false, fromStart: Bool = false) {
         _target = State(initialValue: target)
         _autoplayPending = State(initialValue: autoplay)
+        _fromStart = State(initialValue: fromStart)
     }
 
     var body: some View {
@@ -58,6 +63,7 @@ struct StreamsView: View {
             Button("Prehrať aj tak") { play(item) }
         }
         .navigationTitle(target.fullTitle)
+        .hidesTabBar()
         .task(id: target.videoId) {
             // Počas prehrávania (prechod na ďalšiu časť) zoznam netreba, načíta sa až pri návrate.
             if session == nil { await load() }
@@ -151,17 +157,18 @@ struct StreamsView: View {
         ranked = RankedStreams()
         showsOthers = false
         notes = []
+        let search = SourceSearches.shared.search(for: wanted, addons: addons)
         var stoppedEarly = false
-        let r = await addons.ranked(for: wanted) { found, late in
-            guard target == wanted else { return true }
-            ranked = found
-            // Pri „Pokračovať v pozeraní“ netreba čakať na všetky addony, ak už máme to, čo hralo naposledy.
-            stoppedEarly = autoplayPending && (ranked.hasCloseMatch(to: hint) || (late && ranked.pick(like: hint) != nil))
-            return stoppedEarly
+        for await _ in search.changes() {
+            guard target == wanted else { return }
+            ranked = search.streams
+            // Pri priamom prehrávaní netreba čakať na všetky addony, ak už máme to, čo hralo naposledy.
+            stoppedEarly = autoplayPending && !search.isDone
+                && (ranked.hasCloseMatch(to: hint) || (search.isLate && ranked.pick(like: hint) != nil))
+            if stoppedEarly { break }
         }
         guard !Task.isCancelled, target == wanted else { return }
-        ranked = r.streams
-        notes = r.notes
+        notes = search.notes
         loading = false
         // Neúplný zoznam sa pri návrate z prehrávača načíta celý.
         if !stoppedEarly { loadedFor = wanted.videoId }
@@ -194,7 +201,7 @@ struct StreamsView: View {
     }
 
     private func player(_ s: PlayerSession) -> some View {
-        PlayerRouter(session: s, library: library,
+        PlayerRouter(session: s, library: library, fromStart: fromStart,
                      onOpenNext: { meta in
                          // Zavri prehrávač a otvor detail vybraného filmu.
                          openingDetail = true
@@ -219,6 +226,7 @@ struct StreamsView: View {
     }
 
     private func playerClosed() {
+        fromStart = false
         // Pri chybe ostaneme v zozname, aby sa dal vybrať iný zdroj.
         if leaveOnClose && !playbackFailed && !openingDetail {
             dismiss()

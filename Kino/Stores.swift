@@ -130,13 +130,14 @@ final class AddonStore: ObservableObject {
     }
 
     /// Zoradené zdroje zo všetkých addonov. Ak addon nepozná IMDb ID, film nájde podľa názvu a roka.
-    /// `notes` vysvetľujú, prečo niektorý addon nič nevrátil.
+    /// `notes` vysvetľujú, prečo niektorý addon nič nevrátil, `isComplete` hovorí, či žiadny nevypadol.
     /// - Parameter onPartial: volá sa po odpovedi každého addonu s tým, čo už máme. Po `patience` sekundách
     ///   sa zavolá ešte raz s `late = true`. Vrátenie `true` = stačí, na zvyšné addony sa nečaká.
     func ranked(for target: PlaybackTarget, patience: Double = 6,
-                onPartial: (@MainActor (RankedStreams, _ late: Bool) -> Bool)? = nil) async -> (streams: RankedStreams, notes: [String]) {
+                onPartial: (@MainActor (RankedStreams, _ late: Bool) -> Bool)? = nil)
+        async -> (streams: RankedStreams, notes: [String], isComplete: Bool) {
         enum Event {
-            case answer(Int, StreamGroup?, String?)
+            case answer(Int, StreamGroup?, String?, failed: Bool)
             case title(TitleMatcher?)
             case late
         }
@@ -154,11 +155,11 @@ final class AddonStore: ObservableObject {
                 group.addTask {
                     // Jeden nefunkčný addon nesmie držať celé hľadanie.
                     let r = await withDeadline(seconds: 20) { await Self.streams(from: addon, for: target) }
-                    guard let r else { return .answer(i, nil, "\(addon.manifest.name): addon neodpovedal") }
+                    guard let r else { return .answer(i, nil, "\(addon.manifest.name): addon neodpovedal", failed: true) }
                     if r.streams.isEmpty {
-                        return .answer(i, nil, "\(addon.manifest.name): \(r.note ?? "žiadne zdroje")")
+                        return .answer(i, nil, "\(addon.manifest.name): \(r.note ?? "žiadne zdroje")", failed: r.failed)
                     }
-                    return .answer(i, StreamGroup(addon: addon, streams: r.streams), nil)
+                    return .answer(i, StreamGroup(addon: addon, streams: r.streams), nil, failed: false)
                 }
             }
             if onPartial != nil {
@@ -171,12 +172,13 @@ final class AddonStore: ObservableObject {
             var groups: [(Int, StreamGroup)] = []
             var notes: [(Int, String)] = []
             var waiting = candidates.count + (compares ? 1 : 0)
-            var late = false
+            var late = false, complete = true
             var out = RankedStreams()
             while waiting > 0, let event = await group.next() {
                 switch event {
-                case .answer(let i, let g, let n):
+                case .answer(let i, let g, let n, let failed):
                     waiting -= 1
+                    if failed { complete = false }
                     if let g { groups.append((i, g)) }
                     if let n { notes.append((i, n)) }
                 case .title(let t):
@@ -189,7 +191,7 @@ final class AddonStore: ObservableObject {
                 if let onPartial, !Task.isCancelled, onPartial(out, late) { break }
             }
             group.cancelAll()
-            return (out, notes.sorted { $0.0 < $1.0 }.map(\.1))
+            return (out, notes.sorted { $0.0 < $1.0 }.map(\.1), complete && waiting == 0)
         }
     }
 
@@ -269,7 +271,17 @@ struct ResumeItem: Identifiable, Hashable {
         return m >= 60 ? "ešte \(m / 60) h \(m % 60) min" : "ešte \(m) min"
     }
 
-    var meta: MetaItem { MetaItem(id: target.metaId, type: target.type, name: target.title, poster: target.poster) }
+    /// Pri veľkom obrázku: „ostáva 48 min“, „S2E5 · ostáva 48 min“, „ďalšia časť S2E5“.
+    var status: String {
+        guard let remaining else { return ["ďalšia časť", target.subtitle].compactMap { $0 }.joined(separator: " ") }
+        return [target.subtitle, "ostáva " + StageInfo.time(max(1, Int(remaining / 60)))].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    var meta: MetaItem {
+        var m = MetaItem(id: target.metaId, type: target.type, name: target.title, poster: target.poster)
+        m.releaseInfo = target.year.map(String.init)
+        return m
+    }
 }
 
 @MainActor

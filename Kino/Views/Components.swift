@@ -10,6 +10,9 @@ enum Metrics {
     static let thumbH: CGFloat = 144
     static let photo: CGFloat = 170
     static let mark: CGFloat = 44
+    static let rowSpacing: CGFloat = 22
+    static let rowInset: CGFloat = 16
+    static let chipSpacing: CGFloat = 6
     #else
     static let posterW: CGFloat = 120
     static let posterH: CGFloat = 180
@@ -19,6 +22,9 @@ enum Metrics {
     static let thumbH: CGFloat = 68
     static let photo: CGFloat = 84
     static let mark: CGFloat = 26
+    static let rowSpacing: CGFloat = 10
+    static let rowInset: CGFloat = 10
+    static let chipSpacing: CGFloat = 8
     #endif
 }
 
@@ -93,13 +99,7 @@ struct PosterView: View {
                 }
             }
             .frame(width: Metrics.posterW, height: Metrics.posterH)
-            .overlay(alignment: .topLeading) {
-                HStack(spacing: 6) {
-                    if marks.isWatched { mark("checkmark", .green, "Pozreté") }
-                    if marks.isSaved { mark("bookmark.fill", .yellow, "V zozname") }
-                }
-                .padding(8)
-            }
+            .overlay(alignment: .topLeading) { MarkRow(marks: marks).padding(8) }
             .overlay(alignment: .bottomTrailing) {
                 if let rating {
                     Text("★ \(rating)")
@@ -122,15 +122,6 @@ struct PosterView: View {
             .frame(width: Metrics.posterW, alignment: .leading)
         }
     }
-
-    private func mark(_ icon: String, _ color: Color, _ label: String) -> some View {
-        Image(systemName: icon)
-            .font(.caption.weight(.bold))
-            .foregroundStyle(color)
-            .frame(width: Metrics.mark, height: Metrics.mark)
-            .background(.black.opacity(0.7), in: Circle())
-            .accessibilityLabel(label)
-    }
 }
 
 /// Plagát titulu so značkami: ťuknutie otvorí detail, podržanie ponúkne uloženie do zoznamu.
@@ -143,28 +134,14 @@ struct TitleCard: View {
     let onOpen: () -> Void
 
     @Environment(WatchlistManager.self) private var watchlist
-    @EnvironmentObject private var tmdb: TMDBStore
-    @EnvironmentObject private var addons: AddonStore
 
     var body: some View {
         let marks = watchlist.marks(for: title)
-        Button(action: onOpen) {
+        TitleButton(title: title, onSave: onSave, action: onOpen) {
             PosterView(title: title.name, url: title.poster, caption: caption,
                        marks: PosterMarks(isWatched: marks.isWatched, isSaved: marks.isSaved && showsSaved), rating: title.ratingText)
         }
         .posterButtonStyle()
-        .contextMenu {
-            Button {
-                if !marks.isSaved { onSave() }
-                Task { await watchlist.set(title, saved: !marks.isSaved, credential: tmdb.credential, addons: addons) }
-            } label: {
-                if marks.isSaved {
-                    Label("Odstrániť zo zoznamu", systemImage: "bookmark.slash")
-                } else {
-                    Label("Uložiť do zoznamu", systemImage: "bookmark")
-                }
-            }
-        }
     }
 }
 
@@ -237,7 +214,7 @@ struct RemoveButton: View {
 }
 #endif
 
-/// Prepínač v tvare pilulky.
+/// Prepínač v tvare pilulky. Zvolený je na iPhone biely, na telke priesvitný; biele je tam to, na čom je výber.
 struct Chip: View {
     let title: String
     let selected: Bool
@@ -250,27 +227,27 @@ struct Chip: View {
     }
 
     var body: some View {
-        Button(action: action) {
-            Text(selected ? "✓ \(title)" : title)
-                .lineLimit(1)
-                .font(.callout.weight(.semibold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 20).padding(.vertical, 10)
-                .background(selected ? Color.blue : Color.gray.opacity(0.35), in: Capsule())
-        }
-        .buttonStyle(FocusRingButtonStyle(cornerRadius: 40))
+        Button(title, action: action)
+            #if os(tvOS)
+            .buttonStyle(TVTextButtonStyle(isSelected: selected, height: 62))
+            #else
+            .buttonStyle(PillButtonStyle(isSelected: selected))
+            #endif
+            .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
 struct ChipRow<Content: View>: View {
+    var edge = Metrics.edge
     @ViewBuilder let content: Content
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 12) { content }
-                .padding(.horizontal, Metrics.edge)
+            HStack(spacing: Metrics.chipSpacing) { content }
+                .padding(.horizontal, edge)
                 .padding(.vertical, 6)
         }
+        .scrollClipDisabled()
     }
 }
 
@@ -340,18 +317,15 @@ struct ResumeRow: View {
 
     private func card(_ item: ResumeItem) -> some View {
         ZStack(alignment: .topTrailing) {
-            Button { onPlay(item) } label: {
+            HoldButton(name: item.target.title, menu: [
+                HoldItem(name: "Prehrať", icon: "play.fill") { onPlay(item) },
+                HoldItem(name: "Detail", icon: "info.circle") { onDetail(item) },
+                HoldItem(name: "Odstrániť z pokračovania", icon: "xmark.circle", isDestructive: true) { remove(item) },
+            ], action: { onPlay(item) }) {
                 PosterView(title: item.target.title, url: item.target.poster,
                            progress: item.fraction, caption: item.caption)
             }
             .posterButtonStyle()
-            .contextMenu {
-                Button { onPlay(item) } label: { Label("Prehrať", systemImage: "play.fill") }
-                Button { onDetail(item) } label: { Label("Detail", systemImage: "info.circle") }
-                Button(role: .destructive) { remove(item) } label: {
-                    Label("Odstrániť z pokračovania", systemImage: "xmark.circle")
-                }
-            }
             #if !os(tvOS)
             RemoveButton(label: "Odstrániť \(item.target.title) z pokračovania") { asked = item }
             #endif
@@ -360,81 +334,6 @@ struct ResumeRow: View {
 
     private func remove(_ item: ResumeItem) {
         withAnimation { library.dismissFromContinue(metaId: item.target.metaId) }
-    }
-}
-
-/// „Nové časti“ seriálov zo zoznamu a tých, ktoré pozeráš.
-struct NewEpisodesRow: View {
-    let onOpen: (NewEpisodeItem) -> Void
-    @EnvironmentObject private var model: NewEpisodesModel
-    @EnvironmentObject private var library: LibraryStore
-
-    private var items: [NewEpisodeItem] {
-        NewEpisodes.items(from: model.news, watched: library.watchedIDs.union(model.hidden),
-                          offered: Set(library.continueWatching.map(\.target.videoId)))
-    }
-
-    var body: some View {
-        let items = items
-        if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Nové časti")
-                    .font(.title3.bold())
-                    .padding(.leading, Metrics.edge)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: Metrics.spacing) {
-                        ForEach(items) { item in
-                            Button { onOpen(item) } label: {
-                                PosterView(title: item.meta.name, url: item.meta.poster, caption: item.caption)
-                            }
-                            .posterButtonStyle()
-                            .contextMenu {
-                                Button { onOpen(item) } label: { Label("Detail", systemImage: "info.circle") }
-                                Button(role: .destructive) { model.hide(item) } label: {
-                                    Label("Skryť tieto časti", systemImage: "eye.slash")
-                                }
-                            }
-                        }
-                    }
-                    .padding(.horizontal, Metrics.edge)
-                    .padding(.vertical, Metrics.spacing)
-                }
-            }
-        }
-    }
-}
-
-/// „Pribudol dabing“: filmy z Môjho zoznamu, ktoré sa medzičasom objavili po slovensky alebo česky.
-struct DubbedRow: View {
-    let onOpen: (MetaItem) -> Void
-    @EnvironmentObject private var watch: DubbingWatch
-    @EnvironmentObject private var library: LibraryStore
-
-    var body: some View {
-        let films = Dubbing.news(library.watchlist, records: watch.records, watched: library.watchedIDs)
-        if !films.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Pribudol dabing")
-                    .font(.title3.bold())
-                    .padding(.leading, Metrics.edge)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: Metrics.spacing) {
-                        ForEach(films) { f in
-                            Button { onOpen(f.meta) } label: {
-                                PosterView(title: f.meta.name, url: f.meta.poster, caption: f.caption)
-                            }
-                            .posterButtonStyle()
-                            .contextMenu {
-                                Button { onOpen(f.meta) } label: { Label("Detail", systemImage: "info.circle") }
-                                Button(role: .destructive) { watch.hide(f.id) } label: { Label("Skryť", systemImage: "eye.slash") }
-                            }
-                        }
-                    }
-                    .padding(.horizontal, Metrics.edge)
-                    .padding(.vertical, Metrics.spacing)
-                }
-            }
-        }
     }
 }
 

@@ -3,7 +3,8 @@ import SwiftUI
 struct SearchView: View {
     @EnvironmentObject var addons: AddonStore
     @EnvironmentObject var tmdb: TMDBStore
-    @State private var query = ""
+    /// Patrí celej appke, aby na telke prežil prepnutie obrazovky.
+    @Binding var query: String
     @State private var hits: [SearchHit] = []
     @State private var people: [Person] = []
     /// Mená patria nad filmy, keď sa hľadá skôr človek.
@@ -35,6 +36,7 @@ struct SearchView: View {
             .navigationDestination(item: $person) { PersonView(person: $0) }
             .task(id: query) { await search() }
         }
+        .tvSearchPage(isCovered: opened != nil || person != nil)
     }
 
     // MARK: Časti

@@ -5,6 +5,8 @@ import SwiftUI
 struct PlayerRouter: View {
     let session: PlayerSession
     let library: LibraryStore
+    /// Prvé video sa pustí od začiatku, aj keď je rozpozerané.
+    var fromStart = false
     /// Výber filmu v okne po dopozeraní (rodič zavrie prehrávač a otvorí detail).
     var onOpenNext: (MetaItem) -> Void = { _ in }
     var onEpisodeChange: (PlaybackTarget) -> Void = { _ in }
@@ -108,7 +110,7 @@ struct PlayerRouter: View {
             VLCPlayerView(url: url, target: s.target, lang: s.lang, subtitleAddons: addons.addons,
                           filename: s.stream.behaviorHints?.filename,
                           headers: s.stream.behaviorHints?.proxyHeaders?.request ?? [:],
-                          startAt: resumeAt ?? library.resumePosition(for: s.target.videoId),
+                          startAt: resumeAt ?? (fromStart && changed == nil ? 0 : library.resumePosition(for: s.target.videoId)),
                           notice: notice,
                           sleep: sleep,
                           next: next,

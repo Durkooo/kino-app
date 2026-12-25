@@ -1,18 +1,19 @@
 import SwiftUI
 
 struct SettingsView: View {
+    private enum Page: Hashable { case addons }
+
     @EnvironmentObject var addons: AddonStore
     @EnvironmentObject var tmdb: TMDBStore
     @AppStorage(SubtitleSize.key) private var subtitleSize = SubtitleSize.standard
     @State private var tmdbKey = ""
+    @State private var path: [Page] = []
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 Section("Zdroje") {
-                    NavigationLink {
-                        AddonsView()
-                    } label: {
+                    NavigationLink(value: Page.addons) {
                         HStack {
                             Label("Addony", systemImage: "puzzlepiece.extension")
                             Spacer()
@@ -50,10 +51,21 @@ struct SettingsView: View {
                         }
                         .disabled(tmdbKey.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
+                    Text("Údaje poskytuje TMDB. Táto appka používa TMDB API, ale nie je ním podporovaná ani certifikovaná.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
+            .tvPage("Nastavenia", isCovered: !path.isEmpty)
+            #if !os(tvOS)
             .navigationTitle("Nastavenia")
+            #endif
+            .navigationDestination(for: Page.self) { _ in AddonsView() }
         }
+        #if !os(tvOS)
+        // Inde sú ovládacie prvky biele, tu by nebolo poznať, čo je tlačidlo.
+        .tint(.blue)
+        #endif
     }
 }
 

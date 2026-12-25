@@ -30,6 +30,7 @@ struct DubbingRecord: Codable, Hashable {
 struct DubbedFilm: Identifiable, Hashable {
     let meta: MetaItem
     let caption: String
+    let isSlovak: Bool
     var id: String { meta.id }
 }
 
@@ -89,7 +90,8 @@ enum Dubbing {
             return (f, r, g)
         }
         .sorted { $0.2 > $1.2 }
-        .map { DubbedFilm(meta: $0.0, caption: spoken($0.1.lang) + " · " + NewEpisodes.ago(NewEpisodes.localDay($0.2), today: NewEpisodes.localDay(now))) }
+        .map { DubbedFilm(meta: $0.0, caption: spoken($0.1.lang) + " · " + NewEpisodes.ago(NewEpisodes.localDay($0.2), today: NewEpisodes.localDay(now)),
+                          isSlovak: $0.1.lang == StreamLang.sk.rawValue) }
     }
 
     /// Pod plagát v Mojom zozname.

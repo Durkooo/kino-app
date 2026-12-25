@@ -3,6 +3,7 @@ import SwiftUI
 /// Réžia a herci v detaile. Bez TMDB kľúča alebo bez údajov sa nezobrazí nič.
 struct PeopleSection: View {
     let imdbID: String
+    var edge = Metrics.edge
     let onSelect: (Person) -> Void
 
     @EnvironmentObject private var tmdb: TMDBStore
@@ -12,7 +13,7 @@ struct PeopleSection: View {
         // VStack ostáva aj prázdny, inak by sa `.task` nespustilo.
         VStack(alignment: .leading, spacing: 0) {
             if !people.isEmpty {
-                Text("Herci a tvorcovia").font(.title3.bold())
+                Text("Herci a tvorcovia").font(.title3.bold()).padding(.horizontal, edge)
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: Metrics.spacing) {
                         ForEach(people) { p in
@@ -20,9 +21,10 @@ struct PeopleSection: View {
                                 .buttonStyle(FocusRingButtonStyle())
                         }
                     }
-                    .padding(.horizontal, 14)
                     .padding(.vertical, Metrics.spacing)
                 }
+                // Okolo fotky je na karte voľné miesto, začína sa pod nadpisom.
+                .contentMargins(.horizontal, edge - 10, for: .scrollContent)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

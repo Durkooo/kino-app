@@ -9,6 +9,7 @@ struct TMDBItem: Decodable, Identifiable, Hashable {
     let originalTitle: String?
     let originalName: String?
     let posterPath: String?
+    let backdropPath: String?
     // Pre SimilarMovieEngine (v zozname `discover` sú tiež, no nepoužívajú sa).
     let genreIds: [Int]?
     let releaseDate: String?
@@ -28,6 +29,7 @@ struct TMDBItem: Decodable, Identifiable, Hashable {
         case originalName = "original_name"
         case originalLanguage = "original_language"
         case posterPath = "poster_path"
+        case backdropPath = "backdrop_path"
         case genreIds = "genre_ids"
         case releaseDate = "release_date"
         case voteAverage = "vote_average"
@@ -59,10 +61,6 @@ struct TMDBPage: Decodable {
 struct TMDBGenre: Decodable, Identifiable, Hashable {
     let id: Int
     let name: String
-}
-
-struct TMDBGenreList: Decodable {
-    let genres: [TMDBGenre]
 }
 
 struct TMDBProvider: Decodable, Identifiable, Hashable {
@@ -197,6 +195,16 @@ final class DiscoverModel: ObservableObject {
             case .newest: return "Najnovšie"
             }
         }
+        /// Na úzku obrazovku telefónu.
+        var shortLabel: String { self == .rating ? "Najlepšie" : label }
+
+        func order(isMovie: Bool) -> String {
+            switch self {
+            case .popular: return "popularity.desc"
+            case .rating: return "vote_average.desc"
+            case .newest: return isMovie ? "primary_release_date.desc" : "first_air_date.desc"
+            }
+        }
     }
 
     /// Pevný zoznam platforiem (TMDB watch provider ID), nech tam nie je balast z regiónu.
@@ -206,30 +214,45 @@ final class DiscoverModel: ObservableObject {
         StreamingPlatform(id: 1899, name: "Max"),
         StreamingPlatform(id: 119, name: "Prime Video"),
         StreamingPlatform(id: 350, name: "Apple TV+"),
-        // Neviditeľná medzera: na úzkej dlaždici sa názov zalomí za „Sky“.
-        StreamingPlatform(id: 1773, name: "Sky\u{200B}Showtime"),
+        StreamingPlatform(id: 1773, name: "SkyShowtime"),
     ]
 
-    @Published private(set) var genres: [TMDBGenre] = []
     @Published private(set) var results: [TMDBItem] = []
     @Published private(set) var loading = false
     @Published private(set) var error: String?
     @Published private(set) var isMovie = true
     @Published private(set) var provider: Int?
-    @Published private(set) var selectedGenres: Set<Int> = []
+    /// Vždy najviac jeden: nový výber nahradí predchádzajúci.
+    @Published private(set) var genre: Int?
     @Published private(set) var sort: Sort = .popular
+    /// Zoznam všetkých filmov alebo seriálov, bez zvolenej platformy a žánru.
+    @Published private(set) var browsing = false
+
+    /// Je zvolená platforma alebo žáner, takže namiesto Domova je na obrazovke zoznam.
+    var isList: Bool { provider != nil || genre != nil || browsing }
 
     /// Poradie podľa pôvodného jazyka: najprv SK, potom CZ, potom EN (iné jazyky sa neponúkajú).
     @Published private(set) var languageOrder = false
     private static let languages = ["sk", "cs", "en"]
     private var langIndex = 0
 
+    /// Populárne filmy na Domove iPhonu. Výber platformy ani žánru ich nemení.
+    @Published private(set) var popular: [TMDBItem] = []
+    @Published private(set) var popularFailed = false
+    private var popularPage = 0
+    private var popularLoading = false
+    static let popularPages = 5
+
     var credential = ""
     var region = "SK"
+    /// Telka má objavovanie na Domove stále, iPhone až po výbere platformy alebo žánru.
+    var fillsHome = true
 
     private var page = 0
     private var totalPages = 1
     private var generation = 0
+    /// Už sa o zoznam požiadalo; dovtedy prázdny zoznam nič neznamená.
+    var isLoaded: Bool { generation > 0 }
     private var loadingGen: Int?
 
     private var kind: String { isMovie ? "movie" : "tv" }
@@ -239,28 +262,47 @@ final class DiscoverModel: ObservableObject {
     func setType(_ movie: Bool) async {
         guard movie != isMovie else { return }
         isMovie = movie
-        // Filmy a seriály majú rôzne žánre, platformy rovnaké.
-        selectedGenres = []
-        await loadFilters()
+        if let g = genre {
+            genre = Genres.counterpart(of: g, isMovie: movie)
+            // Napríklad horory medzi seriálmi nie sú. Ukážu sa všetky, nie Domov.
+            if genre == nil && provider == nil { browsing = true }
+        }
         await reload()
     }
 
-    /// - Parameter id: nil = všetky platformy
-    func setProvider(_ id: Int?) async {
+    /// - Parameters:
+    ///   - id: nil = všetky platformy
+    ///   - keepsList: zoznam všetkých filmov alebo seriálov ostane aj po zrušení platformy (iPhone)
+    func setProvider(_ id: Int?, keepsList: Bool = false) async {
+        let leaves = browsing && !keepsList
         // Po výpadku internetu tá istá platforma skúsi načítanie znova.
-        guard id != provider || (results.isEmpty && !loading) else { return }
+        guard id != provider || leaves || (results.isEmpty && !loading) else { return }
         provider = id
+        if leaves { browsing = false }
         await reload()
     }
 
-    func toggleGenre(_ id: Int) async {
-        // Vždy jediný žáner: nový výber nahradí predchádzajúci, opätovné kliknutie ho zruší.
-        selectedGenres = selectedGenres.contains(id) ? [] : [id]
+    /// - Parameter id: nil = všetky žánre
+    func setGenre(_ id: Int?) async {
+        guard id != genre || browsing || (results.isEmpty && !loading) else { return }
+        genre = id
+        browsing = false
         await reload()
     }
 
-    func clearGenres() async {
-        selectedGenres = []
+    /// Žáner aj typ naraz (iPhone). Bez žánru sú to všetky filmy alebo seriály.
+    func pick(genre id: Int?, movies: Bool) async {
+        isMovie = movies
+        genre = id
+        browsing = id == nil
+        await reload()
+    }
+
+    /// Späť na Domov.
+    func close() async {
+        provider = nil
+        genre = nil
+        browsing = false
         await reload()
     }
 
@@ -270,19 +312,34 @@ final class DiscoverModel: ObservableObject {
     }
 
     func setSort(_ s: Sort) async {
+        guard s != sort || (results.isEmpty && !loading) else { return }
         sort = s
         await reload()
     }
 
     // MARK: Načítanie
 
-    func loadFilters() async {
-        guard !credential.isEmpty else { return }
-        let cred = credential
-        let kind = self.kind
-        async let g = TMDBClient.get(TMDBGenreList.self, path: "genre/\(kind)/list",
-                                     query: ["language": "sk-SK"], credential: cred)
-        genres = (try? await g)?.genres ?? []
+    /// Ďalšia strana populárnych filmov.
+    func loadPopular() async {
+        guard !credential.isEmpty, !popularLoading, popularPage < Self.popularPages else { return }
+        popularLoading = true
+        defer { popularLoading = false }
+        let query = ["language": "sk-SK", "include_adult": "false", "sort_by": Sort.popular.order(isMovie: true), "page": String(popularPage + 1)]
+        guard let r = try? await TMDBClient.get(TMDBPage.self, path: "discover/movie", query: query, credential: credential) else {
+            popularFailed = !Task.isCancelled && popular.isEmpty
+            return
+        }
+        popularFailed = false
+        popularPage += 1
+        var seen = Set(popular.map(\.id))
+        popular += r.results.compactMap(\.value).filter { $0.posterPath != nil && seen.insert($0.id).inserted }
+    }
+
+    /// Po chybe: prvá strana, prípadne len tá, ktorá chýba.
+    func retry() async {
+        guard !results.isEmpty else { return await reload() }
+        error = nil
+        await fetchNext(generation)
     }
 
     func reload() async {
@@ -294,6 +351,11 @@ final class DiscoverModel: ObservableObject {
         langIndex = 0
         results = []
         error = nil
+        guard fillsHome || isList else {
+            // Nový výber sa začína filmami.
+            isMovie = true
+            return
+        }
         await fetchNext(gen)
     }
 
@@ -339,24 +401,21 @@ final class DiscoverModel: ObservableObject {
             "language": "sk-SK",
             "include_adult": "false",
             "page": String(page + 1),
+            "sort_by": sort.order(isMovie: isMovie),
         ]
         if languageOrder {
             q["with_original_language"] = Self.languages[langIndex]
         }
         switch sort {
         case .popular:
-            q["sort_by"] = "popularity.desc"
+            break
         case .rating:
-            q["sort_by"] = "vote_average.desc"
             q["vote_count.gte"] = "300"
         case .newest:
-            q["sort_by"] = isMovie ? "primary_release_date.desc" : "first_air_date.desc"
             q[isMovie ? "primary_release_date.lte" : "first_air_date.lte"] = Episodes.today
             q["vote_count.gte"] = "10"
         }
-        if !selectedGenres.isEmpty {
-            q["with_genres"] = selectedGenres.sorted().map(String.init).joined(separator: ",")
-        }
+        if let genre { q["with_genres"] = String(genre) }
         if let p = provider {
             q["with_watch_providers"] = String(p)
             q["watch_region"] = region
@@ -368,20 +427,17 @@ final class DiscoverModel: ObservableObject {
             guard gen == generation else { return nil }
             page = r.page
             totalPages = min(r.totalPages, 500)
+            if error != nil { error = nil }
             var seen = Set(results.map(\.id))
             let fresh = r.results.compactMap(\.value).filter { $0.posterPath != nil && seen.insert($0.id).inserted }
             results += fresh
             return fresh.count
         } catch {
-            if gen == generation {
+            // Odchod z obrazovky nie je chyba.
+            if gen == generation, !Task.isCancelled {
                 self.error = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             }
             return nil
         }
-    }
-
-    /// TMDB id -> IMDb id (na to sa viažu streamy a Cinemeta).
-    func resolve(_ item: TMDBItem) async -> MetaItem? {
-        await TMDBClient.resolve(item, isMovie: isMovie, credential: credential)
     }
 }

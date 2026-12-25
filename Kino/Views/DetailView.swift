@@ -1,9 +1,28 @@
 import SwiftUI
 
+/// Detail filmu alebo seriálu: veľký obrázok, čo sa dá pustiť, časti, podobné filmy a herci.
 struct DetailView: View {
     let item: MetaItem
     /// Časť, na ktorej sa má seriál otvoriť (z riadka „Nové časti“ alebo z kalendára).
     let part: (season: Int, episode: Int)?
+    /// Titul na veľkom obrázku; ten istý od otvorenia až po zavretie, aby sa obrázok nemenil.
+    private let stage: StageTitle
+
+    private struct PlayRequest: Hashable {
+        let target: PlaybackTarget
+        /// Hneď najlepší zdroj; inak zoznam na výber.
+        var autoplay = true
+        var fromStart = false
+    }
+
+    /// Stlačené skôr, než bolo jasné, čo prehrať.
+    private struct Waiting {
+        var autoplay = true
+        var fromStart = false
+    }
+
+    private enum Sources { case unknown, searching, found(RankedStream), others, none }
+
     @EnvironmentObject var addons: AddonStore
     @EnvironmentObject var library: LibraryStore
     @EnvironmentObject var tmdb: TMDBStore
@@ -12,7 +31,7 @@ struct DetailView: View {
     @State private var local: LocalTitle?
     @State private var localChecked = false
     @State private var season: Int?
-    @State private var target: PlaybackTarget?
+    @State private var request: PlayRequest?
     /// Neodvysielaná časť, na ktorú si klikol.
     @State private var tooEarly: (episode: Video, airs: String?)?
     @State private var similarOpened: MetaItem?
@@ -25,16 +44,27 @@ struct DetailView: View {
     @State private var link: TitleLink?
     /// Ešte sa zisťuje, či titul zo Sosáča má IMDb ID.
     @State private var linking: Bool
-    /// „Prehrať“ stlačené skôr, než sa to zistilo.
-    @State private var playsWhenLinked = false
-    #if !os(tvOS)
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// Addon už odpovedal, takže je jasné, aké má seriál časti.
+    @State private var isLoaded = false
+    @State private var waiting: Waiting?
+    /// Čo pustí hlavné tlačidlo a pre ktorý film alebo časť sa to zistilo.
+    @State private var sources = Sources.unknown
+    @State private var searched: PlaybackTarget?
+    @State private var tint = StageTint.neutral
+    @State private var showsWholeText = false
+    #if os(tvOS)
+    private enum Spot: Hashable { case play, start, sources, list }
+    @FocusState private var focused: Spot?
+    @State private var scrolled = ScrollSpot()
     #endif
 
-    init(item: MetaItem, part: (season: Int, episode: Int)? = nil) {
+    /// - Parameter playsAtOnce: po otvorení sa titul (alebo časť `part`) hneď aj prehrá
+    init(item: MetaItem, part: (season: Int, episode: Int)? = nil, playsAtOnce: Bool = false) {
         self.item = item
         self.part = part
+        stage = StageTitle(item)
         _linking = State(initialValue: !item.id.hasPrefix("tt"))
+        _waiting = State(initialValue: playsAtOnce ? Waiting() : nil)
     }
 
     private var id: String { link?.imdb ?? item.id }
@@ -64,7 +94,16 @@ struct DetailView: View {
         m.releaseInfo = m.releaseInfo ?? releaseYear.map(String.init)
         return m
     }
+    private var info: StageInfo {
+        var i = StageStore.shared.entry(stage).info(stage).filled(from: StageInfo(shown))
+        i.year = i.year ?? releaseYear
+        i.overview = local?.overview ?? i.overview
+        return i
+    }
+    /// Pri seriáli celé obdobie, napríklad „2019–2023“.
+    private var years: String? { stage.isMovie ? nil : shown.releaseInfo }
     private var isSeries: Bool { shown.type == "series" && !videos.isEmpty }
+    private var isSaved: Bool { library.contains(shown) }
 
     private var seasons: [Int] { Set(videos.compactMap(\.season)).sorted() }
     private var activeSeason: Int {
@@ -76,49 +115,39 @@ struct DetailView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 40) {
-                header
-                if linking {
-                    ProgressView().frame(maxWidth: .infinity)
-                } else {
-                    if isSeries { episodeSection }
-                    PeopleSection(imdbID: id) { person = $0 }
-                    if shown.type == "movie" {
-                        SimilarMoviesSection(imdbID: id) { similarOpened = $0 }
-                    }
-                }
-            }
-            .padding(Metrics.edge)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        screen
             // Pozadie je vždy tmavé, preto text zostáva svetlý aj pri svetlom režime telefónu.
             .environment(\.colorScheme, .dark)
-        }
-        .background { backdrop }
-        .navigationDestination(item: $target) { StreamsView(target: $0) }
-        .alert("Táto časť ešte nevyšla",
-               isPresented: Binding(get: { tooEarly != nil }, set: { if !$0 { tooEarly = nil } }),
-               presenting: tooEarly) { e in
-            Button("Zavrieť", role: .cancel) {}
-            Button("Hľadať aj tak") { start(episode: e.episode) }
-        } message: { e in
-            Text(airLabel(e.airs))
-        }
-        .navigationDestination(item: $similarOpened) { DetailView(item: $0) }
-        .navigationDestination(item: $person) { PersonView(person: $0) }
-        .task(id: item.id) { await load() }
-        .task(id: id + tmdb.credential) {
-            guard id.hasPrefix("tt") else { return }
-            local = await LocalTitles.shared.title(imdbID: id, credential: tmdb.credential)
-            localChecked = true
-        }
+            .hidesTabBar()
+            .navigationDestination(item: $request) { StreamsView(target: $0.target, autoplay: $0.autoplay, fromStart: $0.fromStart) }
+            .alert("Táto časť ešte nevyšla",
+                   isPresented: Binding(get: { tooEarly != nil }, set: { if !$0 { tooEarly = nil } }),
+                   presenting: tooEarly) { e in
+                Button("Zavrieť", role: .cancel) {}
+                Button("Hľadať aj tak") { start(episode: e.episode) }
+            } message: { e in
+                Text(airLabel(e.airs))
+            }
+            .navigationDestination(item: $similarOpened) { DetailView(item: $0) }
+            .navigationDestination(item: $person) { PersonView(person: $0) }
+            .task(id: item.id) { await load() }
+            .task(id: id + tmdb.credential) {
+                guard id.hasPrefix("tt") else { return }
+                local = await LocalTitles.shared.title(imdbID: id, credential: tmdb.credential)
+                if !Task.isCancelled { localChecked = true }
+            }
+            .task(id: searchTarget) { await findSources() }
     }
 
+    // MARK: Načítanie
+
     private func load() async {
+        let opened = Date()
         // Po návrate z prehrávača je titul už prepojený, stačí obnoviť údaje.
         if id.hasPrefix("tt") {
             if let m = await addons.meta(type: item.type, id: id) { meta = m }
             chooseFirstPart()
+            await finishLoading(since: opened)
             return
         }
         // Titul zo Sosáča: s IMDb ID má detail všetko ako ostatné filmy, bez neho aspoň to, čo vie Sosáč.
@@ -138,7 +167,17 @@ struct DetailView: View {
         }
         chooseFirstPart()
         linking = false
-        if playsWhenLinked { play() }
+        await finishLoading(since: opened)
+    }
+
+    private func finishLoading(since opened: Date) async {
+        guard !Task.isCancelled else { return }
+        isLoaded = true
+        guard waiting != nil else { return }
+        // Detail sa ešte len vysúva; ďalšia obrazovka cez neho by sa neotvorila.
+        let left = 0.7 - Date().timeIntervalSince(opened)
+        if left > 0 { try? await Task.sleep(nanoseconds: UInt64(left * 1_000_000_000)) }
+        if !Task.isCancelled, let w = waiting { play(autoplay: w.autoplay, fromStart: w.fromStart) }
     }
 
     private func chooseFirstPart() {
@@ -152,151 +191,328 @@ struct DetailView: View {
         }
     }
 
-    // MARK: Časti
+    // MARK: Zdroje
 
-    /// Pozadie nesmie ovplyvniť rozloženie (obrázok vo `fill` móde je väčší než obrazovka),
-    /// preto je veľkosť pevne daná GeometryReaderom a prebytok sa orezá.
-    private var backdrop: some View {
-        GeometryReader { geo in
-            ZStack {
-                Color.black
-                if let bg = shown.background ?? shown.poster, let url = URL(string: bg) {
-                    AsyncImage(url: url) { phase in
-                        if case .success(let img) = phase {
-                            img.resizable().aspectRatio(contentMode: .fill)
-                        }
-                    }
-                    .frame(width: geo.size.width, height: geo.size.height)
-                    .clipped()
-                }
-                Rectangle().fill(.black.opacity(0.7))
-            }
-            .frame(width: geo.size.width, height: geo.size.height)
+    /// Čo sa hľadá vopred: to, čo pustí hlavné tlačidlo. Až keď sú známe všetky názvy, podľa ktorých sa hľadá.
+    private var searchTarget: PlaybackTarget? {
+        guard isLoaded, localChecked || !id.hasPrefix("tt") else { return nil }
+        guard isSeries else { return shown.type == "series" ? nil : filmTarget }
+        guard let v = mainEpisode, !Episodes.upcoming(in: videos).keys.contains(v.id) else { return nil }
+        return target(for: v)
+    }
+
+    private func findSources() async {
+        let wanted = searchTarget
+        // Po návrate z prehrávača ostáva, čo sa už našlo, kým sa to neoverí znova.
+        if searched != wanted {
+            searched = wanted
+            sources = .unknown
         }
+        guard let wanted else { return }
+        // Kto detail len preletí, nemusí addony zaťažovať.
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        guard !Task.isCancelled else { return }
+        if !isSourceKnown { sources = .searching }
+        let hint = library.sourceHint(for: wanted)
+        let search = SourceSearches.shared.search(for: wanted, addons: addons)
+        for await _ in search.changes() {
+            let best = search.streams.pick(like: hint)
+            // Po prvej odpovedi sa ešte môže nájsť lepší. Lepší než slovenský nie.
+            if let best, search.isDone || search.isLate || best.lang == .sk { sources = .found(best) }
+        }
+        guard !Task.isCancelled, search.isDone, search.streams.pick(like: hint) == nil else { return }
+        let s = search.streams
+        sources = s.items.isEmpty && s.unsure.isEmpty && s.others.isEmpty ? .none : .others
+    }
+
+    private var isSourceKnown: Bool {
+        if case .unknown = sources { return false }
+        return true
+    }
+
+    private var sourceText: String {
+        switch sources {
+        case .unknown: return "Zdroje"
+        case .searching: return "Hľadám zdroje…"
+        case .found(let s): return s.headline(original: info.language)
+        case .others: return "Vybrať zdroj"
+        case .none: return "Zatiaľ bez zdrojov"
+        }
+    }
+
+    // MARK: Rozloženie na telke
+
+    #if os(tvOS)
+    private static let edge: CGFloat = 90
+
+    private var screen: some View {
+        ZStack(alignment: .topLeading) {
+            tint.color
+            StagePicture(title: stage, use: .screen, tint: $tint)
+            StageShade(tint: tint, edge: .leading, stops: [(0, 0.9), (0.38, 0.7), (0.74, 0)])
+            StageShade(tint: tint, edge: .bottom, stops: [(0, 0.95), (0.26, 0.7), (0.5, 0)])
+            ScrollViewReader { proxy in
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        hero { showHero(proxy) }
+                            .id("hero")
+                        sections(Self.edge)
+                            .padding(.top, 60)
+                            .padding(.bottom, 70)
+                            .frame(maxWidth: .infinity, minHeight: 369, alignment: .topLeading)
+                            // Obrázok sa neposúva, časti a podobné filmy cez neho musia byť čitateľné.
+                            .background {
+                                VStack(spacing: 0) {
+                                    LinearGradient(colors: [tint.color.opacity(0), tint.color.opacity(0.94)], startPoint: .top, endPoint: .bottom)
+                                        .frame(height: 170)
+                                    tint.color.opacity(0.94)
+                                }
+                            }
+                    }
+                    .tracksScroll(scrolled, in: Self.space)
+                }
+                .coordinateSpace(.named(Self.space))
+                .scrollTargetBehavior(HeroSnap())
+            }
+        }
+        .foregroundStyle(.white)
         .ignoresSafeArea()
     }
 
-    private var header: some View {
-        #if os(tvOS)
-        let poster: CGFloat = 300
-        #else
-        let poster: CGFloat = 160
-        #endif
-        return Group {
-            #if os(tvOS)
-            HStack(alignment: .top, spacing: 60) { posterImage(width: poster); details }
-            #else
-            if sizeClass == .regular {
-                HStack(alignment: .top, spacing: 40) { posterImage(width: 240); details }
-            } else {
-                VStack(alignment: .leading, spacing: 20) { posterImage(width: poster); details }
+    private static let space = "detail"
+
+    /// K tlačidlám patrí celý obrázok, aj keď by na ne systém stačil posunúť menej.
+    private func showHero(_ proxy: ScrollViewProxy) {
+        Task {
+            await scrolled.settle(at: 0) {
+                guard focused != nil else { return }
+                withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo("hero", anchor: .top) }
             }
-            #endif
         }
     }
 
-    private func posterImage(width: CGFloat) -> some View {
-        AsyncImage(url: shown.poster.flatMap(URL.init(string:))) { phase in
-            if case .success(let img) = phase {
-                img.resizable().aspectRatio(contentMode: .fill)
-            } else {
-                Color.gray.opacity(0.3)
+    private func hero(onFocus: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 27) {
+            VStack(alignment: .leading, spacing: 4) {
+                StageName(name: title, size: 126)
+                if let secondName {
+                    Text(secondName).font(.system(size: 30, weight: .medium)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
+                }
             }
-        }
-        .frame(width: width, height: width * 1.5)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-    }
-
-    private var details: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(title).font(.largeTitle.bold())
-                if let secondName { Text(secondName).font(.title3).foregroundStyle(.secondary) }
+            .frame(width: 1050, alignment: .leading)
+            StageMeta(info: info, isMovie: stage.isMovie, years: years, genres: 3, size: 30)
+            if let text = info.overview {
+                Text(text)
+                    .font(.system(size: 31))
+                    .lineSpacing(7)
+                    .lineLimit(secondName == nil ? 4 : 3)
+                    .frame(width: 900, alignment: .leading)
             }
-            Text(infoLine).font(.headline).foregroundStyle(.secondary)
-            if let d = local?.overview ?? shown.description {
-                Text(d).font(.body).lineLimit(6)
-            }
-            HStack(spacing: Metrics.spacing) {
+            Label(sourceText, systemImage: "speaker.wave.2.fill")
+                .font(.system(size: 28.5, weight: .semibold))
+                .foregroundStyle(Color.gold)
+                .lineLimit(1)
+                .opacity(isSourceKnown ? 1 : 0)
+            Spacer(minLength: 0)
+            HStack(spacing: 24) {
                 Button { play() } label: {
-                    if playsWhenLinked { ProgressView() } else { Label(playLabel, systemImage: "play.fill") }
+                    if waiting != nil { ProgressView() } else { Label(playLabel, systemImage: "play.fill") }
                 }
+                .buttonStyle(StageButtonStyle(isMain: true, onFocus: onFocus))
+                .focused($focused, equals: .play)
+                if canRestart {
+                    Button { play(fromStart: true) } label: { Label("Od začiatku", systemImage: "arrow.counterclockwise") }
+                        .buttonStyle(StageButtonStyle(onFocus: onFocus))
+                        .focused($focused, equals: .start)
+                }
+                Button { play(autoplay: false) } label: { Label("Zdroje", systemImage: "list.bullet") }
+                    .buttonStyle(StageButtonStyle(onFocus: onFocus))
+                    .focused($focused, equals: .sources)
                 Button { library.toggle(listItem) } label: {
-                    Label(library.contains(shown) ? "V zozname" : "Do zoznamu",
-                          systemImage: library.contains(shown) ? "checkmark" : "plus")
+                    Label(isSaved ? "V zozname" : "Do zoznamu", systemImage: isSaved ? "checkmark" : "plus")
                 }
+                .buttonStyle(StageButtonStyle(onFocus: onFocus))
+                .focused($focused, equals: .list)
             }
-            .padding(.top, 10)
+            // Cez celú šírku, aby sa k tlačidlám dalo vrátiť aj z posledného podobného filmu.
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .defaultFocus($focused, .play)
+            .focusSection()
+        }
+        .padding(.leading, Self.edge)
+        .padding(.top, 99)
+        .frame(maxWidth: .infinity, minHeight: 711, alignment: .topLeading)
+    }
+    #else
+
+    // MARK: Rozloženie na iPhone a iPade
+
+    private static let edge: CGFloat = 24
+
+    private var screen: some View {
+        GeometryReader { geo in
+            let place = PhonePlace(geo)
+            let height = place.isLow ? place.height : place.height * 0.664
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 30) {
+                    ZStack(alignment: .topLeading) {
+                        ZStack {
+                            StagePicture(title: stage, use: place.use(height: height), tint: $tint)
+                            StageShade(tint: tint, edge: .bottom, stops: [(0, 1), (0.3, 0.7), (0.62, 0)])
+                            StageShade(tint: tint, edge: .top, stops: [(0, 0.5), (0.22, 0)])
+                        }
+                        .frame(height: height)
+                        hero
+                            .frame(maxWidth: 620, alignment: .leading)
+                            .padding(.horizontal, Self.edge + place.side)
+                            .padding(.top, height - 204)
+                    }
+                    sections(Self.edge + place.side)
+                }
+                .padding(.bottom, place.bottom + 30)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .ignoresSafeArea()
+        }
+        .foregroundStyle(.white)
+        .background { tint.color.ignoresSafeArea() }
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { library.toggle(listItem) } label: { Image(systemName: isSaved ? "checkmark" : "plus") }
+                    .accessibilityLabel(isSaved ? "Odstrániť zo zoznamu" : "Uložiť do zoznamu")
+            }
         }
     }
 
-    private var infoLine: String {
-        var parts: [String] = []
-        if let r = shown.releaseInfo ?? releaseYear.map(String.init) { parts.append(r) }
-        if let r = shown.runtime { parts.append(r) }
-        if let r = Rating.value(shown.imdbRating, isOwn: !shown.id.hasPrefix("tt")) { parts.append("★ " + Rating.text(r)) }
-        if let g = shown.genres, !g.isEmpty { parts.append(g.prefix(3).joined(separator: ", ")) }
-        return parts.joined(separator: "  ·  ")
+    private var hero: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            VStack(alignment: .leading, spacing: 3) {
+                StageName(name: title, size: 48, lines: 3)
+                if let secondName {
+                    Text(secondName).font(.system(size: 16, weight: .medium)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
+                }
+            }
+            StageMeta(info: info, isMovie: stage.isMovie, years: years, size: 15, weight: .medium)
+            Button { play() } label: {
+                if waiting != nil { ProgressView().tint(Color.ink) } else { Label(playLabel, systemImage: "play.fill") }
+            }
+            .buttonStyle(StageButtonStyle(isMain: true, isWide: true, height: 56))
+            .padding(.top, 3)
+            HStack(spacing: 10) {
+                Button { play(autoplay: false) } label: {
+                    HStack(spacing: 9) {
+                        Image(systemName: "speaker.wave.2.fill").font(.system(size: 14)).foregroundStyle(Color.gold)
+                        Text(sourceText).minimumScaleFactor(0.8)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundStyle(.white.opacity(0.7))
+                    }
+                    .font(.system(size: 14, weight: .semibold))
+                }
+                .buttonStyle(StageButtonStyle(isWide: true, height: 52))
+                .accessibilityHint("Otvorí zoznam zdrojov")
+                if canRestart {
+                    Button { play(fromStart: true) } label: { Image(systemName: "arrow.counterclockwise") }
+                        .buttonStyle(RoundButtonStyle(size: 52, background: Color.white.opacity(0.14)))
+                        .accessibilityLabel("Prehrať od začiatku")
+                }
+            }
+            if let text = info.overview {
+                Text(text)
+                    .font(.system(size: 16))
+                    .lineSpacing(4)
+                    .lineLimit(showsWholeText ? nil : 6)
+                    .foregroundStyle(.white.opacity(0.93))
+                    .onTapGesture { withAnimation { showsWholeText.toggle() } }
+            }
+        }
+    }
+    #endif
+
+    // MARK: Časti, podobné filmy, herci
+
+    private func sections(_ edge: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: Metrics.spacing) {
+            if linking {
+                ProgressView().frame(maxWidth: .infinity)
+            } else {
+                if isSeries { episodeSection(edge) }
+                if shown.type == "movie" {
+                    SimilarMoviesSection(imdbID: id, edge: edge) { similarOpened = $0 }
+                }
+                PeopleSection(imdbID: id, edge: edge) { person = $0 }
+            }
+        }
     }
 
-    private var episodeSection: some View {
-        VStack(alignment: .leading, spacing: 20) {
+    private func episodeSection(_ edge: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: Metrics.rowSpacing) {
             if seasons.count > 1 {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 20) {
-                        ForEach(seasons, id: \.self) { s in
-                            Button(s == 0 ? "Špeciály" : "Séria \(s)") {
-                                season = s
-                                showsEarlier = false
-                            }
-                                .opacity(s == activeSeason ? 1 : 0.6)
+                ChipRow(edge: edge) {
+                    ForEach(seasons, id: \.self) { s in
+                        Chip(s == 0 ? "Špeciály" : "Séria \(s)", selected: s == activeSeason) {
+                            season = s
+                            showsEarlier = false
                         }
                     }
-                    .padding(.vertical, 20)
                 }
             }
             let upcoming = Episodes.upcoming(in: episodes)
             let parts = Episodes.split(episodes, from: firstPart?.season == activeSeason ? firstPart?.episode : nil)
-            if !parts.earlier.isEmpty && !showsEarlier {
-                Button { showsEarlier = true } label: {
-                    Label("Predchádzajúce časti (\(parts.earlier.count))", systemImage: "chevron.up")
+            VStack(alignment: .leading, spacing: Metrics.rowSpacing) {
+                if !parts.earlier.isEmpty && !showsEarlier {
+                    Chip("Predchádzajúce časti (\(parts.earlier.count))", selected: false) { showsEarlier = true }
+                }
+                ForEach(showsEarlier ? episodes : parts.rest) { ep in
+                    row(ep, waits: upcoming.keys.contains(ep.id), airs: upcoming[ep.id] ?? nil)
                 }
             }
-            ForEach(showsEarlier ? episodes : parts.rest) { ep in
-                let waits = upcoming.keys.contains(ep.id)
-                let airs = upcoming[ep.id] ?? nil
-                Button { if waits { tooEarly = (ep, airs) } else { start(episode: ep) } } label: {
-                    HStack(spacing: Metrics.spacing) {
-                        AsyncImage(url: ep.thumbnail.flatMap(URL.init(string:))) { phase in
-                            if case .success(let img) = phase {
-                                img.resizable().aspectRatio(contentMode: .fill)
-                            } else {
-                                Color.gray.opacity(0.3)
-                            }
-                        }
-                        .frame(width: Metrics.thumbW, height: Metrics.thumbH)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                        .opacity(waits ? 0.35 : 1)
-
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("\(ep.episodeNumber). \(ep.displayTitle)").font(.headline).opacity(waits ? 0.55 : 1)
-                            if waits {
-                                Label(airLabel(airs), systemImage: "calendar").font(.caption).foregroundStyle(.secondary)
-                            } else if let o = ep.overview {
-                                Text(o).font(.caption).lineLimit(2).foregroundStyle(.secondary)
-                            }
-                        }
-                        Spacer()
-                        if library.isWatched(ep.id) {
-                            Image(systemName: "checkmark.circle.fill")
-                        } else if let p = library.progress[ep.id], p.position > 30 {
-                            ProgressView(value: p.fraction).frame(width: Metrics.thumbW / 2)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
+            .padding(.horizontal, edge)
         }
+    }
+
+    /// Klik časť hneď pustí, podržanie ponúkne výber zdroja.
+    private func row(_ ep: Video, waits: Bool, airs: String?) -> some View {
+        var menu = [HoldItem(name: "Prehrať", icon: "play.fill") { start(episode: ep) }]
+        if library.resumePosition(for: ep.id) > 0 {
+            menu.append(HoldItem(name: "Od začiatku", icon: "arrow.counterclockwise") { start(episode: ep, fromStart: true) })
+        }
+        menu.append(HoldItem(name: "Vybrať zdroj", icon: "list.bullet") { start(episode: ep, autoplay: false) })
+        return HoldButton(name: "\(ep.episodeNumber). \(ep.displayTitle)", menu: menu,
+                          action: { if waits { tooEarly = (ep, airs) } else { start(episode: ep) } }) {
+            HStack(spacing: Metrics.spacing) {
+                AsyncImage(url: ep.thumbnail.flatMap(URL.init(string:))) { phase in
+                    if case .success(let img) = phase {
+                        img.resizable().aspectRatio(contentMode: .fill)
+                    } else {
+                        Color.white.opacity(0.12)
+                    }
+                }
+                .frame(width: Metrics.thumbW, height: Metrics.thumbH)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .opacity(waits ? 0.35 : 1)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("\(ep.episodeNumber). \(ep.displayTitle)").font(.headline).opacity(waits ? 0.55 : 1)
+                    if waits {
+                        Label(airLabel(airs), systemImage: "calendar").font(.caption).foregroundStyle(.secondary)
+                    } else if let o = ep.overview {
+                        Text(o).font(.caption).lineLimit(2).foregroundStyle(.secondary)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                if library.isWatched(ep.id) {
+                    Image(systemName: "checkmark.circle.fill").accessibilityLabel("Pozreté")
+                } else if let p = library.progress[ep.id], p.position > 30 {
+                    ProgressView(value: p.fraction).frame(width: Metrics.thumbW / 2)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(EpisodeRowStyle())
     }
 
     private func airLabel(_ day: String?) -> String {
@@ -310,7 +526,13 @@ struct DetailView: View {
             if let v = resumeEpisode { return "Pokračovať S\(v.season ?? 1)E\(v.episodeNumber)" }
             return linkedEpisode.map { "Prehrať S\($0.season ?? 1)E\($0.episodeNumber)" } ?? "Prehrať"
         }
-        return library.resumePosition(for: id) > 0 ? "Pokračovať" : "Prehrať"
+        let position = library.resumePosition(for: id)
+        return position > 0 ? ResumeText.button(position) : "Prehrať"
+    }
+
+    /// Film alebo časť na hlavnom tlačidle je rozpozeraná.
+    private var canRestart: Bool {
+        library.resumePosition(for: isSeries ? mainEpisode?.id ?? "" : id) > 0
     }
 
     /// Naposledy pozeraná časť; ak je dopozeraná, tak nasledujúca.
@@ -328,26 +550,68 @@ struct DetailView: View {
         return videos.first { ($0.season ?? 1) == s && $0.episodeNumber == e }
     }
 
-    private func play() {
-        // Pod vlastným ID by film našiel len Sosáč. Prepojenie trvá asi sekundu, prehrávanie počká.
-        playsWhenLinked = linking
-        guard !linking else { return }
+    /// Časť, ktorú pustí hlavné tlačidlo.
+    private var mainEpisode: Video? {
+        resumeEpisode ?? linkedEpisode ?? videos.filter { ($0.season ?? 1) > 0 }
+            .min { ($0.season ?? 1, $0.episodeNumber) < ($1.season ?? 1, $1.episodeNumber) }
+    }
+
+    private func play(autoplay: Bool = true, fromStart: Bool = false) {
+        // Pod vlastným ID by film našiel len Sosáč a seriál bez zoznamu častí nič. Trvá to asi sekundu, prehrávanie počká.
+        guard !linking && (isLoaded || item.type != "series") else {
+            waiting = Waiting(autoplay: autoplay, fromStart: fromStart)
+            return
+        }
+        // Z riadka „Nové časti“ sa pustí tá, na ktorú sa kliklo.
+        let asked = waiting == nil ? nil : part.flatMap { p in videos.first { ($0.season ?? 1) == p.season && $0.episodeNumber == p.episode } }
+        waiting = nil
         if isSeries {
-            let first = videos.filter { ($0.season ?? 1) > 0 }
-                .min { ($0.season ?? 1, $0.episodeNumber) < ($1.season ?? 1, $1.episodeNumber) }
-            if let v = resumeEpisode ?? linkedEpisode ?? first { start(episode: v) }
+            if let v = asked ?? mainEpisode { start(episode: v, autoplay: autoplay, fromStart: fromStart) }
         } else {
-            // Položka z katalógu epizód, ktorú sa nepodarilo prepojiť so seriálom, je sama jednou časťou.
-            let part = SourceBridge.episode(in: shown.name)
-            target = PlaybackTarget(metaId: id, type: shown.type, name: shown.name, poster: shown.poster ?? item.poster,
-                                    videoId: id, season: part?.season, episode: part?.episode,
-                                    year: releaseYear ?? local?.year, localName: localName)
+            request = PlayRequest(target: filmTarget, autoplay: autoplay, fromStart: fromStart)
         }
     }
 
-    private func start(episode ep: Video) {
-        target = PlaybackTarget(metaId: id, type: shown.type, name: shown.name, poster: shown.poster ?? item.poster,
-                                videoId: ep.id, season: ep.season ?? 1, episode: ep.episodeNumber,
-                                year: releaseYear ?? local?.year, localName: localName)
+    private func start(episode ep: Video, autoplay: Bool = true, fromStart: Bool = false) {
+        request = PlayRequest(target: target(for: ep), autoplay: autoplay, fromStart: fromStart)
+    }
+
+    private var filmTarget: PlaybackTarget {
+        // Položka z katalógu epizód, ktorú sa nepodarilo prepojiť so seriálom, je sama jednou časťou.
+        let part = SourceBridge.episode(in: shown.name)
+        return PlaybackTarget(metaId: id, type: shown.type, name: shown.name, poster: shown.poster ?? item.poster,
+                              videoId: id, season: part?.season, episode: part?.episode,
+                              year: releaseYear ?? local?.year, localName: localName)
+    }
+
+    private func target(for ep: Video) -> PlaybackTarget {
+        PlaybackTarget(metaId: id, type: shown.type, name: shown.name, poster: shown.poster ?? item.poster,
+                       videoId: ep.id, season: ep.season ?? 1, episode: ep.episodeNumber,
+                       year: releaseYear ?? local?.year, localName: localName)
+    }
+}
+
+#if os(tvOS)
+/// Tlačidlá pod názvom by systém posunul do stredu obrazovky a názov by sa odrezal.
+private struct HeroSnap: ScrollTargetBehavior {
+    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+        if target.rect.minY < 190 { target.rect.origin.y = 0 }
+    }
+}
+#endif
+
+/// Riadok s časťou seriálu; na telke je zvolený biely s tmavým textom.
+private struct EpisodeRowStyle: ButtonStyle {
+    @Environment(\.isFocused) private var focused
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(Metrics.rowInset)
+            .foregroundStyle(focused ? Color.ink : Color.white)
+            .background(focused ? Color.white : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 18))
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            .scaleEffect(focused ? 1.02 : 1)
+            .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 20, y: 12)
+            .animation(.easeOut(duration: 0.15), value: focused)
     }
 }

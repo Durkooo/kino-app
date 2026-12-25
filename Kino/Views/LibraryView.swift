@@ -25,6 +25,7 @@ struct LibraryView: View {
                     SeriesCalendar { openedEntry = $0 }
                 }
             }
+            .tvPage("Knižnica", isCovered: resume != nil || opened != nil || openedEntry != nil)
             .navigationDestination(item: $resume) { StreamsView(target: $0, autoplay: true) }
             .navigationDestination(item: $opened) { DetailView(item: $0) }
             .navigationDestination(item: $openedEntry) { DetailView(item: $0.meta, part: ($0.season, $0.episode)) }
