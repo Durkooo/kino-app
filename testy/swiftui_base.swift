@@ -63,8 +63,9 @@ public struct Color: ShapeStyle, Prim, Hashable { nonisolated public init(red: D
 extension ShapeStyle where Self == Color { public static var white: Color { Color() }; public static var black: Color { Color() }; public static var clear: Color { Color() }; public static var gray: Color { Color() }; public static var blue: Color { Color() }; public static var yellow: Color { Color() }; public static var red: Color { Color() } }
 extension ShapeStyle { public func opacity(_ o: Double) -> some ShapeStyle { self } }
 extension Color { nonisolated public init(_ s: String) {} }
-public struct UnitPoint: Hashable, Sendable { public static let top = Self(), bottom = Self(), topLeading = Self(), bottomTrailing = Self() }
-public struct LinearGradient: ShapeStyle, Prim { nonisolated public init(colors: [Color], startPoint: UnitPoint, endPoint: UnitPoint) {} }
+public struct UnitPoint: Hashable, Sendable { public static let top = Self(), bottom = Self(), topLeading = Self(), bottomTrailing = Self(), leading = Self(), trailing = Self(), center = Self() }
+public struct Gradient: Hashable { public struct Stop: Hashable { public init(color: Color, location: CGFloat) {} } }
+public struct LinearGradient: ShapeStyle, Prim { nonisolated public init(colors: [Color], startPoint: UnitPoint, endPoint: UnitPoint) {}; nonisolated public init(stops: [Gradient.Stop], startPoint: UnitPoint, endPoint: UnitPoint) {} }
 public protocol Shape: View, Sendable {}
 public struct AnyShapeV: Prim { nonisolated init() {} }
 extension Shape { public var body: AnyShapeV { AnyShapeV() }
@@ -75,6 +76,7 @@ public struct Rectangle: InsettableShape { nonisolated public init() {} }
 public struct Circle: InsettableShape { nonisolated public init() {} }
 public struct Capsule: InsettableShape { nonisolated public init() {} }
 public struct RoundedRectangle: InsettableShape { nonisolated public init(cornerRadius: CGFloat) {} }
+public struct UnevenRoundedRectangle: InsettableShape { nonisolated public init(topLeadingRadius: CGFloat = 0, bottomLeadingRadius: CGFloat = 0, bottomTrailingRadius: CGFloat = 0, topTrailingRadius: CGFloat = 0) {} }
 public enum HorizontalAlignment { case leading, center, trailing }
 public enum VerticalAlignment { case top, center, bottom, firstTextBaseline }
 public struct Alignment: Sendable { public static let center = Self(), leading = Self(), trailing = Self(), top = Self(), bottom = Self(), topLeading = Self(), topTrailing = Self(), bottomLeading = Self(), bottomTrailing = Self() }
@@ -88,9 +90,9 @@ public struct Animation: Equatable, Sendable { public static func easeOut(durati
   public func repeatForever(autoreverses: Bool = true) -> Self { self }; public static var `default`: Self { Self() } }
 @discardableResult public func withAnimation<R>(_ a: Animation? = .default, _ b: () throws -> R) rethrows -> R { try b() }
 public struct Font: Hashable, Sendable { public static let largeTitle = Font(), title = Font(), title2 = Font(), title3 = Font(), headline = Font(), body = Font(), callout = Font(), footnote = Font(), caption = Font(), caption2 = Font(), subheadline = Font()
-  public enum Weight { case regular, medium, semibold, bold }; public func weight(_ w: Weight) -> Font { self }; public func bold() -> Font { self }; public func monospaced() -> Font { self }; public func monospacedDigit() -> Font { self } }
+  public enum Weight { case regular, medium, semibold, bold, heavy }; public static func system(size: CGFloat, weight: Weight? = nil) -> Font { Font() }; public func weight(_ w: Weight) -> Font { self }; public func bold() -> Font { self }; public func monospaced() -> Font { self }; public func monospacedDigit() -> Font { self } }
 public struct Text: Prim { nonisolated public init<T: StringProtocol>(_ s: T) {} }
-public struct Image: Prim { nonisolated public init(systemName: String) {}; nonisolated public func resizable() -> Image { self } }
+public struct Image: Prim { nonisolated public init(systemName: String) {}; nonisolated public init(uiImage: UIImage) {}; nonisolated public func resizable() -> Image { self } }
 public struct Label<T: View, I: View>: Prim {}
 extension Label where T == Text, I == Image { nonisolated public init<X: StringProtocol>(_ s: X, systemImage: String) {} }
 public struct ButtonRole: Equatable, Sendable { public static let destructive = Self(), cancel = Self() }
@@ -115,7 +117,8 @@ public struct ViewThatFits<C: View>: Prim { nonisolated public init(in a: Axis.S
 public struct Group<C: View>: Prim { nonisolated public init(@ViewBuilder content: () -> C) {} }
 public struct Section<C: View>: Prim { nonisolated public init<X: StringProtocol>(_ s: X, @ViewBuilder content: () -> C) {}; nonisolated public init(@ViewBuilder content: () -> C) {} }
 public struct List<C: View>: Prim { nonisolated public init(@ViewBuilder content: () -> C) {} }
-public struct NavigationStack<C: View>: Prim { nonisolated public init(@ViewBuilder root: () -> C) {} }
+public struct NavigationStack<C: View>: Prim { nonisolated public init(@ViewBuilder root: () -> C) {}
+  nonisolated public init<D: MutableCollection & RandomAccessCollection & RangeReplaceableCollection>(path: Binding<D>, @ViewBuilder root: () -> C) where D.Element: Hashable {} }
 public struct NavigationLink<L: View, D: View>: Prim { nonisolated public init(@ViewBuilder destination: () -> D, @ViewBuilder label: () -> L) {} }
 extension NavigationLink where D == Never { nonisolated public init<P: Hashable>(value: P?, @ViewBuilder label: () -> L) {} }
 public struct TabView<C: View>: Prim { nonisolated public init(@ViewBuilder content: () -> C) {} }
@@ -126,7 +129,22 @@ extension Menu where L == Text { nonisolated public init<X: StringProtocol>(_ s:
 public struct ForEach<D: RandomAccessCollection, I: Hashable, C: View>: Prim { nonisolated public init(_ d: D, id: KeyPath<D.Element, I>, @ViewBuilder content: @escaping (D.Element) -> C) {} }
 extension ForEach where D.Element: Identifiable, I == D.Element.ID { nonisolated public init(_ d: D, @ViewBuilder content: @escaping (D.Element) -> C) {} }
 public struct ProgressView: Prim { nonisolated public init() {}; nonisolated public init<X: StringProtocol>(_ s: X) {}; nonisolated public init<V: BinaryFloatingPoint>(value: V?, total: V = 1.0) {} }
-public struct GeometryProxy { public var size: CGSize { .zero } }
+public struct EdgeInsets { public var top: CGFloat, leading: CGFloat, bottom: CGFloat, trailing: CGFloat }
+public struct GeometryProxy { public var size: CGSize { .zero }; public var safeAreaInsets: EdgeInsets { EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0) }; public func frame(in s: CoordinateSpace) -> CGRect { .zero } }
+public enum CoordinateSpace { case local, global, named(AnyHashable) }
+@MainActor @preconcurrency public struct ScrollViewProxy { public func scrollTo<ID: Hashable>(_ id: ID, anchor: UnitPoint? = nil) {} }
+public struct ScrollViewReader<C: View>: Prim { nonisolated public init(@ViewBuilder content: @escaping (ScrollViewProxy) -> C) {} }
+public struct ScrollTarget { public var rect: CGRect; public var anchor: UnitPoint? }
+public struct ScrollTargetBehaviorContext { public let originalTarget: ScrollTarget; public let velocity: CGVector_; public let contentSize: CGSize, containerSize: CGSize }
+public struct CGVector_ { public var dx: CGFloat, dy: CGFloat }
+public protocol ScrollTargetBehavior { func updateTarget(_ target: inout ScrollTarget, context: TargetContext); typealias TargetContext = ScrollTargetBehaviorContext }
+public struct ViewAlignedScrollTargetBehavior: ScrollTargetBehavior { public enum LimitBehavior { case automatic, always, never }
+  public init(limitBehavior: LimitBehavior = .automatic) {}; public func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {} }
+extension ScrollTargetBehavior where Self == ViewAlignedScrollTargetBehavior { public static var viewAligned: Self { Self() }; public static func viewAligned(limitBehavior: ViewAlignedScrollTargetBehavior.LimitBehavior) -> Self { Self() } }
+public enum Visibility { case automatic, visible, hidden }
+public struct ToolbarPlacement { public static var navigationBar: Self { Self() }; public static var tabBar: Self { Self() }; public static var automatic: Self { Self() } }
+public struct DefaultFocusEvaluationPriority: Sendable { public static let automatic = Self(), userInitiated = Self() }
+public struct AccessibilityChildBehavior: Hashable { public static let ignore = Self(), contain = Self(), combine = Self() }
 public struct GeometryReader<C: View>: Prim { nonisolated public init(@ViewBuilder content: @escaping (GeometryProxy) -> C) {} }
 public struct TextField: Prim { nonisolated public init<X: StringProtocol>(_ s: X, text: Binding<String>) {} }
 public enum AsyncImagePhase { case empty, success(Image), failure(any Error) }
@@ -142,7 +160,11 @@ public enum MoveCommandDirection { case up, down, left, right }
 #endif
 #if IOS
 @MainActor public struct Slider: Prim { nonisolated public init<V: BinaryFloatingPoint>(value: Binding<V>, in b: ClosedRange<V> = 0...1, onEditingChanged: @escaping (Bool) -> Void = { _ in }) {} }
-public enum CoordinateSpace { case local, global }
+public protocol ToolbarContent {}
+@resultBuilder public struct ToolbarContentBuilder { public static func buildBlock<C: ToolbarContent>(_ c: C) -> C { c }; public static func buildExpression<C: ToolbarContent>(_ c: C) -> C { c } }
+public struct ToolbarItemPlacement { public static let topBarTrailing = Self(), topBarLeading = Self(), principal = Self() }
+public struct ToolbarItem<C: View>: ToolbarContent { public init(placement: ToolbarItemPlacement, @ViewBuilder content: () -> C) {} }
+public struct NavigationBarItem { public enum TitleDisplayMode { case automatic, inline, large } }
 public struct PresentationDetent: Hashable, Sendable { let i: Int; public static let medium = Self(i: 0), large = Self(i: 1) }
 public struct TextInputAutocapitalization { public static var never: Self { Self() } }
 public enum UIKeyboardType { case URL }

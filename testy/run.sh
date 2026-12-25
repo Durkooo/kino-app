@@ -7,7 +7,7 @@ mk(){ $SW -swift-version 5 -suppress-warnings -D $P -emit-module -parse-as-libra
 cd $D; cp stubs/SwiftUI.gen $O/SwiftUI.swift
 mk Combine stubs/Combine.swift; mk UIKit stubs/UIKit.swift; mk CoreMedia stubs/CoreMedia.swift; mk AVFoundation stubs/AVFoundation.swift; mk AVKit stubs/AVKit.swift; mk VLCKitSPM stubs/VLCKitSPM.swift; mk SwiftUI $O/SwiftUI.swift
 for f in $(cd /home/user/kino-app/Kino && find . -name '*.swift'); do n=$(basename $f)
- sed -E "s/os\(tvOS\)/TVOS/g; s/os\(iOS\)/IOS/g; s/@objc //g; s/#selector\((\w+)\)/Selector(\"\1\")/g; s/ as CFDictionary/ as Any as? CFDictionary/g" /home/user/kino-app/Kino/$f > $O/src/$n; done
+ sed -E "s/os\(tvOS\)/TVOS/g; s/os\(iOS\)/IOS/g; s/@objc //g; s/#selector\((\w+)\)/Selector(\"\1\")/g; s/ as CFDictionary/ as Any as? CFDictionary/g; s/ as NSString/ as Any as! NSString/g; s/key as String/String(describing: key)/g" /home/user/kino-app/Kino/$f > $O/src/$n; done
 grep -lE "^import (Foundation)$" $O/src/*.swift | xargs sed -i 's/^import Foundation$/import Foundation; import FoundationNetworking; import Combine/'
 $SW -swift-version 5 -D $P -typecheck -parse-as-library -module-name Kino -I $O -Xfrontend -warn-long-expression-type-checking=1500 $O/src/*.swift stubs/Extras.swift
 echo "OK $P"

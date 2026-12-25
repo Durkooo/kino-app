@@ -40,3 +40,15 @@ public struct UIInterfaceOrientationMask: OptionSet, Sendable { public let rawVa
 
 public func NSSelectorFromString(_ s: String) -> Selector { Selector(s) }
 extension UIWindow { public func responds(to s: Selector) -> Bool { true } }
+
+public class CGImage_: @unchecked Sendable {}
+public typealias CGImage = CGImage_
+public final class UIImage: NSObject, @unchecked Sendable { public init?(data: Data) { nil }; public var size: CGSize { .zero }; public var scale: CGFloat { 1 }; public var cgImage: CGImage? { nil }
+  public func preparingThumbnail(of size: CGSize) -> UIImage? { nil }; public func preparingForDisplay() -> UIImage? { nil } }
+public class CGColorSpace {}
+public func CGColorSpaceCreateDeviceRGB() -> CGColorSpace { CGColorSpace() }
+public enum CGImageAlphaInfo: UInt32 { case none, premultipliedLast }
+public enum CGInterpolationQuality { case `default`, none, low, medium, high }
+public class CGContext { public init?(data: UnsafeMutableRawPointer?, width: Int, height: Int, bitsPerComponent: Int, bytesPerRow: Int, space: CGColorSpace, bitmapInfo: UInt32) {}
+  public var interpolationQuality: CGInterpolationQuality = .default; public func draw(_ i: CGImage, in r: CGRect) {} }
+extension URLCache { public convenience init(memoryCapacity: Int, diskCapacity: Int, directory: URL? = nil) { self.init(memoryCapacity: memoryCapacity, diskCapacity: diskCapacity, diskPath: nil) } }
