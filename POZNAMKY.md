@@ -35,21 +35,26 @@ Skontrolovať oba archívy (`build.sh <sha>`). Ako to funguje:
 - `AddonStore.ranked(for:patience:onPartial:)` vracia `RankedStreams` (`items`, `unsure`, `others`, `hiddenSD`, `pool(for:)`).
 - `VideoQuality.estimate` odhaduje kvalitu („asi HD“). Strážca dabingu ráta len správne súbory, kľúč `dubbing.v2`.
 
-### Build B: ostatné návrhy
+### Build B: ostatné návrhy (rozhodnuté riešenie)
 
-1. [ ] Všetky katalógy addonu (dnes `homeRows()` berie prvých 8, Sosáč ich má 20), načítať s obmedzením súbežnosti. Klik na názov
-   katalógu otvorí celý zoznam (mriežka, ďalšia strana `skip` = počet načítaných, koniec keď nič nové nepribudne). Sosáč má 100 titulov
-   na stranu a `skip=100` funguje aj tam, kde ho manifest neuvádza; `skip=20` vráti to isté čo bez neho.
-2. [ ] Titul s vlastným ID addonu (Sosáč `sosac2_…:movies`, názov „CZ - (Original) - CZ - (2026)“) prepojiť cez hľadanie na TMDB
-   (`tmdbID(of:)` v `Recommendations.swift`) a `external_ids` na IMDb ID; detail potom funguje s ním. Prevziať pozíciu a záznam v zozname
-   uložené pod starým ID, prepojenia si pamätať. Zdroj zo Sosáča nájde `SourceBridge`.
-4. [ ] Detail seriálu: `ScrollViewReader` na `resumeEpisode`, na Apple TV aj predvolený fokus.
-5. [ ] Pri návrhoch „po česky“ / „po slovensky“: len zobrazené, po jednom, limit na jedno spustenie, pamäť v súbore v Caches, `Dubbing.language`.
-6. [ ] Značky v `PosterView`: fajka pozreté, záložka uložené, hodnotenie. `RecommendedTitle` potrebuje hodnotenie (zmena formátu pamäte).
-7. [ ] Podržanie plagátu: pridať do Môjho zoznamu / odstrániť, na všetkých plagátoch; TMDB tituly cez `WatchlistManager`.
-8. [ ] V návrhoch ako prvé ďalšie nepozreté pokračovanie z kolekcie TMDB, popis „pokračovanie“.
-9. [ ] V `LibraryStore.record` pri prechode na „dopozerané“ odstrániť film (nie seriál) z Môjho zoznamu.
-10. [ ] `PlayerRouter`: po troch automatických prechodoch bez dotyku zastaviť a spýtať sa „Stále pozeráte?“; každý dotyk počítadlo nuluje.
+1. [ ] **Katalógy.** `AddonStore.homeRows`: všetky katalógy (nie prvých 8), najviac 4 naraz, riadky pribúdajú postupne v poradí, načítať až
+   po otvorení „Katalógy addonov“. Riadok ukáže prvých 30 titulov, názov je tlačidlo a na konci je karta „Celý zoznam“. Nový
+   `CatalogListView` (mriežka, ďalšia strana `skip` = počet prijatých, koniec keď nič nové). Sosáč má 100 titulov na stranu.
+   Názov „CZ - (Original) - CZ - (2026)“ zobraziť čisto (`SourceBridge.parse`), rok ako popis.
+2. [ ] **Prepojenie na IMDb.** Nový `TitleLinks` (vlastné ID addonu → IMDb ID, súbor v Caches): TMDB hľadanie podľa názvov a roka + `external_ids`.
+   `DetailView` pri ID bez `tt` najprv prepojí a potom používa IMDb ID všade; bez prepojenia funguje ako doteraz. `LibraryStore.adopt`
+   prenesie pozíciu a záznam v zozname zo starého ID (časť seriálu → `tt…:S:E`). `SourceBridge` pozná pôvodné ID, takže ho nemusí hľadať.
+4. [ ] **Seriál na správnej časti.** Bez posúvania stránky: zoznam časti sa začína tou, kde sa skončilo, nad ňou „Predchádzajúce časti (n)“.
+5. [ ] **Dabing pri návrhoch.** Len filmy, len práve zobrazené (`onAppear`/`onDisappear`), po jednom, najviac 40 na spustenie, súbor v Caches;
+   ukázať len „po česky“ / „po slovensky“.
+6. [ ] **Značky na plagátoch.** `PosterView`: vľavo hore fajka (pozretý film) a záložka (v zozname), vpravo dole hodnotenie. Stav dáva
+   `TitleIndex` z `LibraryStore` podľa IMDb ID, inak podľa názvov a roka (TMDB tituly IMDb ID nemajú).
+7. [ ] **Uloženie podržaním.** `contextMenu` na všetkých plagátoch; TMDB tituly cez `WatchlistManager.toggle(tmdb:isMovie:)`.
+8. [ ] **Pokračovanie ako prvé.** `recommendations(for:)` doplní neskoršie, už vydané diely kolekcie (`isSequel`, najviac 3), popis „pokračovanie“;
+   nový názov súboru s pamäťou, aby sa návrhy načítali odznova.
+9. [ ] **Môj zoznam sa čistí sám.** Film zmizne, keď je dopozeraný neskôr, než bol pridaný (pri zázname, štarte aj po synchronizácii).
+10. [ ] **„Stále pozeráte?“** `PlayerRouter` ráta automaticky spustené časti od posledného dotyku; po tretej sa na konci spýta
+   („Pokračovať“ / „Zavrieť“). Karta s odpočtom vtedy nesľubuje spustenie.
 
 Potom celé testy, commit, push, kontrola buildu, krátka správa po slovensky (čo pribudlo a čo treba vyskúšať na zariadení).
 
