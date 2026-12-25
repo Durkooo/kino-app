@@ -1,1 +1,1 @@
-Stores Models LibrarySync Language VideoQuality SourceBridge AddonClient LocalTitles TMDB Similar People NewEpisodes Recommendations SleepTimer TitleMatch
+Stores Models LibrarySync Language VideoQuality SourceBridge AddonClient LocalTitles TMDB Similar People NewEpisodes Recommendations SleepTimer TitleMatch TitleFacts

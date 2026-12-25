@@ -13,7 +13,7 @@ index 0000000..7035718
 +- Texty v appke a odpovede sú po slovensky. Zmeny idú priamo na `main`, bez pull requestov.
 +- Repozitár je verejný: žiadne kľúče, tokeny ani adresy addonov s osobnými parametrami.
 diff --git a/Kino/Language.swift b/Kino/Language.swift
-index eed94b5..24439b3 100644
+index eed94b5..fb8a6bb 100644
 --- a/Kino/Language.swift
 +++ b/Kino/Language.swift
 @@ -95,6 +95,20 @@ enum LangDetector {
@@ -37,12 +37,487 @@ index eed94b5..24439b3 100644
      private static func detect(_ raw: String, stripSubtitleMentions: Bool) -> Set<Found> {
          var out = Set<Found>()
          if raw.contains("🇸🇰") { out.insert(.sk) }
+@@ -169,6 +183,10 @@ struct RankedStream: Identifiable {
+     let stream: StreamItem
+     let lang: StreamLang
+     let quality: Int
++    /// Rozlíšenie zdroj neuvádza, `quality` je len odhad.
++    var isEstimate = false
++    /// Je to naozaj hľadaný titul?
++    var match = TitleMatch.right
+     /// Veľkosť v bajtoch, ak ju addon uvádza.
+     let size: Double?
+     /// „5.1“, „7.1“, „Atmos“ alebo „stereo“, ak to zdroj uvádza.
+@@ -180,13 +198,15 @@ struct RankedStream: Identifiable {
+     /// Hlavný riadok v zozname: „Full HD · 8,4 GB · 5.1 · titulky CZ“
+     var summary: String {
+         // Pri nahrávke z kina by „Full HD“ len zavádzalo.
+-        var parts = [fromCinema ? "Nahrávka z kina" : VideoQuality.label(quality) ?? "Neuvedená kvalita"]
++        var parts = [fromCinema ? "Nahrávka z kina" : qualityLabel ?? "Neuvedená kvalita"]
+         if let size { parts.append(VideoQuality.format(size)) }
+         if let audio { parts.append(audio) }
+         if !subtitles.isEmpty { parts.append("titulky " + subtitles.map(\.badge).joined(separator: ", ")) }
+         return parts.joined(separator: " · ")
+     }
+ 
++    private var qualityLabel: String? { VideoQuality.label(quality).map { isEstimate ? "asi \($0)" : $0 } }
++
+     /// Pôvodný text z addonu v jednom odseku.
+     var originalText: String {
+         let texts = [stream.title, stream.description, stream.behaviorHints?.filename, stream.name]
+@@ -199,7 +219,7 @@ struct RankedStream: Identifiable {
+ 
+     /// „Full HD · 8,4 GB“
+     var details: String? {
+-        let parts = [VideoQuality.label(quality), size.map(VideoQuality.format)].compactMap { $0 }
++        let parts = [qualityLabel, size.map(VideoQuality.format)].compactMap { $0 }
+         return parts.isEmpty ? nil : parts.joined(separator: " · ")
+     }
+ 
+@@ -210,12 +230,23 @@ struct RankedStream: Identifiable {
+ }
+ 
+ struct RankedStreams {
++    /// Zdroje, ktoré naozaj patria k titulu.
+     var items: [RankedStream] = []
++    /// Podobný názov, ale istota chýba (napr. rovnomenný film a súbor bez roka).
++    var unsure: [RankedStream] = []
++    /// Iné diely a filmy, zobrazia sa len na požiadanie.
++    var others: [RankedStream] = []
+     /// SD zdroje, ktoré sa nezobrazujú, ale poslúžia, keď HD nejdú.
+     var hiddenSD: [RankedStream] = []
++    /// Pri seriáli stačí na spustenie označenie časti, pri filme musí sedieť názov.
++    var isSeries = false
++
++    var pool: [RankedStream] { pool(for: .right) }
+ 
+-    /// Z čoho sa vyberá náhrada za nefunkčný zdroj. Nahrávka z kina náhradou nie je.
+-    var pool: [RankedStream] { (items + hiddenSD).filter { !$0.fromCinema } }
++    /// Z čoho sa vyberá náhrada za nefunkčný zdroj. Nahrávka z kina ani iný film náhradou nie sú.
++    func pool(for match: TitleMatch) -> [RankedStream] {
++        match == .other ? [] : (items + unsure + hiddenSD).filter { !$0.fromCinema && $0.match <= match }
++    }
+ 
+     /// Zdroj na automatické spustenie: ten istý ako naposledy, inak najpodobnejší, inak prvý v poradí.
+     func pick(like hint: SourceHint?) -> RankedStream? {
+@@ -228,19 +259,14 @@ struct RankedStreams {
+     }
+ 
+     private func best(like hint: SourceHint?) -> (stream: RankedStream, score: Int)? {
+-        // Nahrávku z kina pustí appka sama, len ak si presne túto používateľ pri titule už vybral.
+-        let items = self.items.filter { s in
+-            !s.fromCinema || (hint.map { $0.addon == s.addonName && $0.label == s.hint.label && !$0.label.isEmpty } ?? false)
+-        }
++        // Súbor, ktorý si používateľ pri titule už vybral, platí vždy, aj nahrávka z kina.
++        if let hint, !hint.label.isEmpty,
++           let same = (items + unsure + others).first(where: { $0.addonName == hint.addon && $0.hint.label == hint.label }) { return (same, 100) }
++        var items = self.items.filter { !$0.fromCinema }
++        if items.isEmpty, isSeries { items = unsure.filter { !$0.fromCinema } }
+         guard let hint else { return items.first.map { ($0, 0) } }
+         func score(_ s: RankedStream) -> Int {
+-            let h = s.hint
+-            var n = 0
+-            if h.addon == hint.addon && h.label == hint.label && !h.label.isEmpty { n += 100 }
+-            if h.lang == hint.lang { n += 8 }
+-            if h.addon == hint.addon { n += 4 }
+-            if h.quality == hint.quality { n += 2 }
+-            return n
++            (s.lang.rawValue == hint.lang ? 8 : 0) + (s.addonName == hint.addon ? 4 : 0) + (s.quality == hint.quality ? 2 : 0)
+         }
+         // Pri rovnosti vyhráva skorší v zozname (jazyk, kvalita).
+         var best: (stream: RankedStream, score: Int)?
+@@ -258,8 +284,10 @@ struct RankedStreams {
+     /// Spojí zdroje zo všetkých addonov do jedného zoznamu: SK, CZ, EN, potom neoznačené.
+     /// Skryjú sa iné jazyky, zdroje bez priameho odkazu (torrenty), všetko nad Full HD a súbory od 20 GB.
+     /// SD ostane (na konci) len vtedy, keď niet HD s dabingom alebo vôbec nič iné. Úplne posledné sú nahrávky z kina.
+-    static func build(from groups: [StreamGroup]) -> RankedStreams {
++    /// - Parameter title: rozozná súbory s iným filmom; nil = všetky zdroje patria k titulu.
++    static func build(from groups: [StreamGroup], for title: TitleMatcher? = nil) -> RankedStreams {
+         var out = RankedStreams()
++        out.isSeries = title?.isSeries ?? false
+         var tmp: [(Int, RankedStream)] = []
+         var n = 0
+         for g in groups {
+@@ -270,30 +298,42 @@ struct RankedStreams {
+                     ?? s.url.flatMap { URL(string: $0)?.lastPathComponent.removingPercentEncoding }
+                 let parts = [s.name, s.title, s.description, fileName]
+                 let lang = LangDetector.classify(parts, addonName: g.addon.manifest.name)
+-                if lang == .other { out.hiddenOtherLanguage += 1; continue }
+-                let quality = VideoQuality.detect(parts)
+                 let size = s.behaviorHints?.videoSize?.value ?? VideoQuality.size(in: parts)
+-                if quality > VideoQuality.fullHD || VideoQuality.isTooBig(size: size, parts: parts) {
+-                    out.hiddenTooBig += 1
++                let match = title.flatMap { t in s.fileName.map { t.judge($0, size: size) } } ?? .right
++                // Koľko je skrytých, zaujíma len pri zdrojoch, ktoré k titulu patria.
++                let counts = match == .other ? 0 : 1
++                if lang == .other { out.hiddenOtherLanguage += counts; continue }
++                let stated = VideoQuality.detect(parts)
++                if stated > VideoQuality.fullHD || VideoQuality.isTooBig(size: size, parts: parts) {
++                    out.hiddenTooBig += counts
+                     continue
+                 }
++                let quality = stated == VideoQuality.unknown
++                    ? VideoQuality.estimate(parts, size: size, isEpisode: out.isSeries) : stated
+                 tmp.append((n, RankedStream(id: "\(g.addon.id)#\(i)", addonName: g.addon.manifest.name,
+-                                            stream: s, lang: lang, quality: quality, size: size,
++                                            stream: s, lang: lang, quality: quality,
++                                            isEstimate: quality != stated, match: match, size: size,
+                                             audio: AudioFormat.detect(parts),
+                                             subtitles: LangDetector.subtitleLanguages(parts),
+                                             fromCinema: CinemaRecording.detect(parts))))
+             }
+         }
+ 
+-        let cinema = tmp.filter { $0.1.fromCinema }
+-        tmp.removeAll { $0.1.fromCinema }
+-        let isSD = { (x: (Int, RankedStream)) in x.1.quality == VideoQuality.sd }
+-        let better = tmp.filter { !isSD($0) }
+-        let hasDubbing = better.contains { $0.1.lang <= .cz }
+-        let showSD = { (x: (Int, RankedStream)) in better.isEmpty || (!hasDubbing && x.1.lang <= .cz) }
+-        let sd = tmp.filter(isSD)
+-        out.items = order(better) + order(sd.filter(showSD)) + order(cinema)
+-        out.hiddenSD = order(sd.filter { !showSD($0) })
++        out.others = order(tmp.filter { $0.1.match == .other })
++        // Lepšie než SD môže byť pri neistých súboroch aj to, čo k titulu patrí určite.
++        var better: [(Int, RankedStream)] = []
++        func visible(_ list: [(Int, RankedStream)]) -> [RankedStream] {
++            let cinema = list.filter { $0.1.fromCinema }
++            let sd = list.filter { !$0.1.fromCinema && $0.1.quality == VideoQuality.sd }
++            let hd = list.filter { !$0.1.fromCinema && $0.1.quality != VideoQuality.sd }
++            better += hd
++            let hasDubbing = better.contains { $0.1.lang <= .cz }
++            let showSD = { (x: (Int, RankedStream)) in better.isEmpty || (!hasDubbing && x.1.lang <= .cz) }
++            out.hiddenSD += order(sd.filter { !showSD($0) })
++            return order(hd) + order(sd.filter(showSD)) + order(cinema)
++        }
++        out.items = visible(tmp.filter { $0.1.match == .right })
++        out.unsure = visible(tmp.filter { $0.1.match == .unsure })
+         return out
+     }
+ 
+@@ -301,6 +341,7 @@ struct RankedStreams {
+         list.sorted {
+             if $0.1.lang != $1.1.lang { return $0.1.lang < $1.1.lang }
+             if $0.1.quality != $1.1.quality { return $0.1.quality > $1.1.quality }
++            if $0.1.isEstimate != $1.1.isEstimate { return $1.1.isEstimate }
+             return $0.0 < $1.0
+         }.map(\.1)
+     }
+diff --git a/Kino/LocalTitles.swift b/Kino/LocalTitles.swift
+index c02f656..2f79785 100644
+--- a/Kino/LocalTitles.swift
++++ b/Kino/LocalTitles.swift
+@@ -8,6 +8,41 @@ struct LocalTitle: Hashable {
+     /// Český, slovenský, pôvodný a anglický názov, na hľadanie v addonoch.
+     var names: [String]
+     var year: Int?
++    /// Názvy z iných trhov, napr. „Avatar 2“. Addony sa podľa nich nehľadajú, len sa s nimi porovnávajú súbory.
++    var aliases: [String] = []
++    var votes = 0
++    var tmdbID = 0
++    var isMovie = true
++    /// Séria, do ktorej film patrí (TMDB ID).
++    var collection: Int?
++}
++
++/// `movie|tv/{id}?append_to_response=translations,alternative_titles`
++struct TMDBTitleDetail: Decodable {
++    struct Alternatives: Decodable {
++        struct Entry: Decodable {
++            let title: String?
++            let country: String?
++            enum CodingKeys: String, CodingKey {
++                case title
++                case country = "iso_3166_1"
++            }
++        }
++        /// Film má `titles`, seriál `results`.
++        let titles: [Lossy<Entry>]?
++        let results: [Lossy<Entry>]?
++    }
++    let voteCount: Int?
++    let belongsToCollection: TMDBCollectionRef?
++    let translations: TMDBTranslations?
++    let alternativeTitles: Alternatives?
++
++    enum CodingKeys: String, CodingKey {
++        case translations
++        case voteCount = "vote_count"
++        case belongsToCollection = "belongs_to_collection"
++        case alternativeTitles = "alternative_titles"
++    }
+ }
+ 
+ struct TMDBTranslations: Decodable {
+@@ -26,7 +61,7 @@ struct TMDBTranslations: Decodable {
+ }
+ 
+ extension LocalTitle {
+-    init(item: TMDBItem, translations: [TMDBTranslations.Entry]) {
++    init(item: TMDBItem, translations: [TMDBTranslations.Entry], detail: TMDBTitleDetail? = nil) {
+         func text(_ lang: String, _ field: (TMDBTranslations.Entry.Texts) -> String?) -> String? {
+             translations.lazy.filter { $0.language == lang }.compactMap(\.data).compactMap(field)
+                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty }
+@@ -43,9 +78,18 @@ extension LocalTitle {
+ 
+         var seen = Set<String>()
+         // Názvy v inom písme (japončina, azbuka) addony nepoznajú.
+-        names = [cs, sk, original, title("en")].compactMap { $0 }.filter {
+-            $0.range(of: "[A-Za-z]", options: .regularExpression) != nil && seen.insert(SourceBridge.normalize($0)).inserted
++        func isUsable(_ s: String) -> Bool {
++            s.range(of: "[A-Za-z]", options: .regularExpression) != nil && seen.insert(SourceBridge.normalize(s)).inserted
+         }
++        names = [cs, sk, original, title("en")].compactMap { $0 }.filter(isUsable)
++
++        tmdbID = item.id
++        votes = detail?.voteCount ?? item.voteCount ?? 0
++        collection = detail?.belongsToCollection?.id
++        let other = (detail?.alternativeTitles).map { ($0.titles ?? []) + ($0.results ?? []) } ?? []
++        aliases = Array(["CZ", "SK", "US", "GB"].flatMap { c in
++            other.compactMap(\.value).filter { $0.country == c }.compactMap(\.title)
++        }.filter(isUsable).prefix(10))
+     }
+ }
+ 
+@@ -56,8 +100,10 @@ extension TMDBClient {
+                                          query: ["external_source": "imdb_id", "language": "sk-SK"], credential: credential) else { return nil }
+         let movie = found.movieResults.compactMap(\.value).first
+         guard let item = movie ?? (found.tvResults ?? []).compactMap(\.value).first else { return nil }
+-        let all = try? await get(TMDBTranslations.self, path: "\(movie != nil ? "movie" : "tv")/\(item.id)/translations", credential: credential)
+-        var t = LocalTitle(item: item, translations: (all?.translations ?? []).compactMap(\.value))
++        let all = try? await get(TMDBTitleDetail.self, path: "\(movie != nil ? "movie" : "tv")/\(item.id)",
++                                 query: ["append_to_response": "translations,alternative_titles"], credential: credential)
++        var t = LocalTitle(item: item, translations: (all?.translations?.translations ?? []).compactMap(\.value), detail: all)
++        t.isMovie = movie != nil
+         if t.overview == nil, let o = item.overview, !o.isEmpty { t.overview = o }
+         return (t, all != nil)
+     }
+@@ -80,4 +126,14 @@ actor LocalTitles {
+         if let r, r.complete { known[imdbID] = r.title }
+         return r?.title
+     }
++
++    private var relatives: [Int: TitleRelatives] = [:]
++
++    /// Porovná súbory s titulom podľa všetkého, čo vie TMDB. Bez kľúča alebo odpovede platí len názov z addonu.
++    func matcher(for t: PlaybackTarget, credential: String) async -> TitleMatcher {
++        guard let info = await title(imdbID: t.metaId, credential: credential) else { return TitleMatcher(t) }
++        let key = info.isMovie ? info.tmdbID : -info.tmdbID
++        if relatives[key] == nil { relatives[key] = await TMDBClient.relatives(of: info, credential: credential) }
++        return TitleMatcher(t, info: info, relatives: relatives[key])
++    }
+ }
+diff --git a/Kino/Models.swift b/Kino/Models.swift
+index 0fc5778..96b900e 100644
+--- a/Kino/Models.swift
++++ b/Kino/Models.swift
+@@ -172,6 +172,13 @@ struct StreamItem: Codable, Hashable {
+ 
+     /// Prehrať vieme len priame URL (HTTP/HLS).
+     var isPlayable: Bool { url != nil }
++
++    /// Názov súboru, ak ho addon uvádza. Bez neho (Sosáč) titul určil sám addon.
++    var fileName: String? {
++        if let f = behaviorHints?.filename, !f.isEmpty { return f }
++        return [title, description, name].compactMap { $0 }.flatMap { $0.components(separatedBy: .newlines) }
++            .first { $0.range(of: #"\.(mkv|avi|mp4|m4v|ts|m2ts|mov|wmv|mpe?g|webm)\s*$"#, options: [.regularExpression, .caseInsensitive]) != nil }
++    }
+ }
+ 
+ // MARK: - Odpovede addonov
+@@ -281,6 +288,8 @@ struct PlayerSession: Identifiable {
+     let source: SourceHint
+     /// `RankedStream.id` zdroja (addon + poradie v jeho zozname).
+     let sourceId: String
++    /// Istota, že zdroj patrí k titulu; náhradný nesmie byť neistejší.
++    let match: TitleMatch
+     /// Ostatné zdroje známe pri spustení; z nich sa berie náhrada, keď tento nejde.
+     let pool: [RankedStream]
+ 
+@@ -290,6 +299,7 @@ struct PlayerSession: Identifiable {
+         lang = ranked.lang
+         source = ranked.hint
+         sourceId = ranked.id
++        match = ranked.match
+         self.pool = pool
+     }
+ 
+@@ -300,6 +310,7 @@ struct PlayerSession: Identifiable {
+         lang = s.lang
+         source = s.source
+         sourceId = s.sourceId
++        match = s.match
+         pool = s.pool
+     }
+ }
+diff --git a/Kino/Stores.swift b/Kino/Stores.swift
+index 632732e..84031eb 100644
+--- a/Kino/Stores.swift
++++ b/Kino/Stores.swift
+@@ -138,18 +138,27 @@ final class AddonStore: ObservableObject {
+         return Episodes.next(afterSeason: s, episode: e, in: m.videos ?? [])
+     }
+ 
+-    /// Streamy zo všetkých addonov. Ak addon nepozná IMDb ID, film nájde podľa názvu a roka.
++    /// Zoradené zdroje zo všetkých addonov. Ak addon nepozná IMDb ID, film nájde podľa názvu a roka.
+     /// `notes` vysvetľujú, prečo niektorý addon nič nevrátil.
+     /// - Parameter onPartial: volá sa po odpovedi každého addonu s tým, čo už máme. Po `patience` sekundách
+     ///   sa zavolá ešte raz s `late = true`. Vrátenie `true` = stačí, na zvyšné addony sa nečaká.
+-    func streams(for target: PlaybackTarget, patience: Double = 6,
+-                 onPartial: (@MainActor ([StreamGroup], _ late: Bool) -> Bool)? = nil) async -> (groups: [StreamGroup], notes: [String]) {
++    func ranked(for target: PlaybackTarget, patience: Double = 6,
++                onPartial: (@MainActor (RankedStreams, _ late: Bool) -> Bool)? = nil) async -> (streams: RankedStreams, notes: [String]) {
+         enum Event {
+             case answer(Int, StreamGroup?, String?)
++            case title(TitleMatcher?)
+             case late
+         }
+         let candidates = addons.filter { $0.manifest.resources.contains { $0.name == "stream" } }
++        // Kým neodpovie TMDB, súbory sa porovnávajú len s názvom z addonu.
++        let compares = ["movie", "series"].contains(target.type)
++        var title = compares ? TitleMatcher(target) : nil
+         return await withTaskGroup(of: Event.self) { group in
++            if compares {
++                group.addTask {
++                    .title(await withDeadline(seconds: 8) { await LocalTitles.shared.matcher(for: target, credential: TMDBStore.savedCredential) })
++                }
++            }
+             for (i, addon) in candidates.enumerated() {
+                 group.addTask {
+                     // Jeden nefunkčný addon nesmie držať celé hľadanie.
+@@ -170,25 +179,34 @@ final class AddonStore: ObservableObject {
+ 
+             var groups: [(Int, StreamGroup)] = []
+             var notes: [(Int, String)] = []
+-            var waiting = candidates.count
++            var waiting = candidates.count + (compares ? 1 : 0)
+             var late = false
++            var out = RankedStreams()
+             while waiting > 0, let event = await group.next() {
+                 switch event {
+                 case .answer(let i, let g, let n):
+                     waiting -= 1
+                     if let g { groups.append((i, g)) }
+                     if let n { notes.append((i, n)) }
++                case .title(let t):
++                    waiting -= 1
++                    title = t ?? title
+                 case .late:
+                     late = true
+                 }
+-                if let onPartial, !Task.isCancelled,
+-                   onPartial(groups.sorted { $0.0 < $1.0 }.map(\.1), late) { break }
++                out = await Self.rank(groups.sorted { $0.0 < $1.0 }.map(\.1), title)
++                if let onPartial, !Task.isCancelled, onPartial(out, late) { break }
+             }
+             group.cancelAll()
+-            return (groups.sorted { $0.0 < $1.0 }.map(\.1), notes.sorted { $0.0 < $1.0 }.map(\.1))
++            return (out, notes.sorted { $0.0 < $1.0 }.map(\.1))
+         }
+     }
+ 
++    /// Mimo hlavného vlákna: pri stovkách súborov by obrazovka zatrhla.
++    private nonisolated static func rank(_ groups: [StreamGroup], _ title: TitleMatcher?) async -> RankedStreams {
++        RankedStreams.build(from: groups, for: title)
++    }
++
+     nonisolated static func streams(from addon: InstalledAddon, for target: PlaybackTarget) async -> SourceBridge.Result {
+         let type = target.type, id = target.videoId
+         var failed = false
+diff --git a/Kino/TitleFacts.swift b/Kino/TitleFacts.swift
+new file mode 100644
+index 0000000..70fc53c
+--- /dev/null
++++ b/Kino/TitleFacts.swift
+@@ -0,0 +1,82 @@
++import Foundation
++
++/// Čo o titule treba vedieť z TMDB, aby sa dal rozoznať od podobných: poradie v sérii a filmy s podobným názvom.
++struct TitleRelatives {
++    var parts: [KnownTitle.Part] = []
++    var others: [KnownTitle] = []
++
++    /// - Parameters:
++    ///   - collection: diely série v jednotlivých jazykoch (vrátane hľadaného titulu).
++    ///   - found: výsledky hľadania podobných názvov.
++    init(of id: Int, collection: [[TMDBItem]], found: [TMDBItem]) {
++        var names: [Int: [String]] = [:]
++        var items: [Int: TMDBItem] = [:]
++        for i in collection.joined() + found {
++            names[i.id, default: []] += [i.title ?? i.name, i.originalTitle ?? i.originalName].compactMap { $0 }
++            if items[i.id] == nil { items[i.id] = i }
++        }
++
++        // Bez dátumu sú diely, ktoré sa ešte len chystajú.
++        let released = { (i: TMDBItem) in i.releaseDate.flatMap { $0.isEmpty ? nil : $0 } ?? "9999" }
++        var parts: [Int: Set<KnownTitle.Part>] = [:]
++        for list in collection {
++            let sorted = list.sorted { released($0) < released($1) }
++            for title in [sorted.map { $0.title }, sorted.map { $0.originalTitle }] {
++                let known = title.map { $0.flatMap(TitleName.init) }
++                for (i, item) in sorted.enumerated() { parts[item.id, default: []].formUnion(TitleSeries.parts(of: i, in: known)) }
++            }
++        }
++        self.parts = Array(parts[id] ?? [])
++
++        let inSeries = Set(collection.joined().map(\.id))
++        var seen: Set<Int> = [id]
++        for i in (collection.first ?? []) + found where seen.insert(i.id).inserted {
++            // Filmy, ktoré takmer nikto nehodnotil, by len miatli: na TMDB sú aj amatérske „Avatar 2“.
++            guard inSeries.contains(i.id) || (i.voteCount ?? 0) >= 10 else { continue }
++            others.append(KnownTitle(names: names[i.id] ?? [], years: Set([items[i.id]?.year].compactMap { $0 }),
++                                     votes: i.voteCount ?? 0, parts: Array(parts[i.id] ?? [])))
++        }
++    }
++}
++
++extension TitleMatcher {
++    /// - Parameter info: čo o titule vie TMDB; bez neho sa porovnáva len s názvom z addonu.
++    init(_ t: PlaybackTarget, info: LocalTitle? = nil, relatives: TitleRelatives? = nil) {
++        let own = Recommendations.names(id: t.metaId, name: t.name)
++        self.init(wanted: KnownTitle(names: own.names + [t.localName].compactMap { $0 } + (info?.names ?? []), aliases: info?.aliases ?? [],
++                                     years: Set([t.year, own.year, info?.year].compactMap { $0 }), votes: info?.votes ?? 0,
++                                     parts: relatives?.parts ?? [], season: t.season),
++                  others: relatives?.others ?? [], isSeries: t.type != "movie", season: t.season, episode: t.episode)
++    }
++}
++
++extension TMDBClient {
++    /// nil = TMDB neodpovedal.
++    static func relatives(of t: LocalTitle, credential: String) async -> TitleRelatives? {
++        guard let name = t.names.last else { return nil }
++        let kind = t.isMovie ? "movie" : "tv"
++        func search(_ lang: String) async -> [TMDBItem]? {
++            let query = ["query": series(name), "language": lang, "include_adult": "false"]
++            return (try? await get(TMDBResultsList.self, path: "search/\(kind)", query: query, credential: credential))?.results.compactMap(\.value)
++        }
++        func parts(_ lang: String) async -> [TMDBItem]? {
++            guard let c = t.collection else { return [] }
++            return (try? await get(TMDBCollection.self, path: "collection/\(c)", query: ["language": lang], credential: credential))?
++                .parts.compactMap(\.value)
++        }
++        async let a = search("cs-CZ")
++        async let b = search("sk-SK")
++        async let c = parts("cs-CZ")
++        async let d = parts("sk-SK")
++        guard let cs = await a, let sk = await b, let csParts = await c, let skParts = await d else { return nil }
++        return TitleRelatives(of: t.tmdbID, collection: [csParts, skParts].filter { !$0.isEmpty }, found: cs + sk)
++    }
++
++    /// Názov bez čísla dielu a podnázvu: „Toy Story 5“ → „Toy Story“.
++    static func series(_ name: String) -> String {
++        let end = name.range(of: #"\s*:|\s+(?:[-–—]\s|\d{1,2}\b|[IVX]{1,4}\b|(?:[Pp]art|[Cc]hapter|[Ee]pisode|[Kk]apitola|[Čč]ás[tť])\b)"#,
++                             options: .regularExpression)?.lowerBound
++        let base = end.map { String(name[..<$0]) } ?? name
++        return base.count >= 2 ? base : name
++    }
++}
 diff --git a/Kino/TitleMatch.swift b/Kino/TitleMatch.swift
 new file mode 100644
-index 0000000..0abaf48
+index 0000000..8220578
 --- /dev/null
 +++ b/Kino/TitleMatch.swift
-@@ -0,0 +1,463 @@
+@@ -0,0 +1,510 @@
 +import Foundation
 +
 +/// Patrí súbor k hľadanému titulu? Addony posielajú aj iné diely a filmy, ktoré sa len podobne volajú.
@@ -153,7 +628,10 @@ index 0000000..0abaf48
 +    let head: [UInt8]?
 +    let sub: [UInt8]?
 +    let number: Int?
++    /// Bez poradového čísla.
 +    let words: [[UInt8]]
++    /// Slová pred poradovým číslom; bez čísla všetky.
++    let prefix: [[UInt8]]
 +
 +    private static let separator = try! NSRegularExpression(pattern: #"\s*[:|()\[\]!?–—]\s*|\s+-\s+"#)
 +
@@ -181,6 +659,7 @@ index 0000000..0abaf48
 +            sub = joined(all[(at + 1)...])
 +            bare = (head ?? []) + (sub ?? [])
 +            words = (all[..<at] + all[(at + 1)...]).map(\.text)
++            prefix = all[..<at].map(\.text)
 +        } else {
 +            let last = segments.count > 1 ? segments[segments.count - 1].count : 0
 +            number = nil
@@ -188,6 +667,7 @@ index 0000000..0abaf48
 +            sub = last > 0 ? joined(all.suffix(last)) : nil
 +            bare = full
 +            words = all.map(\.text)
++            prefix = words
 +        }
 +    }
 +}
@@ -202,21 +682,57 @@ index 0000000..0abaf48
 +    }
 +
 +    let names: [TitleName]
-+    let year: Int?
++    /// Názvy z iných trhov, napr. „Spider-Man 3“ pre No Way Home. Prebije ich film, ktorý sa tak naozaj volá.
++    let aliases: [TitleName]
++    /// Zdroje sa v roku môžu líšiť.
++    let years: Set<Int>
 +    /// Počet hodnotení na TMDB: podľa neho sa pozná, či je rovnomenný film dosť známy na to, aby sa plietol.
 +    let votes: Int
 +    let parts: [Part]
 +    fileprivate let numbers: Set<Int>
 +    fileprivate let vocabulary: Set<[UInt8]>
 +
-+    init(names: [String], year: Int?, votes: Int = 0, parts: [Part] = [], season: Int? = nil) {
++    init(names: [String], aliases: [String] = [], years: Set<Int> = [], votes: Int = 0, parts: [Part] = [], season: Int? = nil) {
 +        var seen = Set<[UInt8]>()
-+        self.names = names.compactMap(TitleName.init).filter { seen.insert($0.full).inserted }
-+        self.year = year
++        let main = names.compactMap(TitleName.init).filter { seen.insert($0.full).inserted }
++        // Samotný názov série patrí prvému filmu, nie jej druhému dielu.
++        let series = Set(main.filter { ($0.number ?? 1) > 1 }.compactMap(\.head) + parts.filter { $0.number > 1 }.map(\.name))
++        self.names = main
++        self.aliases = aliases.compactMap(TitleName.init).filter { !series.contains($0.full) && seen.insert($0.full).inserted }
++        self.years = years
 +        self.votes = votes
 +        self.parts = parts
-+        numbers = Set(self.names.compactMap(\.number) + parts.map(\.number) + [season].compactMap { $0 })
-+        vocabulary = Set(self.names.flatMap { $0.words + [$0.full, $0.bare] + [$0.head, $0.sub].compactMap { $0 } })
++        let all = main + self.aliases
++        numbers = Set(all.compactMap(\.number) + parts.map(\.number) + [season].compactMap { $0 })
++        vocabulary = Set(all.flatMap { $0.words + [$0.full, $0.bare] + [$0.head, $0.sub].compactMap { $0 } })
++    }
++}
++
++/// Poradie v sérii, ktoré v názve nie je: „Avatar: Cesta vody“ sa medzi súbormi volá „Avatar 2“.
++enum TitleSeries {
++    /// - Parameter names: názvy všetkých dielov v jednom jazyku, podľa dátumu premiéry.
++    static func parts(of index: Int, in names: [TitleName?]) -> [KnownTitle.Part] {
++        guard let mine = names[index] else { return [] }
++        let starts = names.map { n in Set((n?.prefix.indices ?? 0..<0).map { Array(n!.prefix[...$0].joined()) }) }
++        let numbered = names.map { n in n?.number != nil ? Array(n!.prefix.joined()) : nil }
++
++        // Spoločný začiatok názvov: „Harry Potter“. Z dvoch pre tie isté diely platí dlhší.
++        var phrases: [[Int]: [UInt8]] = [:]
++        let own = mine.prefix.indices.map { Array(mine.prefix[...$0].joined()) }
++        for p in numbered.compactMap({ $0 }) + own where p.count >= 3 {
++            let members = names.indices.filter { starts[$0].contains(p) }
++            if members.count >= 2, (phrases[members]?.count ?? 0) <= p.count { phrases[members] = p }
++        }
++        return phrases.compactMap { members, p -> KnownTitle.Part? in
++            guard numbered[index] != p else { return nil }
++            // Čísla v názvoch ostatných dielov prezradia, či sa rátajú len tieto diely, alebo celá séria.
++            let given = members.filter { numbered[$0] == p }
++            if let at = members.firstIndex(of: index), given.allSatisfy({ members.firstIndex(of: $0)! + 1 == names[$0]!.number }) {
++                return KnownTitle.Part(name: p, number: at + 1, count: members.count)
++            }
++            guard !given.isEmpty, given.allSatisfy({ $0 + 1 == names[$0]!.number }) else { return nil }
++            return KnownTitle.Part(name: p, number: index + 1, count: names.count)
++        }
 +    }
 +}
 +
@@ -374,7 +890,7 @@ index 0000000..0abaf48
 +        let a = best(f, wanted)
 +        let years = f.years(outside: a.at)
 +        // Rok pri časti býva aj rokom série, preto prekáža len starší než celý seriál.
-+        if let first = wanted.year, years.contains(where: { $0 < first - 1 }) { return .other }
++        if let first = wanted.years.min(), years.contains(where: { $0 < first - 1 }) { return .other }
 +        if a.fit == .exact { return f.season == nil ? .unsure : .right }
 +        return others.contains { best(f, $0).fit == .exact } ? .other : .unsure
 +    }
@@ -385,16 +901,15 @@ index 0000000..0abaf48
 +
 +        let a = best(f, wanted)
 +        let years = f.years(outside: a.at)
-+        let near = wanted.year.map { y in years.contains { abs($0 - y) <= 1 } } ?? false
-+        let sameYear = wanted.year.map(years.contains) ?? false
-+        let wrongYear = wanted.year != nil && !years.isEmpty && !near
++        let sameYear = !wanted.years.isDisjoint(with: years)
++        let wrongYear = !years.isEmpty && !Self.isNear(years, wanted.years)
 +
 +        func isOther() -> Bool {
 +            others.contains { o in
 +                let b = best(f, o)
 +                guard b.fit == .exact else { return false }
 +                let y = f.years(outside: b.at)
-+                return y.isEmpty || o.year.map { w in y.contains { abs($0 - w) <= 1 } } ?? true
++                return y.isEmpty || Self.isNear(y, o.years)
 +            }
 +        }
 +        switch a.fit {
@@ -403,7 +918,7 @@ index 0000000..0abaf48
 +            // Remake: súbor bez roka je skôr ten starší film.
 +            let isNamesake = years.isEmpty && others.contains { o in
 +                let b = best(f, o)
-+                return b.fit == .exact && (b.numbered && !a.numbered || isOlderNamesake(o) && b.numbered == a.numbered)
++                return (b.fit == .exact || b.fit == .part) && (b.numbered && !a.numbered || isOlderNamesake(o) && b.numbered == a.numbered)
 +            }
 +            return isNamesake ? .unsure : .right
 +        case .part:
@@ -422,8 +937,13 @@ index 0000000..0abaf48
 +    }
 +
 +    private func isOlderNamesake(_ o: KnownTitle) -> Bool {
-+        guard let mine = wanted.year, let his = o.year, his < mine - 1 else { return false }
++        guard let mine = wanted.years.min(), let his = o.years.max(), his < mine - 1 else { return false }
 +        return o.votes * 10 >= wanted.votes && o.votes > 0
++    }
++
++    /// Najviac o rok vedľa; neznámy rok neprekáža.
++    private static func isNear(_ years: [Int], _ known: Set<Int>) -> Bool {
++        known.isEmpty || years.contains { y in known.contains { abs($0 - y) <= 1 } }
 +    }
 +
 +    // MARK: Zhoda s jedným titulom
@@ -435,8 +955,8 @@ index 0000000..0abaf48
 +            if r.fit.rawValue > out.fit.rawValue { out = r }
 +            if out.fit == .exact { return out }
 +        }
-+        for p in t.parts {
-+            let r = fit(f, p, t)
++        for var r in t.aliases.map({ fit(f, $0, t) }) + t.parts.map({ fit(f, $0, t) }) {
++            if r.fit == .exact { r.fit = .part }
 +            if r.fit.rawValue > out.fit.rawValue { out = r }
 +        }
 +        return out
@@ -497,12 +1017,61 @@ index 0000000..0abaf48
 +        guard let r = f.find(p.name) else { return Found() }
 +        let s = f.strangers(around: r.at, t.vocabulary)
 +        guard !s.before else { return Found(fit: .partial, at: r.at) }
++        // „Jurský svět 4“ nie je štvrtý z filmov, ktoré sa začínajú slovom „Jurský“.
++        let adjacent = r.at.upperBound + 1 < f.words.count && f.words[r.at.upperBound + 1].number == p.number
 +        let fit: Fit
 +        switch f.numbers(after: r.at.upperBound).first {
-+        case p.number?: fit = p.number > 1 || !s.after ? .part : .partial
++        case p.number?: fit = adjacent && (p.number > 1 || !s.after) ? .part : .partial
 +        case let n?: fit = n <= p.count ? .conflict : .partial
 +        case nil: fit = s.after ? .partial : p.number == 1 ? .part : .missing
 +        }
 +        return Found(fit: fit, at: r.at, numbered: fit == .part && p.number > 1)
 +    }
 +}
+diff --git a/Kino/VideoQuality.swift b/Kino/VideoQuality.swift
+index ba7ec7c..060c428 100644
+--- a/Kino/VideoQuality.swift
++++ b/Kino/VideoQuality.swift
+@@ -23,7 +23,11 @@ enum VideoQuality {
+ 
+     static func detect(_ parts: [String?]) -> Int {
+         let text = parts.compactMap { $0 }.joined(separator: " ").lowercased()
+-        let t = Set(ReleaseName.tokens(text))
++        var t = Set(ReleaseName.tokens(text))
++        // Aj zlepené s ďalším údajom: „1080pHEVC“, „HD1080p“.
++        for m in glued.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
++            if let r = Range(m.range(at: 1), in: text) { t.insert(text[r] + "p") }
++        }
+         func has(_ words: String...) -> Bool { words.contains { t.contains($0) } }
+ 
+         // Presné rozlíšenie má prednosť: „4K remaster 1080p“ je Full HD.
+@@ -39,6 +43,21 @@ enum VideoQuality {
+         return unknown
+     }
+ 
++    /// Odhad, keď rozlíšenie v názve nie je: podľa pôvodu, formátu a veľkosti súboru.
++    static func estimate(_ parts: [String?], size: Double?, isEpisode: Bool) -> Int {
++        let text = parts.compactMap { $0 }.joined(separator: " ").lowercased()
++        let t = Set(ReleaseName.tokens(text))
++        if !t.isDisjoint(with: ["avi", "xvid", "divx", "dvd", "dvd5", "dvd9", "dvdscr", "vhs", "vhsrip", "tvrip", "satrip", "dvbrip", "mpg", "wmv"]) {
++            return sd
++        }
++        let isHD = !t.isDisjoint(with: ["bluray", "brrip", "bdrip", "web", "webdl", "webrip", "hdtv", "hdrip"]) || text.contains("blu-ray")
++        guard let size else { return isHD ? hd : unknown }
++        // Časť seriálu trvá asi polovicu filmu.
++        let film = isEpisode ? size * 2.2 : size
++        if film >= (isHD ? 4.5e9 : 5e9) { return fullHD }
++        return film >= (isHD ? 0.9e9 : 2e9) ? hd : unknown
++    }
++
+     /// Prvá veľkosť v texte, napr. „4.2 GB“ alebo „850 MB“.
+     static func size(in parts: [String?]) -> Double? {
+         let text = parts.compactMap { $0 }.joined(separator: " ")
+@@ -70,6 +89,7 @@ enum VideoQuality {
+         return http.statusCode == 200 && http.expectedContentLength > 0 ? Double(http.expectedContentLength) : nil
+     }
+ 
++    private static let glued = try! NSRegularExpression(pattern: #"(?<![a-z0-9])(?:f?hd)?(2160|1440|1080|720|576|480|360)[pi]"#)
+     private static let sizePattern = try! NSRegularExpression(
+         pattern: #"(?<![\w.,])(\d{1,5}(?:[.,]\d{1,2})?)\s?(GB|GiB|MB|MiB)\b"#, options: [.caseInsensitive])
+     private static let widthPattern = try! NSRegularExpression(pattern: #"\b(\d{3,4})\s?[x×]\s?\d{3,4}\b"#)

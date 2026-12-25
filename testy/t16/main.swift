@@ -4,7 +4,7 @@ var bad = 0, all = 0
 // Každý film: názvy, rok; + správne súbory, ? neisté, - iné filmy
 struct Case { let title: KnownTitle; var others: [KnownTitle] = []; var series: (Int, Int)? = nil; let right: [String]; var unsure: [String] = []; var other: [String] = [] }
 func T(_ n: [String], _ y: Int?, _ parts: [(String, Int, Int)] = [], votes: Int = 5000) -> KnownTitle {
-  KnownTitle(names: n, year: y, votes: votes, parts: parts.map { KnownTitle.Part(name: TitleName($0.0)!.full, number: $0.1, count: $0.2) }) }
+  KnownTitle(names: n, years: Set([y].compactMap { $0 }), votes: votes, parts: parts.map { KnownTitle.Part(name: TitleName($0.0)!.full, number: $0.1, count: $0.2) }) }
 func run(_ name: String, _ c: Case) {
   let m = TitleMatcher(wanted: c.title, others: c.others, isSeries: c.series != nil, season: c.series?.0, episode: c.series?.1)
   for (want, list) in [(TitleMatch.right, c.right), (.unsure, c.unsure), (.other, c.other)] { for f in list {
@@ -103,9 +103,9 @@ run("Piatok trinásteho 1", Case(title: T(["Friday the 13th", "Pátek třináct�
 
 // Seriály
 let sim = T(["The Simpsons", "Simpsonovi", "Simpsonovci"], 1989)
-run("Simpsonovci S5E3", Case(title: KnownTitle(names: ["The Simpsons", "Simpsonovi", "Simpsonovci"], year: 1989, season: 5), series: (5, 3), right: ["Simpsonovi S05E03 CZ.avi", "Simpsonovci 5x03 SK.avi", "The.Simpsons.S05E03.Homer.Goes.to.College.mkv", "Simpsonovi 05x03 Homer jde na vysokou.avi", "Simpsonovi 5.serie 3.dil CZ.avi", "S05E03 Simpsonovi.avi", "Simpsonovi 1993 S05E03.avi", "Simpsonovi S05E03-E04.avi", "Simpsonovi S05E03-720p.mkv"],
+run("Simpsonovci S5E3", Case(title: KnownTitle(names: ["The Simpsons", "Simpsonovi", "Simpsonovci"], years: [1989], season: 5), series: (5, 3), right: ["Simpsonovi S05E03 CZ.avi", "Simpsonovci 5x03 SK.avi", "The.Simpsons.S05E03.Homer.Goes.to.College.mkv", "Simpsonovi 05x03 Homer jde na vysokou.avi", "Simpsonovi 5.serie 3.dil CZ.avi", "S05E03 Simpsonovi.avi", "Simpsonovi 1993 S05E03.avi", "Simpsonovi S05E03-E04.avi", "Simpsonovi S05E03-720p.mkv"],
   unsure: ["Simpsonovi CZ.avi", "Neznamy serial S05E03.avi"], other: ["Simpsonovi S05E04 CZ.avi", "Simpsonovi S04E03.avi", "Simpsonovi 5x13.avi", "Simpsonovi 1980 S05E03.avi"]))
-run("Živí mŕtvi", Case(title: KnownTitle(names: ["The Walking Dead", "Živí mrtví", "Živí mŕtvi"], year: 2010, season: 1), others: [T(["Fear the Walking Dead", "Živí mrtví: Počátek konce"], 2015)], series: (1, 1), right: ["Zivi mrtvi S01E01 CZ.avi", "The.Walking.Dead.S01E01.720p.mkv", "Zivi mrtvi 1 S01E01.avi"], unsure: ["Walking Dead World Beyond S01E01.mkv"], other: ["Fear.the.Walking.Dead.S01E01.mkv", "Zivi mrtvi Pocatek konce S01E01.avi"]))
+run("Živí mŕtvi", Case(title: KnownTitle(names: ["The Walking Dead", "Živí mrtví", "Živí mŕtvi"], years: [2010], season: 1), others: [T(["Fear the Walking Dead", "Živí mrtví: Počátek konce"], 2015)], series: (1, 1), right: ["Zivi mrtvi S01E01 CZ.avi", "The.Walking.Dead.S01E01.720p.mkv", "Zivi mrtvi 1 S01E01.avi"], unsure: ["Walking Dead World Beyond S01E01.mkv"], other: ["Fear.the.Walking.Dead.S01E01.mkv", "Zivi mrtvi Pocatek konce S01E01.avi"]))
 _ = sim
 print("suborov: \(all)")
 // rýchlosť: 200 súborov proti 40 iným filmom
