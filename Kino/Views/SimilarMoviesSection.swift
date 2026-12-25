@@ -7,6 +7,7 @@ struct SimilarMoviesSection: View {
     let onSelect: (MetaItem) -> Void
 
     @EnvironmentObject private var tmdb: TMDBStore
+    @EnvironmentObject private var addons: AddonStore
     @Environment(WatchlistManager.self) private var watchlist
     @State private var model = SimilarMoviesModel()
     @State private var resolving = false
@@ -49,16 +50,14 @@ struct SimilarMoviesSection: View {
     }
 
     private func card(_ item: TMDBItem) -> some View {
-        let saved = watchlist.isSaved(tmdb: item.id)
+        let title = PosterTitle(item, isMovie: true)
+        let saved = watchlist.marks(for: title).isSaved
         return ZStack(alignment: .topTrailing) {
             // `Button` (nie onTapGesture), aby fungoval focus engine na tvOS.
-            Button { open(item) } label: {
-                PosterView(title: item.displayName, url: item.posterURL)
-            }
-            .posterButtonStyle()
+            TitleCard(title: title, showsSaved: false) { open(item) }
 
             Button {
-                Task { await watchlist.toggle(tmdb: item, credential: tmdb.credential) }
+                Task { await watchlist.set(title, saved: !saved, credential: tmdb.credential, addons: addons) }
             } label: {
                 Image(systemName: saved ? "bookmark.fill" : "bookmark")
                     .font(.callout.weight(.semibold))

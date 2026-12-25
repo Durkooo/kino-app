@@ -4,14 +4,17 @@ import SwiftUI
 struct HomeView: View {
     private enum Mode { case discover, catalogs }
 
+    private struct CatalogsKey: Equatable {
+        let addons: [String], shown: Bool
+    }
+
     @EnvironmentObject var tmdb: TMDBStore
     @EnvironmentObject var addons: AddonStore
     @State private var mode: Mode = .discover
-    @State private var rows: [CatalogRow] = []
-    @State private var loadingRows = false
+    @StateObject private var catalogRows = CatalogRowsModel()
+    @State private var openedCatalog: CatalogRow?
     /// Pre čo je obsah už načítaný: po návrate z detailu sa nesmie načítať odznova (stratila by sa pozícia).
     @State private var loadedCredential: String?
-    @State private var loadedAddons: [String]?
     @State private var resume: PlaybackTarget?
     @StateObject private var model = DiscoverModel()
     @State private var openedNew: NewEpisodeItem?
@@ -28,9 +31,9 @@ struct HomeView: View {
             .navigationTitle("Domov")
             #endif
             .navigationDestination(item: $opened) { DetailView(item: $0) }
-            .navigationDestination(item: $openedNew) { DetailView(item: $0.meta, initialSeason: $0.season) }
+            .navigationDestination(item: $openedNew) { DetailView(item: $0.meta, part: ($0.season, $0.episode)) }
             .navigationDestination(item: $resume) { StreamsView(target: $0, autoplay: true) }
-            .navigationDestination(for: MetaItem.self) { DetailView(item: $0) }
+            .navigationDestination(item: $openedCatalog) { CatalogListView(row: $0) }
             .task(id: tmdb.credential) {
                 guard tmdb.hasCredential, loadedCredential != tmdb.credential || model.results.isEmpty else { return }
                 loadedCredential = tmdb.credential
@@ -39,13 +42,8 @@ struct HomeView: View {
                 await model.loadFilters()
                 await model.reload()
             }
-            .task(id: addons.addons.map(\.id)) {
-                let ids = addons.addons.map(\.id)
-                guard loadedAddons != ids || rows.isEmpty else { return }
-                loadedAddons = ids
-                loadingRows = true
-                rows = await addons.homeRows()
-                loadingRows = false
+            .task(id: CatalogsKey(addons: addons.addons.map(\.id), shown: mode == .catalogs)) {
+                if mode == .catalogs { await catalogRows.load(addons.homeCatalogs) }
             }
             .refreshesDubbing()
         }
@@ -99,17 +97,17 @@ struct HomeView: View {
     }
 
     @ViewBuilder private var catalogs: some View {
+        let sources = addons.homeCatalogs
+        let rows = catalogRows.rows(sources)
         ForEach(rows) { row in
-            PosterRow(title: row.title, items: row.items)
+            CatalogRowView(row: row, onOpen: { opened = $0 }, onAll: { openedCatalog = row })
         }
-        if rows.isEmpty {
-            if loadingRows {
-                ProgressView("Načítavam…").frame(maxWidth: .infinity).padding(.top, 60)
-            } else {
-                Text("Žiadne katalógy. Pridaj addon v Nastaveniach.")
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity).padding(.top, 60)
-            }
+        if catalogRows.isLoading(sources) {
+            ProgressView(rows.isEmpty ? "Načítavam…" : "Načítavam ďalšie…").frame(maxWidth: .infinity).padding(.vertical, 60)
+        } else if rows.isEmpty {
+            Text(sources.isEmpty ? "Žiadne katalógy. Pridaj addon v Nastaveniach." : "Katalógy sa nepodarilo načítať. Skontroluj internet.")
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity).padding(.top, 60)
         }
     }
 
@@ -145,18 +143,12 @@ struct HomeView: View {
             }
         }
 
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: Metrics.posterW), spacing: Metrics.spacing)],
-                  alignment: .leading, spacing: Metrics.spacing) {
+        PosterGrid {
             ForEach(model.results) { item in
-                Button { open(item) } label: {
-                    PosterView(title: item.displayName, url: item.posterURL)
-                }
-                .posterButtonStyle()
-                .onAppear { model.loadMoreIfNeeded(current: item) }
+                TitleCard(title: PosterTitle(item, isMovie: model.isMovie)) { open(item) }
+                    .onAppear { model.loadMoreIfNeeded(current: item) }
             }
         }
-        .padding(.horizontal, Metrics.edge)
-        .padding(.vertical, Metrics.spacing)
 
         if model.loading {
             ProgressView().frame(maxWidth: .infinity)

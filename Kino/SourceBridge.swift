@@ -16,6 +16,11 @@ enum SourceBridge {
     }
 
     static func resolve(addon: InstalledAddon, target: PlaybackTarget) async -> Result {
+        // Titul otvorený z katalógu tohto addonu: jeho ID už poznáme, netreba ho hľadať.
+        for own in await TitleLinks.shared.own(of: target) where addon.manifest.owns(own.id) {
+            let r = await sources(of: own, isEpisode: await TitleLinks.shared.isEpisode(own.id), addon: addon, target: target)
+            if !r.streams.isEmpty { return r }
+        }
         guard let cat = (addon.manifest.catalogs ?? []).first(where: { $0.type == target.type && $0.isSearchCatalog }) else {
             return Result(note: "addon nemá vyhľadávanie")
         }
@@ -54,7 +59,12 @@ enum SourceBridge {
                                        : "„\(target.title)“\(y) sa v addone nenašlo", failed: failed)
         }
 
-        if target.type == "series" {
+        return await sources(of: hit, isEpisode: false, addon: addon, target: target)
+    }
+
+    /// - Parameter hit: titul pod ID, ktoré addon pozná; `isEpisode` = je to rovno hľadaná časť.
+    private static func sources(of hit: MetaItem, isEpisode: Bool, addon: InstalledAddon, target: PlaybackTarget) async -> Result {
+        if target.type == "series" && !isEpisode {
             guard let s = target.season, let e = target.episode,
                   let meta = try? await AddonClient.meta(addon, type: "series", id: hit.id),
                   let video = meta.videos?.first(where: { ($0.season ?? 1) == s && $0.episodeNumber == e })
@@ -63,7 +73,7 @@ enum SourceBridge {
             return Result(streams: st ?? [], note: st?.isEmpty == false ? nil : "epizóda nájdená, ale bez zdrojov", failed: st == nil)
         }
         let st = try? await AddonClient.streams(addon, type: target.type, id: hit.id)
-        return Result(streams: st ?? [], note: st?.isEmpty == false ? nil : "film nájdený („\(hit.name)“), ale bez zdrojov", failed: st == nil)
+        return Result(streams: st ?? [], note: st?.isEmpty == false ? nil : "titul nájdený („\(hit.name)“), ale bez zdrojov", failed: st == nil)
     }
 
     /// Kratšie podoby názvu: pred dvojbodkou / pomlčkou a bez úvodného „The“.
@@ -83,6 +93,7 @@ enum SourceBridge {
     /// "Zapomenutý ostrov - (Forgotten Island) - EN, CZ - (2026)" → názvy [CZ, originál] a rok.
     static func parse(_ name: String) -> (titles: [String], year: Int?) {
         var text = name
+        if let r = text.range(of: part, options: .regularExpression) { text.removeSubrange(r) }
         var year: Int?
         if let r = text.range(of: #"\(\d{4}\)\s*$"#, options: .regularExpression) {
             year = Int(text[r].filter(\.isNumber))
@@ -95,6 +106,15 @@ enum SourceBridge {
             titles.append(String(p.dropFirst().dropLast()))
         }
         return (titles, year)
+    }
+
+    private static let part = #"\s*-\s*\d{1,3}x\d{1,4}\s*$"#
+
+    /// "Chirurgové - (Grey's Anatomy) - CZ - (2005) - 23x5" → séria 23, časť 5
+    static func episode(in name: String) -> (season: Int, episode: Int)? {
+        guard let r = name.range(of: part, options: .regularExpression) else { return nil }
+        let n = name[r].components(separatedBy: CharacterSet.decimalDigits.inverted).compactMap(Int.init)
+        return n.count == 2 ? (n[0], n[1]) : nil
     }
 
     /// Rovnaký názov (ktorýkoľvek zo známych) a rok najviac o jeden vedľa.

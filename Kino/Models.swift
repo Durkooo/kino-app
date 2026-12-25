@@ -20,6 +20,11 @@ struct AddonManifest: Codable, Hashable {
         if let p = r.idPrefixes ?? idPrefixes, !p.isEmpty, !p.contains(where: { id.hasPrefix($0) }) { return false }
         return true
     }
+
+    /// Je to vlastné ID tohto addonu (Sosáč: „sosac2_…“)?
+    func owns(_ id: String) -> Bool {
+        ((idPrefixes ?? []) + resources.flatMap { $0.idPrefixes ?? [] }).contains { $0 != "tt" && id.hasPrefix($0) }
+    }
 }
 
 /// Resource môže byť v manifeste string ("stream") alebo objekt {name, types, idPrefixes}.
@@ -236,12 +241,6 @@ struct SubtitleResponse: Decodable {
 
 // MARK: - UI modely
 
-struct CatalogRow: Identifiable {
-    let id: String
-    let title: String
-    var items: [MetaItem]
-}
-
 struct StreamGroup: Identifiable {
     let addon: InstalledAddon
     let streams: [StreamItem]
@@ -336,6 +335,12 @@ enum Episodes {
             best = NextEpisode(videoId: v.id, season: s, episode: e)
         }
         return best
+    }
+
+    /// Zoznam časti sa začína tou, pri ktorej sa má pokračovať; staršie sú na ťuknutie. Pre jednu sa skrývať neoplatí.
+    static func split(_ episodes: [Video], from start: Int?) -> (earlier: [Video], rest: [Video]) {
+        guard let start, let i = episodes.firstIndex(where: { $0.episodeNumber >= start }), i >= 2 else { return ([], episodes) }
+        return (Array(episodes[..<i]), Array(episodes[i...]))
     }
 
     /// Ešte neodvysielané časti jednej série: videoId → „v piatok 1. 1.“ alebo nil, keď dátum nie je známy.

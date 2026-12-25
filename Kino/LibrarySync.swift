@@ -46,6 +46,15 @@ struct SyncedList {
         prune(now: now)
     }
 
+    /// Ten istý titul pod iným ID; miesto v zozname mu ostane.
+    mutating func replace(_ id: String, with item: MetaItem, at now: Date = Date()) {
+        guard contains(id), let old = entries[id] else { return }
+        if !contains(item.id) {
+            entries[item.id] = Entry(item: item.forList, changed: max(old.changed, (entries[item.id]?.changed ?? .distantPast).addingTimeInterval(0.001)))
+        }
+        remove(id, at: now)
+    }
+
     mutating func merge(_ other: SyncedList, now: Date = Date()) {
         other.entries.values.forEach { put($0) }
         prune(now: now)

@@ -18,8 +18,9 @@ struct SeriesNews: Codable, Hashable {
 
 struct NewEpisodeItem: Identifiable, Hashable {
     let meta: MetaItem
-    /// Séria prvej nevidenej novej časti (detail sa otvorí na nej).
+    /// Prvá nevidená nová časť (detail sa otvorí na nej).
     let season: Int
+    let episode: Int
     let videoIds: [String]
     let caption: String
     let released: String
@@ -30,7 +31,9 @@ struct NewEpisodeItem: Identifiable, Hashable {
 struct CalendarEntry: Identifiable, Hashable {
     let meta: MetaItem
     let day: String
+    /// Prvá časť, ktorá v ten deň vyjde.
     let season: Int
+    let episode: Int
     /// „S2E5“, „S3E1–E8“
     let episodes: String
     var id: String { meta.id + day }
@@ -75,7 +78,7 @@ enum NewEpisodes {
                 ? "S\(first.season)E\(first.episode) · \(ago(first.released, now: now))"
                 : plural(fresh.count, "nová časť", "nové časti", "nových častí")
             return NewEpisodeItem(meta: MetaItem(id: s.seriesId, type: "series", name: s.name, poster: s.poster),
-                                  season: first.season, videoIds: fresh.map(\.videoId), caption: caption, released: last)
+                                  season: first.season, episode: first.episode, videoIds: fresh.map(\.videoId), caption: caption, released: last)
         }
         .sorted { $0.released > $1.released }
     }
@@ -89,7 +92,7 @@ enum NewEpisodes {
             for (d, eps) in upcoming {
                 guard let first = eps.first else { continue }
                 let meta = MetaItem(id: s.seriesId, type: "series", name: s.name, poster: s.poster)
-                byDay[d, default: []].append(CalendarEntry(meta: meta, day: d, season: first.season, episodes: label(eps)))
+                byDay[d, default: []].append(CalendarEntry(meta: meta, day: d, season: first.season, episode: first.episode, episodes: label(eps)))
             }
         }
         var left = limit

@@ -101,17 +101,11 @@ struct PersonView: View {
                         .foregroundStyle(.secondary).padding(.horizontal, Metrics.edge)
                 }
 
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: Metrics.posterW), spacing: Metrics.spacing)],
-                          alignment: .leading, spacing: Metrics.spacing) {
+                PosterGrid {
                     ForEach(titles) { t in
-                        Button { open(t) } label: {
-                            PosterView(title: t.item.displayName, url: t.item.posterURL, caption: t.caption)
-                        }
-                        .posterButtonStyle()
+                        TitleCard(title: PosterTitle(t.item, isMovie: t.isMovie), caption: t.caption) { open(t) }
                     }
                 }
-                .padding(.horizontal, Metrics.edge)
-                .padding(.bottom, Metrics.spacing)
             }
         }
         .overlay {

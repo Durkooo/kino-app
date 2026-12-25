@@ -15,9 +15,13 @@ struct VLCPlayerView: View {
     @ObservedObject var sleep: SleepTimer
     /// Ďalšia časť seriálu, ak existuje.
     let next: NextEpisode?
+    /// Ďalšia časť sa sama nepustí, najprv príde otázka „Stále pozeráte?“.
+    let asksBeforeNext: Bool
     let onProgress: (Double, Double) -> Void
     let onClosed: () -> Void
     let onNext: () -> Void
+    /// Niekto drží ovládač alebo sa dotkol obrazovky.
+    let onTouched: () -> Void
     let onShowSimilar: () -> Void
     /// Prehralo sa do konca; `true` = má sa pustiť ďalšia časť.
     let onEnded: (Bool) -> Void
@@ -145,6 +149,7 @@ struct VLCPlayerView: View {
     }
 
     private func closeCard() {
+        onTouched()
         nextCancelled = true
         similarCard = false
     }
@@ -163,7 +168,9 @@ struct VLCPlayerView: View {
             switch card {
             case .next(let n, let left):
                 Text("Ďalšia časť · S\(n.season)E\(n.episode)").font(.headline)
-                Text("Spustí sa o \(left) s").font(.callout.monospacedDigit()).foregroundStyle(.white.opacity(0.75))
+                if !asksBeforeNext {
+                    Text("Spustí sa o \(left) s").font(.callout.monospacedDigit()).foregroundStyle(.white.opacity(0.75))
+                }
                 HStack(spacing: 14) {
                     cardButton("Prehrať teraz", icon: "play.fill", id: .card) { onNext() }
                     cardButton("Zrušiť", id: .cardClose) { closeCard() }
@@ -215,6 +222,7 @@ struct VLCPlayerView: View {
     }
 
     private func skip(_ seconds: Int) {
+        onTouched()
         vlc.seek(by: Double(seconds))
         // Rýchle ťuknutia rovnakým smerom sa sčítavajú, zmena smeru začína odznova.
         skipTotal = (skipTotal > 0) == (seconds > 0) ? skipTotal + seconds : seconds
@@ -630,6 +638,7 @@ struct VLCPlayerView: View {
             Slider(value: Binding(get: { min(shown, max(vlc.duration, 1)) },
                                   set: { if scrubbing { scrubTarget = $0 } else { vlc.seek(to: $0) } }),
                    in: 0...max(vlc.duration, 1)) { editing in
+                onTouched()
                 if editing {
                     scrubTarget = vlc.position
                     scrubbing = true
@@ -750,6 +759,7 @@ struct VLCPlayerView: View {
     }
 
     private func showControls(focusing id: PlayerFocus = .play) {
+        onTouched()
         if !controlsVisible {
             controlsVisible = true
             DispatchQueue.main.async { focus = id }
@@ -758,6 +768,7 @@ struct VLCPlayerView: View {
     }
 
     private func toggleControls() {
+        onTouched()
         if controlsVisible {
             controlsVisible = false
             hideTask?.cancel()

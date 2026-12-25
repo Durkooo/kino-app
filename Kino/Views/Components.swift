@@ -9,6 +9,7 @@ enum Metrics {
     static let thumbW: CGFloat = 256
     static let thumbH: CGFloat = 144
     static let photo: CGFloat = 170
+    static let mark: CGFloat = 44
     #else
     static let posterW: CGFloat = 120
     static let posterH: CGFloat = 180
@@ -17,6 +18,7 @@ enum Metrics {
     static let thumbW: CGFloat = 120
     static let thumbH: CGFloat = 68
     static let photo: CGFloat = 84
+    static let mark: CGFloat = 26
     #endif
 }
 
@@ -66,6 +68,8 @@ struct PosterView: View {
     let url: String?
     var progress: Double? = nil
     var caption: String? = nil
+    var marks = PosterMarks()
+    var rating: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -89,15 +93,90 @@ struct PosterView: View {
                 }
             }
             .frame(width: Metrics.posterW, height: Metrics.posterH)
+            .overlay(alignment: .topLeading) {
+                HStack(spacing: 6) {
+                    if marks.isWatched { mark("checkmark", .green, "Pozreté") }
+                    if marks.isSaved { mark("bookmark.fill", .yellow, "V zozname") }
+                }
+                .padding(8)
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if let rating {
+                    Text("★ \(rating)")
+                        .font(.caption2.weight(.bold).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(.black.opacity(0.65), in: Capsule())
+                        .padding(8)
+                        .accessibilityLabel("Hodnotenie \(rating)")
+                }
+            }
             .clipShape(RoundedRectangle(cornerRadius: 12))
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.caption)
-                if let caption { Text(caption).font(.caption2).foregroundStyle(.secondary) }
+                // Dlhší popis sa radšej trochu zmenší, než oreže.
+                if let caption { Text(caption).font(.caption2).foregroundStyle(.secondary).minimumScaleFactor(0.75) }
             }
             .lineLimit(1)
             .frame(width: Metrics.posterW, alignment: .leading)
         }
+    }
+
+    private func mark(_ icon: String, _ color: Color, _ label: String) -> some View {
+        Image(systemName: icon)
+            .font(.caption.weight(.bold))
+            .foregroundStyle(color)
+            .frame(width: Metrics.mark, height: Metrics.mark)
+            .background(.black.opacity(0.7), in: Circle())
+            .accessibilityLabel(label)
+    }
+}
+
+/// Plagát titulu so značkami: ťuknutie otvorí detail, podržanie ponúkne uloženie do zoznamu.
+struct TitleCard: View {
+    let title: PosterTitle
+    var caption: String? = nil
+    /// Pri podobných filmoch je na plagáte tlačidlo záložky, druhá značka by bola navyše.
+    var showsSaved = true
+    var onSave: () -> Void = {}
+    let onOpen: () -> Void
+
+    @Environment(WatchlistManager.self) private var watchlist
+    @EnvironmentObject private var tmdb: TMDBStore
+    @EnvironmentObject private var addons: AddonStore
+
+    var body: some View {
+        let marks = watchlist.marks(for: title)
+        Button(action: onOpen) {
+            PosterView(title: title.name, url: title.poster, caption: caption,
+                       marks: PosterMarks(isWatched: marks.isWatched, isSaved: marks.isSaved && showsSaved), rating: title.ratingText)
+        }
+        .posterButtonStyle()
+        .contextMenu {
+            Button {
+                if !marks.isSaved { onSave() }
+                Task { await watchlist.set(title, saved: !marks.isSaved, credential: tmdb.credential, addons: addons) }
+            } label: {
+                if marks.isSaved {
+                    Label("Odstrániť zo zoznamu", systemImage: "bookmark.slash")
+                } else {
+                    Label("Uložiť do zoznamu", systemImage: "bookmark")
+                }
+            }
+        }
+    }
+}
+
+/// Mriežka plagátov cez celú šírku.
+struct PosterGrid<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: Metrics.posterW), spacing: Metrics.spacing)],
+                  alignment: .leading, spacing: Metrics.spacing) { content }
+            .padding(.horizontal, Metrics.edge)
+            .padding(.vertical, Metrics.spacing)
     }
 }
 
@@ -195,10 +274,12 @@ struct ChipRow<Content: View>: View {
     }
 }
 
+/// Riadok zo zoznamu na neskôr; značka uloženia by v ňom bola na každom plagáte.
 struct PosterRow: View {
     let title: String
     let items: [MetaItem]
     var caption: (MetaItem) -> String? = { _ in nil }
+    let onOpen: (MetaItem) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -208,10 +289,7 @@ struct PosterRow: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: Metrics.spacing) {
                     ForEach(items) { item in
-                        NavigationLink(value: item) {
-                            PosterView(title: item.name, url: item.poster, caption: caption(item))
-                        }
-                        .posterButtonStyle()
+                        TitleCard(title: PosterTitle(item), caption: caption(item), showsSaved: false) { onOpen(item) }
                     }
                 }
                 .padding(.horizontal, Metrics.edge)

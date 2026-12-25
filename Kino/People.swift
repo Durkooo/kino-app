@@ -194,14 +194,13 @@ enum People {
 extension TMDBClient {
     static func people(imdbID: String, credential: String) async -> [Person] {
         guard imdbID.hasPrefix("tt"), !credential.isEmpty,
-              let found = try? await get(TMDBFindResult.self, path: "find/\(imdbID)",
-                                         query: ["external_source": "imdb_id"], credential: credential) else { return [] }
-        if let movie = found.movieResults.compactMap(\.value).first {
+              let found = try? await find(imdbID, credential: credential) else { return [] }
+        if let movie = found.movie {
             guard let c = try? await get(TMDBCredits.self, path: "movie/\(movie.id)/credits", credential: credential) else { return [] }
             return People.merge(makers: (c.crew ?? []).compactMap(\.value).filter { $0.job == "Director" }, label: "Réžia",
                                 cast: (c.cast ?? []).compactMap(\.value))
         }
-        if let show = (found.tvResults ?? []).compactMap(\.value).first {
+        if let show = found.series {
             guard let s = try? await get(TMDBSeriesPeople.self, path: "tv/\(show.id)",
                                          query: ["append_to_response": "aggregate_credits"], credential: credential) else { return [] }
             return People.merge(makers: (s.createdBy ?? []).compactMap(\.value), label: "Tvorca seriálu",

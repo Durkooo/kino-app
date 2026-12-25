@@ -75,14 +75,19 @@ enum AddonClient {
     }
 
     static func catalog(_ addon: InstalledAddon, _ cat: CatalogDecl, search: String? = nil) async throws -> [MetaItem] {
+        try await page(addon, cat, search: search).items
+    }
+
+    static func page(_ addon: InstalledAddon, _ cat: CatalogDecl, search: String? = nil, skip: Int = 0) async throws -> CatalogPage {
         var extras: [(String, String)] = []
         if let q = search { extras.append(("search", q)) }
+        if skip > 0 { extras.append(("skip", String(skip))) }
         guard let url = resourceURL(addon, resource: "catalog", type: cat.type, id: cat.id, extras: extras) else {
             throw URLError(.badURL)
         }
         let r = try await get(CatalogResponse.self, url)
         var seen = Set<String>()
-        return r.metas.compactMap(\.value).filter { seen.insert($0.id).inserted }
+        return CatalogPage(items: r.metas.compactMap(\.value).filter { seen.insert($0.id).inserted }, count: r.metas.count)
     }
 
     static func meta(_ addon: InstalledAddon, type: String, id: String) async throws -> MetaItem {
@@ -104,15 +109,18 @@ enum AddonClient {
 }
 
 /// Výsledok operácie, alebo nil, ak sa do daného času neskončila (operácia sa zruší).
+/// Nezdrží ani operácia, ktorá zrušenie nepočúva, lebo čaká na prácu spustenú inde.
 func withDeadline<T>(seconds: Double, _ operation: @escaping @Sendable () async -> T) async -> T? {
-    await withTaskGroup(of: T?.self) { group in
-        group.addTask { await operation() }
-        group.addTask {
-            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-            return nil
-        }
-        let first = await group.next() ?? nil
-        group.cancelAll()
-        return first
+    let (results, output) = AsyncStream<T?>.makeStream()
+    let work = Task { output.yield(await operation()) }
+    let clock = Task {
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+        output.yield(nil)
     }
+    defer {
+        work.cancel()
+        clock.cancel()
+    }
+    for await r in results { return r }
+    return nil
 }

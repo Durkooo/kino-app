@@ -96,14 +96,12 @@ extension LocalTitle {
 extension TMDBClient {
     /// `complete` = odpovedali obe otázky, výsledok sa oplatí zapamätať.
     static func localTitle(imdbID: String, credential: String) async -> (title: LocalTitle, complete: Bool)? {
-        guard let found = try? await get(TMDBFindResult.self, path: "find/\(imdbID)",
-                                         query: ["external_source": "imdb_id", "language": "sk-SK"], credential: credential) else { return nil }
-        let movie = found.movieResults.compactMap(\.value).first
-        guard let item = movie ?? (found.tvResults ?? []).compactMap(\.value).first else { return nil }
-        let all = try? await get(TMDBTitleDetail.self, path: "\(movie != nil ? "movie" : "tv")/\(item.id)",
+        guard let found = try? await find(imdbID, credential: credential), let item = found.movie ?? found.series else { return nil }
+        let isMovie = found.movie != nil
+        let all = try? await get(TMDBTitleDetail.self, path: "\(isMovie ? "movie" : "tv")/\(item.id)",
                                  query: ["append_to_response": "translations,alternative_titles"], credential: credential)
         var t = LocalTitle(item: item, translations: (all?.translations?.translations ?? []).compactMap(\.value), detail: all)
-        t.isMovie = movie != nil
+        t.isMovie = isMovie
         if t.overview == nil, let o = item.overview, !o.isEmpty { t.overview = o }
         return (t, all != nil)
     }

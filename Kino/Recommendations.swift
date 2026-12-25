@@ -8,8 +8,25 @@ struct RecommendedTitle: Codable, Hashable, Identifiable {
     var poster: String?
     var year: Int?
     var imdbID: String? = nil
+    var rating: Double? = nil
+    /// Neskorší diel tej istej série.
+    var isSequel: Bool? = nil
 
     var id: String { "\(isMovie ? "movie" : "tv")-\(tmdbID)" }
+
+    /// Pod plagát: „2010 · po česky“, pri pokračovaní „ďalší diel · 2010“ alebo „ďalší diel · po česky“.
+    func caption(dubbing: String?) -> String? {
+        let year = year.map(String.init)
+        let parts = isSequel == true ? ["ďalší diel", dubbing ?? year] : [year, dubbing]
+        return parts.contains { $0 != nil } ? parts.compactMap { $0 }.joined(separator: " · ") : nil
+    }
+}
+
+extension RecommendedTitle {
+    init(_ t: TMDBItem, isMovie: Bool, isSequel: Bool? = nil) {
+        self.init(tmdbID: t.id, isMovie: isMovie, title: t.displayName, originalTitle: t.originalTitle ?? t.originalName,
+                  poster: t.posterURL, year: t.year, rating: t.rating, isSequel: isSequel)
+    }
 }
 
 /// Film alebo seriál z histórie, ku ktorému sa hľadajú návrhy.
@@ -61,45 +78,58 @@ struct Suggestions: Identifiable {
     var id: String { seed.id }
 }
 
-/// Čo sa už nemá navrhovať: pozreté tituly a Môj zoznam.
-struct KnownTitles {
-    private let ids: Set<String>
-    /// Názvy a roky titulov s IMDb ID. Rozhodujú, len keď návrh svoje IMDb ID nemá.
-    private var linked: [String: [Int?]] = [:]
-    /// Tituly z addonov s vlastným ID (Sosáč) sa inak ako podľa názvu a roka spoznať nedajú.
-    private var unlinked: [String: [Int?]] = [:]
+/// Tituly, ktoré už poznáš: pozreté alebo uložené v Mojom zozname.
+struct KnownTitles: Equatable {
+    private struct Known: Equatable {
+        var year: Int?
+        /// Pri seriáli s IMDb ID sa rok podľa zdroja môže líšiť.
+        var isLoose = false
+    }
 
-    init(ids: Set<String>, progress: [WatchProgress], watchlist: [MetaItem]) {
+    private var ids: Set<String> = []
+    /// Názvy a roky titulov s IMDb ID. Rozhodujú, len keď hľadaný titul svoje IMDb ID nemá.
+    private var linked: [String: [Known]] = [:]
+    /// Tituly z addonov s vlastným ID (Sosáč) sa inak ako podľa názvu a roka spoznať nedajú.
+    private var unlinked: [String: [Known]] = [:]
+
+    init(ids: Set<String> = [], progress: [WatchProgress] = [], watchlist: [MetaItem] = []) {
         self.ids = ids
-        for p in progress { add(p.metaId, p.type, [p.name, p.localName].compactMap { $0 }, p.type == "movie" ? p.year : nil) }
-        for w in watchlist { add(w.id, w.type, [w.name], w.type == "movie" ? w.releaseInfo.flatMap { Int($0.prefix(4)) } : nil) }
+        for p in progress { add(p.metaId, p.type, [p.name, p.localName].compactMap { $0 }, p.year) }
+        for w in watchlist { add(w.id, w.type, [w.name], w.releaseInfo.flatMap { Int($0.prefix(4)) }) }
     }
 
     func contains(_ t: RecommendedTitle) -> Bool {
-        if let id = t.imdbID, ids.contains(id) { return true }
-        return Self.match(t, unlinked) || t.imdbID == nil && Self.match(t, linked)
+        contains(id: t.imdbID, names: [t.title, t.originalTitle].compactMap { $0 }, year: t.year, isMovie: t.isMovie)
+    }
+
+    /// - Parameter strict: podľa názvu len vtedy, keď sedí aj rok. Značka na cudzom plagáte je horšia než žiadna.
+    func contains(id: String?, names: [String], year: Int?, isMovie: Bool, strict: Bool = false) -> Bool {
+        if let id, ids.contains(id) { return true }
+        func match(_ known: [String: [Known]]) -> Bool {
+            !known.isEmpty && names.contains { name in
+                (known[Self.key(name, isMovie)] ?? []).contains { k in
+                    guard let a = k.year, let b = year else { return !strict }
+                    return abs(a - b) <= 1 || k.isLoose && !strict
+                }
+            }
+        }
+        return match(unlinked) || id?.hasPrefix("tt") != true && match(linked)
     }
 
     private mutating func add(_ id: String, _ type: String, _ names: [String], _ year: Int?) {
         for n in names {
             let known = Recommendations.names(id: id, name: n)
             for k in Set(known.names.map { Self.key($0, type == "movie") }) {
-                if id.hasPrefix("tt") { linked[k, default: []].append(year) } else { unlinked[k, default: []].append(year ?? known.year) }
+                if id.hasPrefix("tt") {
+                    linked[k, default: []].append(Known(year: year, isLoose: type != "movie"))
+                } else {
+                    unlinked[k, default: []].append(Known(year: year ?? known.year))
+                }
             }
         }
     }
 
     private static func key(_ name: String, _ isMovie: Bool) -> String { (isMovie ? "m:" : "s:") + SourceBridge.normalize(name) }
-
-    private static func match(_ t: RecommendedTitle, _ known: [String: [Int?]]) -> Bool {
-        guard !known.isEmpty else { return false }
-        return [t.title, t.originalTitle].compactMap { $0 }.contains { name in
-            (known[key(name, t.isMovie)] ?? []).contains { year in
-                guard let a = year, let b = t.year else { return true }
-                return abs(a - b) <= 1
-            }
-        }
-    }
 }
 
 enum Recommendations {
@@ -110,7 +140,7 @@ enum Recommendations {
         // Aj s odstránenými, aby sa film nevrátil pod svojím druhým ID.
         var seen: [RecommendationSeed] = []
         var out: [RecommendationSeed] = []
-        for p in progress.sorted(by: { $0.updated > $1.updated }) where p.type == (movies ? "movie" : "series") {
+        for p in progress.sorted(by: { $0.updated > $1.updated }) where p.type == (movies ? "movie" : "series") && p.moved != true {
             guard p.position > 30 || p.isWatched || p.dismissed == true, !seen.contains(where: { $0.id == p.metaId }) else { continue }
             let title = RecommendationSeed(p, now: now)
             let twin = seen.contains { $0.isTwin(of: title) }
@@ -123,11 +153,12 @@ enum Recommendations {
     }
 
     /// Návrhy pod jednotlivými titulmi. Čo je už v riadku vyššie, ide na koniec, nech sa neopakuje stále to isté.
-    static func sections(_ seeds: [RecommendationSeed], known: KnownTitles,
+    /// - Parameter keeps: čo ostáva, aj keď to už poznáš (práve uložené do zoznamu).
+    static func sections(_ seeds: [RecommendationSeed], known: KnownTitles, keeps: (RecommendedTitle) -> Bool = { _ in false },
                          titles: (String) -> [RecommendedTitle]?) -> [Suggestions] {
         var shown = Set<String>()
         return seeds.map { s in
-            guard let all = titles(s.id)?.filter({ !known.contains($0) }) else { return Suggestions(seed: s, titles: nil) }
+            guard let all = titles(s.id)?.filter({ keeps($0) || !known.contains($0) }) else { return Suggestions(seed: s, titles: nil) }
             let sorted = all.filter { !shown.contains($0.id) } + all.filter { shown.contains($0.id) }
             shown.formUnion(all.map(\.id))
             return Suggestions(seed: s, titles: sorted)
@@ -151,11 +182,12 @@ extension TMDBClient {
             let detail = try await get(TMDBMovieDetail.self, path: "\(seed.isMovie ? "movie" : "tv")/\(id)",
                                        query: ["language": "sk-SK", "append_to_response": "recommendations,similar"],
                                        credential: credential)
-            let pools = [detail.recommendations, detail.similar].map { ($0?.results ?? []).compactMap(\.value) }
-            return SimilarMovieEngine.rank(source: detail, pools: pools, directorMovieIDs: []).map { s in
-                RecommendedTitle(tmdbID: s.item.id, isMovie: seed.isMovie, title: s.item.displayName,
-                                 originalTitle: s.item.originalTitle ?? s.item.originalName, poster: s.item.posterURL, year: s.item.year)
+            let next = try await sequels(of: detail, credential: credential)
+            let pools = [detail.recommendations, detail.similar].map { list in
+                (list?.results ?? []).compactMap(\.value).filter { t in !next.contains { $0.id == t.id } }
             }
+            return next.map { RecommendedTitle($0, isMovie: true, isSequel: true) }
+                + SimilarMovieEngine.rank(source: detail, pools: pools, directorMovieIDs: []).map { RecommendedTitle($0.item, isMovie: seed.isMovie) }
         } catch TMDBError.http(404) {
             return []
         } catch {
@@ -163,30 +195,23 @@ extension TMDBClient {
         }
     }
 
+    /// Neskoršie diely tej istej série, ktoré už vyšli, najbližší prvý. Seriály TMDB do sérií nespája.
+    private static func sequels(of film: TMDBMovieDetail, credential: String) async throws -> [TMDBItem] {
+        guard let series = film.belongsToCollection, let mine = film.releaseDate, !mine.isEmpty else { return [] }
+        let today = Episodes.today
+        let later = try await collection(series.id, credential: credential).filter { p in
+            p.posterPath != nil && (p.releaseDate.map { $0 > mine && $0 <= today } ?? false)
+        }
+        return Array(later.sorted { ($0.releaseDate ?? "") < ($1.releaseDate ?? "") }.prefix(3))
+    }
+
     /// nil = TMDB titul nepozná.
     private static func tmdbID(of seed: RecommendationSeed, credential: String) async throws -> Int? {
         if seed.id.hasPrefix("tt") {
-            let found = try await get(TMDBFindResult.self, path: "find/\(seed.id)", query: ["external_source": "imdb_id"],
-                                      credential: credential)
-            return (seed.isMovie ? found.movieResults : found.tvResults ?? []).compactMap(\.value).first?.id
+            let found = try await find(seed.id, credential: credential)
+            return (seed.isMovie ? found.movie : found.series)?.id
         }
-        for name in seed.names.prefix(2) {
-            // S rokom sa nájde aj film s bežným názvom; bez neho ten, pri ktorom má addon rok o jeden vedľa.
-            for year in seed.year == nil ? [nil] : [seed.year, nil] {
-                var query = ["query": name, "language": "cs-CZ", "include_adult": "false"]
-                if let year { query[seed.isMovie ? "year" : "first_air_date_year"] = String(year) }
-                let list = try await get(TMDBResultsList.self, path: "search/\(seed.isMovie ? "movie" : "tv")", query: query,
-                                         credential: credential)
-                let hit = list.results.compactMap(\.value).first { item in
-                    guard [item.title, item.name, item.originalTitle, item.originalName].compactMap({ $0 })
-                        .contains(where: { seed.keys.contains(SourceBridge.normalize($0)) }) else { return false }
-                    guard let a = item.year, let b = seed.year else { return true }
-                    return abs(a - b) <= 1
-                }
-                if let hit { return hit.id }
-            }
-        }
-        return nil
+        return try await match(names: seed.names, year: seed.year, isMovie: seed.isMovie, credential: credential)?.item.id
     }
 
     /// Doplní IMDb ID, po desiatich, nech sa TMDB nezahltí.
@@ -220,11 +245,15 @@ final class RecommendationsModel: ObservableObject {
 
     /// Nie medzi nastaveniami: tie môžu mať na Apple TV spolu najviac 1 MB.
     nonisolated static var cacheFile: URL? {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("recommendations.json")
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("recommendations-2.json")
     }
 
     init(file: URL? = RecommendationsModel.cacheFile) {
         for old in ["recommendations.v1", "recommendations.v2"] { UserDefaults.standard.removeObject(forKey: old) }
+        // V staršom súbore nie sú ďalšie diely ani hodnotenia.
+        if let old = file?.deletingLastPathComponent().appendingPathComponent("recommendations.json"), old != file {
+            try? FileManager.default.removeItem(at: old)
+        }
         self.file = file
         if let file, let data = try? Data(contentsOf: file) {
             entries = (try? JSONDecoder().decode([String: Entry].self, from: data)) ?? [:]

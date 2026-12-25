@@ -61,8 +61,7 @@ extension TMDBClient {
         }
         @Sendable func parts(_ lang: String) async -> [TMDBItem]? {
             guard let c = t.collection else { return [] }
-            return (try? await get(TMDBCollection.self, path: "collection/\(c)", query: ["language": lang], credential: credential))?
-                .parts.compactMap(\.value)
+            return try? await collection(c, language: lang, credential: credential)
         }
         async let a = search("cs-CZ")
         async let b = search("sk-SK")
@@ -70,6 +69,16 @@ extension TMDBClient {
         async let d = parts("sk-SK")
         guard let cs = await a, let sk = await b, let csParts = await c, let skParts = await d else { return nil }
         return TitleRelatives(of: t.tmdbID, collection: [csParts, skParts].filter { !$0.isEmpty }, found: cs + sk)
+    }
+
+    /// Diely série. Zrušená séria je prázdna: film na ňu môže odkazovať, aj keď ju už TMDB nemá.
+    static func collection(_ id: Int, language: String = "sk-SK", credential: String) async throws -> [TMDBItem] {
+        do {
+            return try await get(TMDBCollection.self, path: "collection/\(id)", query: ["language": language], credential: credential)
+                .parts.compactMap(\.value)
+        } catch TMDBError.http(404) {
+            return []
+        }
     }
 
     /// Názov bez čísla dielu a podnázvu: „Toy Story 5“ → „Toy Story“.

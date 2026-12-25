@@ -45,6 +45,10 @@ struct PlayerRouter: View {
     @State private var notice: String?
     @StateObject private var sleep = SleepTimer()
 
+    @State private var stillWatching = StillWatching()
+    /// Otázka „Stále pozeráte?“ namiesto ďalšej časti.
+    @State private var asking = false
+
     @State private var showPostWatch = false
     @State private var postWatchShown = false
     @State private var movieEnded = false
@@ -60,6 +64,8 @@ struct PlayerRouter: View {
                 waiting("Zdroj nejde, hľadám náhradný…", active.target.fullTitle).exitCommand { dismiss() }
             } else if gaveUp {
                 failedScreen.exitCommand { dismiss() }
+            } else if asking {
+                askScreen.exitCommand { dismiss() }
             } else {
                 player
             }
@@ -106,12 +112,17 @@ struct PlayerRouter: View {
                           notice: notice,
                           sleep: sleep,
                           next: next,
+                          asksBeforeNext: stillWatching.asks,
                           onProgress: { pos, dur in
                               library.record(target: s.target, position: pos, duration: dur, source: s.source, next: next)
                               prepareNext(after: s.target, remaining: dur - pos)
                           },
                           onClosed: { library.flushCloud() },
-                          onNext: { playNext() },
+                          onNext: {
+                              stillWatching.touched()
+                              playNext()
+                          },
+                          onTouched: { stillWatching.touched() },
                           onShowSimilar: { openPostWatch() },
                           onEnded: { autoNext in ended(autoNext: autoNext) },
                           onFailure: { pos, played in sourceFailed(at: pos, played: played) })
@@ -127,7 +138,12 @@ struct PlayerRouter: View {
         } else if showPostWatch {
             movieEnded = true   // okno je už otvorené; prehrávač sa zavrie až s ním
         } else if autoNext && next != nil {
-            playNext()
+            if stillWatching.asks {
+                asking = true
+            } else {
+                stillWatching.continued()
+                playNext()
+            }
         } else if active.target.type == "movie" && !postWatchShown {
             movieEnded = true
             openPostWatch()
@@ -281,6 +297,23 @@ struct PlayerRouter: View {
             onEpisodeChange(t)
             loadingNext = nil
         }
+    }
+
+    private var askScreen: some View {
+        VStack(spacing: 18) {
+            Text("Stále pozeráte?").font(.title2.bold())
+            Text([active.target.title, next.map { "ďalšia časť S\($0.season)E\($0.episode)" }].compactMap { $0 }.joined(separator: " · "))
+                .font(.callout).foregroundStyle(.white.opacity(0.7))
+            Button("Pokračovať") {
+                stillWatching.touched()
+                asking = false
+                playNext()
+            }
+            Button("Zavrieť") { dismiss() }
+        }
+        .foregroundStyle(.white)
+        .multilineTextAlignment(.center)
+        .padding(Metrics.edge)
     }
 
     @ViewBuilder private func nextScreen(_ t: PlaybackTarget) -> some View {

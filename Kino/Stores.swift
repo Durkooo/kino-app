@@ -86,23 +86,9 @@ final class AddonStore: ObservableObject {
 
     // MARK: Načítanie dát zo všetkých addonov
 
-    func homeRows() async -> [CatalogRow] {
-        let jobs: [(Int, InstalledAddon, CatalogDecl)] = addons.flatMap { addon in
-            (addon.manifest.catalogs ?? []).filter(\.isHomeCatalog).prefix(8).map { (addon, $0) }
-        }.enumerated().map { ($0.offset, $0.element.0, $0.element.1) }
-
-        return await withTaskGroup(of: (Int, CatalogRow?).self) { group in
-            for (i, addon, cat) in jobs {
-                group.addTask {
-                    guard let items = try? await AddonClient.catalog(addon, cat), !items.isEmpty else { return (i, nil) }
-                    let title = "\(cat.name ?? cat.id) · \(typeLabel(cat.type))"
-                    return (i, CatalogRow(id: "\(addon.id)/\(cat.type)/\(cat.id)", title: title, items: items))
-                }
-            }
-            var out: [(Int, CatalogRow)] = []
-            for await (i, row) in group { if let row { out.append((i, row)) } }
-            return out.sorted { $0.0 < $1.0 }.map(\.1)
-        }
+    /// Všetky katalógy, ktoré sa dajú ukázať na Domove.
+    var homeCatalogs: [CatalogSource] {
+        addons.flatMap { a in (a.manifest.catalogs ?? []).filter(\.isHomeCatalog).map { CatalogSource(addon: a, catalog: $0) } }
     }
 
     func search(_ query: String) async -> [CatalogRow] {
@@ -129,6 +115,11 @@ final class AddonStore: ObservableObject {
             if let m = try? await AddonClient.meta(addon, type: type, id: id) { return m }
         }
         return nil
+    }
+
+    /// IMDb ID titulu, ktorý má v katalógu vlastné ID (Sosáč).
+    func link(_ item: MetaItem, credential: String) async -> TitleLink? {
+        await TitleLinks.shared.link(item, credential: credential) { await self.meta(type: item.type, id: $0) }
     }
 
     /// Nasledujúca časť seriálu (nil pri filme, poslednej alebo ešte neodvysielanej časti).
@@ -242,6 +233,8 @@ struct WatchProgress: Codable, Hashable {
     /// Používateľ položku odstránil z „Pokračovať v pozeraní“ (pozícia ostáva).
     var dismissed: Bool?
     var localName: String?
+    /// Titul dostal IMDb ID a pokračuje pod ním. Záznam ostáva, aby ho pod starým ID nevrátilo druhé zariadenie.
+    var moved: Bool?
 
     var title: String { localName ?? name }
     var fraction: Double { duration > 0 ? min(position / duration, 1) : 0 }
@@ -336,6 +329,64 @@ final class LibraryStore: ObservableObject {
         pushWatchlist()
     }
 
+    /// Titul z katalógu s vlastnými ID (Sosáč) už má IMDb ID: história aj miesto v zozname prejdú pod neho.
+    func adopt(_ own: String, link: TitleLink) {
+        guard own != link.imdb else { return }
+        func video(_ s: Int, _ e: Int) -> String { "\(link.imdb):\(s):\(e)" }
+        var changed = false
+        for p in progress.values where p.metaId == own && p.moved != true {
+            var n = p
+            n.metaId = link.imdb
+            n.videoId = link.imdb
+            if p.type == "series" {
+                guard let s = p.season ?? link.season, let e = p.episode ?? link.episode else { continue }
+                n.season = s
+                n.episode = e
+                n.videoId = video(s, e)
+                n.next = p.next.map { NextEpisode(videoId: video($0.season, $0.episode), season: $0.season, episode: $0.episode) }
+            }
+            let known = Recommendations.names(id: own, name: p.name)
+            n.name = known.names.last ?? p.name
+            n.localName = p.localName ?? known.names.first
+            n.year = p.year ?? known.year
+            if (progress[n.videoId]?.updated ?? .distantPast) < p.updated { progress[n.videoId] = n }
+            var old = p
+            old.moved = true
+            old.dismissed = true
+            old.updated = max(Date(), p.updated.addingTimeInterval(0.001))
+            progress[p.videoId] = old
+            changed = true
+        }
+        if changed {
+            saveProgress()
+            pushProgress()
+        }
+        if list.contains(own), let item = list.entries[own]?.item {
+            let known = Recommendations.names(id: own, name: item.name)
+            var m = MetaItem(id: link.imdb, type: item.type, name: known.names.first ?? item.name, poster: item.poster)
+            m.releaseInfo = item.releaseInfo ?? known.year.map(String.init)
+            list.replace(own, with: m)
+            saveList()
+            pushWatchlist()
+        }
+        if let h = hidden.entries[own]?.item, hidden.contains(own), !hidden.contains(link.imdb) {
+            hideSeed(MetaItem(id: link.imdb, type: h.type, name: ""))
+        }
+        removeWatched()
+    }
+
+    /// Dopozeraný film v zozname na neskôr už nemá čo robiť. Kto si ho po dopozeraní pridá znova, tomu ostane.
+    private func removeWatched() {
+        let done = list.items.filter { m in
+            guard m.type == "movie", let p = progress[m.id], p.isWatched, let e = list.entries[m.id] else { return false }
+            return p.updated > e.changed
+        }
+        guard !done.isEmpty else { return }
+        done.forEach { list.remove($0.id) }
+        saveList()
+        pushWatchlist()
+    }
+
     func isWatched(_ videoId: String) -> Bool { progress[videoId]?.isWatched ?? archive.contains(videoId) }
 
     /// Dopozerané časti a filmy.
@@ -359,6 +410,7 @@ final class LibraryStore: ObservableObject {
             season: target.season, episode: target.episode, year: target.year ?? old?.year,
             source: source ?? old?.source, next: next ?? old?.next, localName: target.localName ?? old?.localName)
         saveProgress()
+        if old?.isWatched != true, progress[target.videoId]?.isWatched == true { removeWatched() }
         if Date().timeIntervalSince(lastProgressPush) > 30 { pushProgress() }
     }
 
@@ -545,5 +597,6 @@ final class LibraryStore: ObservableObject {
             }
         }
         saveProgress()
+        removeWatched()
     }
 }

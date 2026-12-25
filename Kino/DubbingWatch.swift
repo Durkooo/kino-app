@@ -89,18 +89,18 @@ enum Dubbing {
             return (f, r, g)
         }
         .sorted { $0.2 > $1.2 }
-        .map { DubbedFilm(meta: $0.0, caption: spoken($0.1) + " · " + NewEpisodes.ago(NewEpisodes.localDay($0.2), today: NewEpisodes.localDay(now))) }
+        .map { DubbedFilm(meta: $0.0, caption: spoken($0.1.lang) + " · " + NewEpisodes.ago(NewEpisodes.localDay($0.2), today: NewEpisodes.localDay(now))) }
     }
 
     /// Pod plagát v Mojom zozname.
     static func caption(_ r: DubbingRecord?) -> String? {
         guard let r else { return nil }
-        if r.found != nil { return spoken(r) }
+        if r.found != nil { return spoken(r.lang) }
         return r.missing != nil ? "zatiaľ bez dabingu" : nil
     }
 
     /// Nie „CZ dabing“: v zozname môže byť aj český film.
-    private static func spoken(_ r: DubbingRecord) -> String { r.lang == StreamLang.sk.rawValue ? "po slovensky" : "po česky" }
+    static func spoken(_ lang: Int?) -> String { lang == StreamLang.sk.rawValue ? "po slovensky" : "po česky" }
 
     /// Do iCloudu idú naposledy skúšané; obe zariadenia vyberú z rovnakých záznamov tie isté.
     static func shared(_ records: [String: DubbingRecord]) -> [String: DubbingRecord] {
@@ -167,7 +167,7 @@ final class DubbingWatch: ObservableObject {
 
         var changed = false
         for film in Dubbing.due(films, records: records) {
-            let (lang, complete) = await Self.look(for: film, in: working)
+            let (lang, complete, _) = await Self.look(for: film, in: working)
             if Task.isCancelled { break }
             let now = Date()
             var r = records[film.id] ?? DubbingRecord(checked: now)
@@ -194,13 +194,13 @@ final class DubbingWatch: ObservableObject {
     }
 
     /// `complete` = všetky addony odpovedali, takže sa dá veriť aj tomu, že dabing nie je.
-    private nonisolated static func look(for f: MetaItem, in addons: [InstalledAddon]) async -> (lang: StreamLang?, complete: Bool) {
+    nonisolated static func look(for f: MetaItem, in addons: [InstalledAddon]) async -> (lang: StreamLang?, complete: Bool, hasSources: Bool) {
         let year = f.releaseInfo.flatMap { Int($0.prefix(4)) }
         let target = PlaybackTarget(metaId: f.id, type: f.type, name: f.name, poster: f.poster, videoId: f.id,
                                     season: nil, episode: nil, year: year)
         async let title = LocalTitles.shared.matcher(for: target, credential: TMDBStore.savedCredential)
         let r = await streams(for: target, from: addons)
-        return (Dubbing.language(in: r.groups, for: await title), r.complete)
+        return (Dubbing.language(in: r.groups, for: await title), r.complete, !r.groups.isEmpty)
     }
 
     private nonisolated static func streams(for target: PlaybackTarget, from addons: [InstalledAddon]) async -> (groups: [StreamGroup], complete: Bool) {

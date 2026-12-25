@@ -121,10 +121,14 @@ enum SimilarMovieEngine {
 // MARK: - Načítanie
 
 extension TMDBClient {
-    static func tmdbMovieID(imdbID: String, credential: String) async -> Int? {
-        let r = try? await get(TMDBFindResult.self, path: "find/\(imdbID)",
-                               query: ["external_source": "imdb_id"], credential: credential)
-        return r?.movieResults.compactMap(\.value).first?.id
+    /// Titul podľa IMDb ID. Dvojicu ID si appka zapamätá, aby ho spoznala aj na plagátoch z TMDB.
+    static func find(_ imdbID: String, credential: String) async throws -> (movie: TMDBItem?, series: TMDBItem?) {
+        let r = try await get(TMDBFindResult.self, path: "find/\(imdbID)",
+                              query: ["external_source": "imdb_id", "language": "sk-SK"], credential: credential)
+        let movie = r.movieResults.compactMap(\.value).first, series = (r.tvResults ?? []).compactMap(\.value).first
+        if let movie { TitleIDs.shared.remember(movie.id, isMovie: true, imdb: imdbID) }
+        if let series { TitleIDs.shared.remember(series.id, isMovie: false, imdb: imdbID) }
+        return (movie, series)
     }
 
     /// TMDB film → `MetaItem` s IMDb ID (na to sa viažu detail, streamy a Knižnica).
@@ -133,14 +137,19 @@ extension TMDBClient {
     }
 
     static func resolve(_ item: TMDBItem, isMovie: Bool, credential: String) async -> MetaItem? {
-        await resolve(id: item.id, isMovie: isMovie, name: item.displayName, poster: item.posterURL, credential: credential)
+        await resolve(id: item.id, isMovie: isMovie, name: item.displayName, poster: item.posterURL, year: item.year, credential: credential)
     }
 
-    static func resolve(id: Int, isMovie: Bool, name: String, poster: String?, credential: String) async -> MetaItem? {
-        guard let ids = try? await get(TMDBExternalIDs.self, path: "\(isMovie ? "movie" : "tv")/\(id)/external_ids",
-                                       credential: credential),
-              let imdb = ids.imdbId, !imdb.isEmpty else { return nil }
-        return MetaItem(id: imdb, type: isMovie ? "movie" : "series", name: name, poster: poster)
+    static func resolve(id: Int, isMovie: Bool, name: String, poster: String?, year: Int?, credential: String) async -> MetaItem? {
+        var known = TitleIDs.shared.imdb(id, isMovie: isMovie)
+        if known == nil {
+            known = (try? await get(TMDBExternalIDs.self, path: "\(isMovie ? "movie" : "tv")/\(id)/external_ids", credential: credential))?.imdbId
+        }
+        guard let imdb = known, !imdb.isEmpty else { return nil }
+        TitleIDs.shared.remember(id, isMovie: isMovie, imdb: imdb)
+        var m = MetaItem(id: imdb, type: isMovie ? "movie" : "series", name: name, poster: poster)
+        m.releaseInfo = year.map(String.init)
+        return m
     }
 
     /// Filmy a seriály podľa slovenského, českého aj pôvodného názvu a ľudia podľa mena.
@@ -172,7 +181,7 @@ final class SimilarMoviesModel {
         message = nil
         defer { loading = false }
 
-        guard let tmdbID = await TMDBClient.tmdbMovieID(imdbID: imdbID, credential: credential) else {
+        guard let tmdbID = (try? await TMDBClient.find(imdbID, credential: credential))?.movie?.id else {
             message = "Podobné filmy: film sa na TMDB nenašiel (\(imdbID))."
             return
         }

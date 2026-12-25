@@ -41,12 +41,9 @@ struct SearchView: View {
 
     @ViewBuilder private var results: some View {
         if peopleFirst { peopleRow(people) }
-        posters {
+        PosterGrid {
             ForEach(hits) { hit in
-                Button { open(hit) } label: {
-                    PosterView(title: hit.title, url: hit.poster, caption: hit.caption)
-                }
-                .posterButtonStyle()
+                TitleCard(title: PosterTitle(hit), caption: hit.caption) { open(hit) }
             }
         }
         if !peopleFirst { peopleRow(people) }
@@ -59,13 +56,6 @@ struct SearchView: View {
                     .frame(maxWidth: .infinity).padding(.top, 60)
             }
         }
-    }
-
-    private func posters<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: Metrics.posterW), spacing: Metrics.spacing)],
-                  alignment: .leading, spacing: Metrics.spacing) { content() }
-            .padding(.horizontal, Metrics.edge)
-            .padding(.vertical, Metrics.spacing)
     }
 
     @ViewBuilder private func peopleRow(_ list: [Person]) -> some View {
@@ -89,12 +79,10 @@ struct SearchView: View {
                 .font(.title3.bold())
                 .padding(.horizontal, Metrics.edge)
                 .padding(.top, Metrics.spacing)
-            posters {
+            PosterGrid {
                 ForEach(history.recent.items.filter { $0.kind != .person }) { r in
-                    Button { open(MetaItem(id: r.ref, type: r.kind.rawValue, name: r.name, poster: r.image), caption: r.caption) } label: {
-                        PosterView(title: r.name, url: r.image, caption: r.caption)
-                    }
-                    .posterButtonStyle()
+                    let item = MetaItem(id: r.ref, type: r.kind.rawValue, name: r.name, poster: r.image)
+                    TitleCard(title: PosterTitle(item), caption: r.caption) { open(item, caption: r.caption) }
                 }
             }
             peopleRow(history.recent.items.filter { $0.kind == .person }.compactMap { r in

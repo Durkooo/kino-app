@@ -4,8 +4,13 @@ import SwiftUI
 struct SuggestionsView: View {
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var tmdb: TMDBStore
+    @EnvironmentObject private var addons: AddonStore
+    @Environment(WatchlistManager.self) private var watchlist
     @Environment(\.scenePhase) private var phase
     @StateObject private var model = RecommendationsModel()
+    @State private var hints = DubbingHints()
+    /// Tituly uložené odtiaľto; inak by plagát pod prstom zmizol.
+    @State private var savedHere = Set<String>()
     @State private var wantsSeries = false
     @State private var attempt = 0
     @State private var opened: MetaItem?
@@ -15,6 +20,10 @@ struct SuggestionsView: View {
 
     private struct RefreshKey: Equatable {
         let titles: [String], credential: String, active: Bool, attempt: Int
+    }
+
+    private struct HintsKey: Equatable {
+        let addons: [String], active: Bool
     }
 
     private func recent(movies: Bool) -> [RecommendationSeed] {
@@ -29,6 +38,10 @@ struct SuggestionsView: View {
 
         NavigationStack {
             page(seeds, showsSeries: showsSeries, both: !films.isEmpty && !series.isEmpty)
+                // Patrí na stránku, nie na celú záložku: počas pozerania filmu sa nič zisťovať nemá.
+                .task(id: HintsKey(addons: addons.addons.map(\.id), active: phase == .active)) {
+                    if phase == .active { await hints.run(addons: addons.addons) }
+                }
                 #if os(tvOS)
                 .navigationTitle("")
                 #else
@@ -90,7 +103,9 @@ struct SuggestionsView: View {
 
     private func sections(_ seeds: [RecommendationSeed]) -> [Suggestions] {
         let known = KnownTitles(ids: library.knownTitles, progress: Array(library.progress.values), watchlist: library.watchlist)
-        return Recommendations.sections(seeds, known: known) { model.titles($0) }
+        return Recommendations.sections(seeds, known: known, keeps: {
+            savedHere.contains($0.id) && !watchlist.marks(for: PosterTitle($0)).isWatched
+        }) { model.titles($0) }
     }
 
     // MARK: Jeden film a návrhy pod ním
@@ -102,10 +117,7 @@ struct SuggestionsView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: Metrics.spacing) {
                         ForEach(titles) { t in
-                            Button { open(t) } label: {
-                                PosterView(title: t.title, url: t.poster, caption: t.year.map(String.init))
-                            }
-                            .posterButtonStyle()
+                            SuggestionCard(title: t, hints: hints, onSave: { savedHere.insert(t.id) }) { open(t) }
                         }
                     }
                     .padding(.horizontal, Metrics.edge)
@@ -171,16 +183,32 @@ struct SuggestionsView: View {
 
     private func open(_ t: RecommendedTitle) {
         if let id = t.imdbID {
-            opened = MetaItem(id: id, type: t.isMovie ? "movie" : "series", name: t.title, poster: t.poster)
+            var item = MetaItem(id: id, type: t.isMovie ? "movie" : "series", name: t.title, poster: t.poster)
+            item.releaseInfo = t.year.map(String.init)
+            opened = item
             return
         }
         guard !resolving else { return }
         resolving = true
         Task {
-            let meta = await TMDBClient.resolve(id: t.tmdbID, isMovie: t.isMovie, name: t.title, poster: t.poster,
+            let meta = await TMDBClient.resolve(id: t.tmdbID, isMovie: t.isMovie, name: t.title, poster: t.poster, year: t.year,
                                                 credential: tmdb.credential)
             resolving = false
             if let meta { opened = meta } else { notFound = true }
         }
+    }
+}
+
+/// Jeden návrh. Dabing si číta sám, aby sa pri každom zistenom neprekresľovala celá stránka.
+private struct SuggestionCard: View {
+    let title: RecommendedTitle
+    let hints: DubbingHints
+    let onSave: () -> Void
+    let onOpen: () -> Void
+
+    var body: some View {
+        TitleCard(title: PosterTitle(title), caption: title.caption(dubbing: hints.caption(title.imdbID)), onSave: onSave, onOpen: onOpen)
+            .onAppear { hints.show(title) }
+            .onDisappear { hints.hide(title) }
     }
 }
