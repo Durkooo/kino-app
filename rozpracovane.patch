@@ -12,6 +12,70 @@ index 0000000..7035718
 +- Stav prác, rozhodnutia, testy bez Xcode a rozpracovaný kód sú vo vetve `pomocne` (začni súborom `POZNAMKY.md`).
 +- Texty v appke a odpovede sú po slovensky. Zmeny idú priamo na `main`, bez pull requestov.
 +- Repozitár je verejný: žiadne kľúče, tokeny ani adresy addonov s osobnými parametrami.
+diff --git a/Kino/DubbingWatch.swift b/Kino/DubbingWatch.swift
+index 7acc932..06c2163 100644
+--- a/Kino/DubbingWatch.swift
++++ b/Kino/DubbingWatch.swift
+@@ -51,11 +51,12 @@ enum Dubbing {
+ 
+     /// Jazyk dabingu, ktorý sa dá naozaj pustiť. Samotné „CZ“ v názve súboru môže znamenať aj titulky,
+     /// preto stačí jeden zdroj len zo Sosáča alebo so slovom dabing, inak musia byť aspoň dva rôzne.
+-    static func language(in groups: [StreamGroup]) -> StreamLang? {
++    /// - Parameter title: vyradí súbory s iným filmom, inak by „Toy Story 3 SK“ bol dabing k piatemu dielu.
++    static func language(in groups: [StreamGroup], for title: TitleMatcher? = nil) -> StreamLang? {
+         func has(_ r: NSRegularExpression, _ s: String) -> Bool { r.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil }
+         var sure: [StreamLang] = []
+         var maybe: [String: StreamLang] = [:]
+-        for s in RankedStreams.build(from: groups).pool where s.lang == .sk || s.lang == .cz {
++        for s in RankedStreams.build(from: groups, for: title).pool where s.lang == .sk || s.lang == .cz {
+             let text = [s.stream.name, s.stream.title, s.stream.description, s.stream.behaviorHints?.filename]
+                 .compactMap { $0 }.joined(separator: "\n").replacingOccurrences(of: "_", with: " ")
+                 .folding(options: .diacriticInsensitive, locale: nil).lowercased()
+@@ -114,7 +115,9 @@ enum Dubbing {
+ final class DubbingWatch: ObservableObject {
+     @Published private(set) var records: [String: DubbingRecord] = [:]
+ 
+-    private let key = "dubbing.v1"
++    private let key = "dubbing.v2"
++    /// Do prvej verzie sa zapísal aj dabing iných dielov. Platí z nej len to, že dabing ešte nebol.
++    private let oldKey = "dubbing.v1"
+     /// Addony, ktoré už niekedy dabing ukázali; bez niektorého z nich sa nedá povedať, že film dabing nemá.
+     private let sourcesKey = "dubbing.sources.v1"
+     private let kvs = NSUbiquitousKeyValueStore.default
+@@ -123,7 +126,9 @@ final class DubbingWatch: ObservableObject {
+     private var pausedUntil = Date.distantPast
+ 
+     init() {
+-        records = Self.decode(UserDefaults.standard.data(forKey: key)) ?? [:]
++        let d = UserDefaults.standard
++        records = Self.decode(d.data(forKey: key)) ?? (Self.decode(d.data(forKey: oldKey)) ?? [:]).filter { $0.value.found == nil }
++        d.removeObject(forKey: oldKey)
+         observer = NotificationCenter.default.addObserver(
+             forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification, object: kvs, queue: .main
+         ) { [weak self] _ in
+@@ -184,15 +189,18 @@ final class DubbingWatch: ObservableObject {
+ 
+     /// Addony, ktoré pri skúšobnom filme dabing ukázali.
+     private nonisolated static func working(_ addons: [InstalledAddon]) async -> [InstalledAddon] {
+-        await streams(for: Dubbing.control, from: addons).groups.filter { Dubbing.language(in: [$0]) != nil }.map(\.addon)
++        let title = TitleMatcher(Dubbing.control)
++        return await streams(for: Dubbing.control, from: addons).groups.filter { Dubbing.language(in: [$0], for: title) != nil }.map(\.addon)
+     }
+ 
+     /// `complete` = všetky addony odpovedali, takže sa dá veriť aj tomu, že dabing nie je.
+     private nonisolated static func look(for f: MetaItem, in addons: [InstalledAddon]) async -> (lang: StreamLang?, complete: Bool) {
+         let year = f.releaseInfo.flatMap { Int($0.prefix(4)) }
+-        let r = await streams(for: PlaybackTarget(metaId: f.id, type: f.type, name: f.name, poster: f.poster, videoId: f.id,
+-                                                  season: nil, episode: nil, year: year), from: addons)
+-        return (Dubbing.language(in: r.groups), r.complete)
++        let target = PlaybackTarget(metaId: f.id, type: f.type, name: f.name, poster: f.poster, videoId: f.id,
++                                    season: nil, episode: nil, year: year)
++        async let title = LocalTitles.shared.matcher(for: target, credential: TMDBStore.savedCredential)
++        let r = await streams(for: target, from: addons)
++        return (Dubbing.language(in: r.groups, for: await title), r.complete)
+     }
+ 
+     private nonisolated static func streams(for target: PlaybackTarget, from addons: [InstalledAddon]) async -> (groups: [StreamGroup], complete: Bool) {
 diff --git a/Kino/Language.swift b/Kino/Language.swift
 index eed94b5..fb8a6bb 100644
 --- a/Kino/Language.swift
@@ -351,7 +415,7 @@ index 0fc5778..96b900e 100644
      }
  }
 diff --git a/Kino/Stores.swift b/Kino/Stores.swift
-index 632732e..84031eb 100644
+index 632732e..82ec519 100644
 --- a/Kino/Stores.swift
 +++ b/Kino/Stores.swift
 @@ -138,18 +138,27 @@ final class AddonStore: ObservableObject {
@@ -424,9 +488,31 @@ index 632732e..84031eb 100644
      nonisolated static func streams(from addon: InstalledAddon, for target: PlaybackTarget) async -> SourceBridge.Result {
          let type = target.type, id = target.videoId
          var failed = false
+@@ -202,21 +220,6 @@ final class AddonStore: ObservableObject {
+         if failed { r.failed = true }
+         return r
+     }
+-
+-    func streams(type: String, id: String) async -> [StreamGroup] {
+-        let candidates = addons.filter { $0.manifest.supports(resource: "stream", type: type, id: id) }
+-        return await withTaskGroup(of: (Int, StreamGroup?).self) { group in
+-            for (i, addon) in candidates.enumerated() {
+-                group.addTask {
+-                    guard let s = try? await AddonClient.streams(addon, type: type, id: id), !s.isEmpty else { return (i, nil) }
+-                    return (i, StreamGroup(addon: addon, streams: s))
+-                }
+-            }
+-            var out: [(Int, StreamGroup)] = []
+-            for await (i, g) in group { if let g { out.append((i, g)) } }
+-            return out.sorted { $0.0 < $1.0 }.map(\.1)
+-        }
+-    }
+ }
+ 
+ // MARK: - Knižnica a história
 diff --git a/Kino/TitleFacts.swift b/Kino/TitleFacts.swift
 new file mode 100644
-index 0000000..70fc53c
+index 0000000..95b1e2b
 --- /dev/null
 +++ b/Kino/TitleFacts.swift
 @@ -0,0 +1,82 @@
@@ -487,11 +573,11 @@ index 0000000..70fc53c
 +    static func relatives(of t: LocalTitle, credential: String) async -> TitleRelatives? {
 +        guard let name = t.names.last else { return nil }
 +        let kind = t.isMovie ? "movie" : "tv"
-+        func search(_ lang: String) async -> [TMDBItem]? {
++        @Sendable func search(_ lang: String) async -> [TMDBItem]? {
 +            let query = ["query": series(name), "language": lang, "include_adult": "false"]
 +            return (try? await get(TMDBResultsList.self, path: "search/\(kind)", query: query, credential: credential))?.results.compactMap(\.value)
 +        }
-+        func parts(_ lang: String) async -> [TMDBItem]? {
++        @Sendable func parts(_ lang: String) async -> [TMDBItem]? {
 +            guard let c = t.collection else { return [] }
 +            return (try? await get(TMDBCollection.self, path: "collection/\(c)", query: ["language": lang], credential: credential))?
 +                .parts.compactMap(\.value)
@@ -514,10 +600,10 @@ index 0000000..70fc53c
 +}
 diff --git a/Kino/TitleMatch.swift b/Kino/TitleMatch.swift
 new file mode 100644
-index 0000000..8220578
+index 0000000..56d6b5d
 --- /dev/null
 +++ b/Kino/TitleMatch.swift
-@@ -0,0 +1,510 @@
+@@ -0,0 +1,519 @@
 +import Foundation
 +
 +/// Patrí súbor k hľadanému titulu? Addony posielajú aj iné diely a filmy, ktoré sa len podobne volajú.
@@ -867,8 +953,9 @@ index 0000000..8220578
 +    var season: Int?
 +    var episode: Int?
 +
-+    /// Od najslabšej zhody po najsilnejšiu. `missing` a `conflict` znamenajú iný diel tej istej série.
-+    private enum Fit: Int { case none, partial, missing, conflict, part, exact }
++    /// Od najslabšej zhody po najsilnejšiu. `missing` a `conflict` znamenajú iný diel tej istej série,
++    /// `unnumbered` je celý názov aj s podnázvom, len bez čísla: „Sám doma: Ztracen v New Yorku“.
++    private enum Fit: Int { case none, partial, missing, conflict, unnumbered, part, exact }
 +
 +    private struct Found {
 +        var fit = Fit.none
@@ -904,10 +991,10 @@ index 0000000..8220578
 +        let sameYear = !wanted.years.isDisjoint(with: years)
 +        let wrongYear = !years.isEmpty && !Self.isNear(years, wanted.years)
 +
-+        func isOther() -> Bool {
++        func isOther(_ level: Fit = .exact) -> Bool {
 +            others.contains { o in
 +                let b = best(f, o)
-+                guard b.fit == .exact else { return false }
++                guard b.fit.rawValue >= level.rawValue else { return false }
 +                let y = f.years(outside: b.at)
 +                return y.isEmpty || Self.isNear(y, o.years)
 +            }
@@ -924,15 +1011,19 @@ index 0000000..8220578
 +        case .part:
 +            if wrongYear { return .other }
 +            return sameYear || !isOther() ? .right : .other
++        case .unnumbered:
++            // Podnázov môžu mať diely spoločný: „Toy Story: Příběh hraček“ je prvý z nich.
++            if wrongYear || !sameYear && isOther() { return .other }
++            return sameYear || !others.isEmpty ? .right : .unsure
 +        case .conflict:
 +            return sameYear ? .unsure : .other
 +        case .missing:
 +            return sameYear ? .right : .other
 +        case .partial:
-+            if wrongYear || isOther() { return .other }
++            if wrongYear || isOther(.part) { return .other }
 +            return sameYear ? .right : .unsure
 +        case .none:
-+            return wrongYear || isOther() ? .other : .unsure
++            return wrongYear || isOther(.part) ? .other : .unsure
 +        }
 +    }
 +
@@ -982,11 +1073,15 @@ index 0000000..8220578
 +        }
 +
 +        if let number = n.number {
-+            if let r = f.find(n.bare) ?? n.head.flatMap(f.find) {
++            let bare = f.find(n.bare)
++            if let r = bare ?? n.head.flatMap(f.find) {
 +                let after = f.numbers(after: r.at.upperBound)
 +                if number == 1 { return (after.first ?? 1) == 1 ? whole(r.at, numbered: !after.isEmpty) : Found(fit: .conflict, at: r.at) }
 +                if after.first == number || r.inserted.contains(number) { return whole(r.at, numbered: true) }
-+                if after.isEmpty { return Found(fit: r.inserted.isEmpty ? .missing : .partial, at: r.at) }
++                if after.isEmpty {
++                    let hasSubtitle = bare != nil && n.head != nil && n.sub != nil
++                    return Found(fit: !r.inserted.isEmpty ? .partial : hasSubtitle ? .unnumbered : .missing, at: r.at)
++                }
 +                return Found(fit: .conflict, at: r.at)
 +            }
 +            if let sub = n.sub, sub.count >= 6, let r = f.find(sub) {
@@ -1075,3 +1170,173 @@ index ba7ec7c..060c428 100644
      private static let sizePattern = try! NSRegularExpression(
          pattern: #"(?<![\w.,])(\d{1,5}(?:[.,]\d{1,2})?)\s?(GB|GiB|MB|MiB)\b"#, options: [.caseInsensitive])
      private static let widthPattern = try! NSRegularExpression(pattern: #"\b(\d{3,4})\s?[x×]\s?\d{3,4}\b"#)
+diff --git a/Kino/Views/PlayerRouter.swift b/Kino/Views/PlayerRouter.swift
+index fe17f30..31d0e31 100644
+--- a/Kino/Views/PlayerRouter.swift
++++ b/Kino/Views/PlayerRouter.swift
+@@ -163,7 +163,7 @@ struct PlayerRouter: View {
+             // Zoznam mohol byť neúplný alebo starý: raz ho načítaj odznova.
+             if found == nil, !failover.exhausted, !refreshedSources, !Task.isCancelled {
+                 refreshedSources = true
+-                pool = RankedStreams.build(from: await addons.streams(for: s.target).groups).pool
++                pool = await addons.ranked(for: s.target).streams.pool(for: s.match)
+                 found = await playable(failover.next(in: pool, after: s.lang), in: pool, lang: s.lang)
+             }
+             finishSwitch(to: found, pool: pool, target: s.target)
+@@ -179,9 +179,10 @@ struct PlayerRouter: View {
+         switching = true
+         onFailureChange(false)
+         switchTask = Task { @MainActor in
+-            let ranked = RankedStreams.build(from: await addons.streams(for: s.target).groups)
+-            let found = await playable(ranked.pick(like: s.source), in: ranked.pool, lang: s.lang)
+-            finishSwitch(to: found, pool: ranked.pool, target: s.target)
++            let ranked = await addons.ranked(for: s.target).streams
++            let first = ranked.pick(like: s.source)
++            let pool = ranked.pool(for: first?.match ?? .right)
++            finishSwitch(to: await playable(first, in: pool, lang: s.lang), pool: pool, target: s.target)
+         }
+     }
+ 
+@@ -246,14 +247,13 @@ struct PlayerRouter: View {
+ 
+     /// Rovnaký jazyk, addon a kvalita ako pri predchádzajúcej časti; na pomalé addony sa nečaká.
+     private func findSource(for t: PlaybackTarget, hint: SourceHint) async -> NextSource? {
+-        let r = await addons.streams(for: t) { groups, late in
+-            let ranked = RankedStreams.build(from: groups)
+-            return ranked.hasCloseMatch(to: hint) || (late && ranked.pick(like: hint) != nil)
+-        }
+-        let ranked = RankedStreams.build(from: r.groups)
++        let ranked = await addons.ranked(for: t) { ranked, late in
++            ranked.hasCloseMatch(to: hint) || (late && ranked.pick(like: hint) != nil)
++        }.streams
+         guard let best = ranked.pick(like: hint) else { return nil }
+-        let found = await Self.firstPlayable(best, in: ranked.pool, lang: best.lang, failover: SourceFailover())
+-        return found.stream.map { NextSource(stream: $0, pool: ranked.pool, failover: found.failover) }
++        let pool = ranked.pool(for: best.match)
++        let found = await Self.firstPlayable(best, in: pool, lang: best.lang, failover: SourceFailover())
++        return found.stream.map { NextSource(stream: $0, pool: pool, failover: found.failover) }
+     }
+ 
+     private func playNext() {
+diff --git a/Kino/Views/StreamsView.swift b/Kino/Views/StreamsView.swift
+index 2d66f77..57d756f 100644
+--- a/Kino/Views/StreamsView.swift
++++ b/Kino/Views/StreamsView.swift
+@@ -22,6 +22,7 @@ struct StreamsView: View {
+     /// Po zavretí prehrávača nezostávaj v zozname zdrojov.
+     @State private var leaveOnClose = false
+     @State private var playbackFailed = false
++    @State private var showsOthers = false
+     @State private var openingDetail = false
+ 
+     /// Zisťuje sa veľkosť súboru, ktorú addon neuviedol.
+@@ -75,28 +76,25 @@ struct StreamsView: View {
+                 // Zdroje pribúdajú postupne, ako addony odpovedajú.
+                 ProgressView(ranked.items.isEmpty ? "Hľadám zdroje…" : "Hľadám ďalšie zdroje…")
+             } else if ranked.items.isEmpty {
+-                Text(ranked.hiddenTooBig > 0
+-                     ? "Našli sa len zdroje v 4K alebo súbory od 20 GB, tie sa nezobrazujú."
+-                     : "Žiadne zdroje v slovenčine, češtine ani angličtine. Nainštaluj addon so streammi v Nastaveniach.")
+-                    .foregroundStyle(.secondary)
++                Text(emptyMessage).foregroundStyle(.secondary)
+             } else if playbackFailed {
+                 Text("Posledný zdroj sa nepodarilo prehrať. Vyber iný, bude pokračovať od rovnakej minúty.")
+                     .foregroundStyle(.secondary)
+             }
+ 
+-            ForEach(ranked.items) { item in
+-                Button {
+-                    leaveOnClose = false
+-                    start(item)
+-                } label: {
+-                    HStack(alignment: .top, spacing: 14) {
+-                        badge(item.lang)
+-                        VStack(alignment: .leading, spacing: 6) {
+-                            Text(item.summary).font(.headline)
+-                                .foregroundStyle(item.fromCinema ? Color.orange : Color.primary)
+-                            Text(item.addonName).font(.caption).foregroundStyle(.secondary)
+-                            Text(item.originalText).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+-                        }
++            ForEach(ranked.items) { row($0) }
++
++            // Kým sa hľadá, istota sa ešte môže zmeniť, preto sa iné filmy ponúknu až nakoniec.
++            if !ranked.unsure.isEmpty {
++                Section(isSeries ? "Možno iný seriál" : "Možno iný film") {
++                    ForEach(ranked.unsure) { row($0) }
++                }
++            }
++            if !loading, !ranked.others.isEmpty {
++                Section {
++                    Button(showsOthers ? "Skryť iné \(kind)" : "Zobraziť iné \(kind) (\(ranked.others.count))") { showsOthers.toggle() }
++                    if showsOthers {
++                        ForEach(ranked.others) { row($0) }
+                     }
+                 }
+             }
+@@ -114,6 +112,35 @@ struct StreamsView: View {
+         }
+     }
+ 
++    private func row(_ item: RankedStream) -> some View {
++        Button {
++            leaveOnClose = false
++            start(item)
++        } label: {
++            HStack(alignment: .top, spacing: 14) {
++                badge(item.lang)
++                VStack(alignment: .leading, spacing: 6) {
++                    Text(item.summary).font(.headline)
++                        .foregroundStyle(item.fromCinema ? Color.orange : Color.primary)
++                    Text(item.addonName).font(.caption).foregroundStyle(.secondary)
++                    Text(item.originalText).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
++                }
++            }
++        }
++    }
++
++    private var isSeries: Bool { target.type == "series" }
++    private var kind: String { isSeries ? "časti a seriály" : "filmy" }
++
++    private var emptyMessage: String {
++        if ranked.hiddenTooBig > 0 { return "Našli sa len zdroje v 4K alebo súbory od 20 GB, tie sa nezobrazujú." }
++        if !ranked.unsure.isEmpty || !ranked.others.isEmpty {
++            return isSeries ? "Túto časť zatiaľ addony nemajú. Našli sa len iné s podobným názvom."
++                            : "Tento film zatiaľ addony nemajú. Našli sa len iné s podobným názvom."
++        }
++        return "Žiadne zdroje v slovenčine, češtine ani angličtine. Nainštaluj addon so streammi v Nastaveniach."
++    }
++
+     private func load() async {
+         let wanted = target
+         guard loadedFor != wanted.videoId, loadingFor != wanted.videoId else { return }
+@@ -122,17 +149,18 @@ struct StreamsView: View {
+         let hint = library.sourceHint(for: wanted)
+         loading = true
+         ranked = RankedStreams()
++        showsOthers = false
+         notes = []
+         var stoppedEarly = false
+-        let r = await addons.streams(for: wanted) { groups, late in
++        let r = await addons.ranked(for: wanted) { found, late in
+             guard target == wanted else { return true }
+-            ranked = RankedStreams.build(from: groups)
++            ranked = found
+             // Pri „Pokračovať v pozeraní“ netreba čakať na všetky addony, ak už máme to, čo hralo naposledy.
+             stoppedEarly = autoplayPending && (ranked.hasCloseMatch(to: hint) || (late && ranked.pick(like: hint) != nil))
+             return stoppedEarly
+         }
+         guard !Task.isCancelled, target == wanted else { return }
+-        ranked = RankedStreams.build(from: r.groups)
++        ranked = r.streams
+         notes = r.notes
+         loading = false
+         // Neúplný zoznam sa pri návrate z prehrávača načíta celý.
+@@ -162,7 +190,7 @@ struct StreamsView: View {
+ 
+     private func play(_ item: RankedStream) {
+         playbackFailed = false
+-        session = PlayerSession(item, target: target, pool: ranked.pool)
++        session = PlayerSession(item, target: target, pool: ranked.pool(for: item.match))
+     }
+ 
+     private func player(_ s: PlayerSession) -> some View {

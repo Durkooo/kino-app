@@ -113,7 +113,7 @@ public struct LazyVGrid<C: View>: Prim { nonisolated public init(columns: [GridI
 public struct ScrollView<C: View>: Prim { nonisolated public init(_ a: Axis.Set = .vertical, showsIndicators: Bool = true, @ViewBuilder content: () -> C) {} }
 public struct ViewThatFits<C: View>: Prim { nonisolated public init(in a: Axis.Set = [.horizontal, .vertical], @ViewBuilder content: () -> C) {} }
 public struct Group<C: View>: Prim { nonisolated public init(@ViewBuilder content: () -> C) {} }
-public struct Section<C: View>: Prim { nonisolated public init<X: StringProtocol>(_ s: X, @ViewBuilder content: () -> C) {} }
+public struct Section<C: View>: Prim { nonisolated public init<X: StringProtocol>(_ s: X, @ViewBuilder content: () -> C) {}; nonisolated public init(@ViewBuilder content: () -> C) {} }
 public struct List<C: View>: Prim { nonisolated public init(@ViewBuilder content: () -> C) {} }
 public struct NavigationStack<C: View>: Prim { nonisolated public init(@ViewBuilder root: () -> C) {} }
 public struct NavigationLink<L: View, D: View>: Prim { nonisolated public init(@ViewBuilder destination: () -> D, @ViewBuilder label: () -> L) {} }

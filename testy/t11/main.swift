@@ -84,7 +84,7 @@ func log() async -> [String] { (try? JSONDecoder().decode([String].self, from: a
   func age(_ days: Double) {
     use(); var r = w.records
     for (k, v) in r { r[k] = DubbingRecord(checked: v.checked - days*D, missing: v.missing.map { $0 - days*D }, found: v.found.map { $0 - days*D }, lang: v.lang, hidden: v.hidden) }
-    let data = try! JSONEncoder().encode(r); d.set(data, forKey: "dubbing.v1"); kvs.set(data, forKey: "dubbing.v1"); w = DubbingWatch() }
+    let data = try! JSONEncoder().encode(r); d.set(data, forKey: "dubbing.v2"); kvs.set(data, forKey: "dubbing.v2"); w = DubbingWatch() }
 }
 @MainActor func live() async {
   let films = (1...6).map { film($0) }
@@ -110,6 +110,14 @@ func log() async -> [String] { (try? JSONDecoder().decode([String].self, from: a
   a.boot(); await set("nomatrix-ws=1&dub-sos-tt0000005=1"); let f6 = a.w.records[id(6)]!.missing, f7 = film(7); await a.run(films + [f7])
   check("bez jedného addonu sa dabing nájde, ale „bez dabingu“ nie", cap(a, 5) == "po česky" && a.w.records[f7.id]?.missing == nil && a.w.records[f7.id] != nil && a.w.records[id(6)]!.missing == f6, news(a))
   await set("nomatrix-ws=0")
+
+  // Prvá verzia zapísala aj dabing iných dielov
+  let m = Device("t11m"), v1 = [id(1): DubbingRecord(checked: now, missing: now - 9*D, found: now - D, lang: 0), id(2): DubbingRecord(checked: now - 2*D, missing: now - 5*D)]
+  m.d.removeObject(forKey: "dubbing.v2"); m.d.set(try! JSONEncoder().encode(v1), forKey: "dubbing.v1"); m.kvs.local["dubbing.v1"] = try! JSONEncoder().encode(v1); m.kvs.local["dubbing.v2"] = nil; m.boot()
+  check("z prvej verzie len to, že dabing nebol", m.w.records.count == 1 && m.w.records[id(2)]?.missing == v1[id(2)]!.missing && m.d.data(forKey: "dubbing.v1") == nil && m.kvs.data(forKey: "dubbing.v1") != nil && m.kvs.data(forKey: "dubbing.v2") != nil, m.w.records)
+  await set("other-ws-tt0000001=1&dub-ws-tt0000001=0&dub-sos-tt0000001=0"); await m.run([film(1), film(2)])
+  check("dabing iného dielu sa neráta", cap(m, 1) == "zatiaľ bez dabingu" && cap(m, 2) == "po česky" && news(m) == ["Film 2 po česky · dnes"], (cap(m, 1), news(m)))
+  await set("other-ws-tt0000001=0&dub-sos-tt0000001=1")
 
   // Odchod z Domova uprostred hľadania a hneď návrat
   let b = Device("t11b"), lot = (8...20).map { film($0) }

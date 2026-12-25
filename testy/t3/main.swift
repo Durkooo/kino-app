@@ -48,14 +48,14 @@ check("dnes / dni", NewEpisodes.ago("2026-12-24", now: now) == "dnes" && NewEpis
   store.setForTest([addon("slow", port: port), addon("fast", port: port)])
   let t = PlaybackTarget(metaId: "tt9", type: "movie", name: "X", poster: nil, videoId: "tt9", season: nil, episode: nil, year: 2020)
   var calls: [[String]] = []; var t0 = Date()
-  let a = await store.streams(for: t) { gs, _ in calls.append(gs.map(\.addon.manifest.name)); return false }
+  let a = await store.ranked(for: t) { gs, _ in calls.append(gs.items.map(\.addonName)); return false }
   print("volania", calls, String(format: "%.1f s", Date().timeIntervalSince(t0)))
-  check("rychly addon hned, poradie zachovane", calls.first == ["fast"] && a.groups.map(\.addon.manifest.name) == ["slow","fast"])
+  check("rychly addon hned, poradie zachovane", calls.first { !$0.isEmpty } == ["fast"] && a.streams.items.map(\.addonName) == ["slow","fast"])
   t0 = Date()
-  let b = await store.streams(for: t) { gs, _ in !gs.isEmpty }
-  check("skore ukoncenie necaka na pomaly", Date().timeIntervalSince(t0) < 1.5 && b.groups.count == 1)
+  let b = await store.ranked(for: t) { gs, _ in !gs.items.isEmpty }
+  check("skore ukoncenie necaka na pomaly", Date().timeIntervalSince(t0) < 1.5 && b.streams.items.count == 1)
   t0 = Date(); var lateSeen = false
-  _ = await store.streams(for: t, patience: 1) { gs, late in lateSeen = lateSeen || late; return late && !gs.isEmpty }
+  _ = await store.ranked(for: t, patience: 1) { gs, late in lateSeen = lateSeen || late; return late && !gs.items.isEmpty }
   let d = Date().timeIntervalSince(t0); check("trpezlivost 1 s", lateSeen && d > 0.8 && d < 2)
   t0 = Date(); let x = await withDeadline(seconds: 0.5) { () -> Int in try? await Task.sleep(nanoseconds: 5_000_000_000); return 1 }
   check("deadline", x == nil && Date().timeIntervalSince(t0) < 1.5)

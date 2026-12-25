@@ -10,6 +10,8 @@ def ws(i):
     if i == 'tt0133093': return [s('1080p.CZ.dabing'), s('1080p.CZ.x264')]
     out = [s('1080p.EN'), s('1080p.EN.cz.titulky')]
     if S.get('dub-ws-' + i): out += [s('1080p.CZ.dabing', 3.1)]
+    # dabing má len iný film s podobným názvom
+    if S.get('other-ws-' + i): f = 'Film.3'; y = 2003; out += [s('1080p.SK.dabing', 3.1), s('720p.SK.dabing', 2.1)]
     return out
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
