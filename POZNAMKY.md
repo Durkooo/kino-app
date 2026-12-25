@@ -22,29 +22,60 @@ a ten ide do TestFlightu. Text `[ci skip]` v správe commitu build nespustí.
 - Do repozitára (je verejný) nikdy kľúče, tokeny, adresy addonov s osobnými parametrami ani odkazy na videá.
 - Robiť len to, čo bolo odsúhlasené; ďalšie nápady najprv ponúknuť.
 
-## Stav: ROZPRACOVANÉ – Javisko sa nasadzuje do appky
+## Stav: Javisko je v appke (build D, commit `233cbdc`)
 
-Používateľ návrh 1 Javisko schválil slovami „Nasad to“ (Apple TV aj iPhone, presne v podobe z plátna: Domov, žánre, filmy v žánri, detail).
-Nič, čo appka vie, nesmie zmizať. Dohodnutá stavba:
-
-- **Údaje:** `Stage.swift` (typy, farba podľa obrázka, zoznam strán, text zdroja), rozšírený `LocalTitle` (pozadie, obrázok na výšku bez textu,
-  hodnotenie, dĺžka, žánre, pôvodný jazyk), pevný zoznam žánrov so slovenskými názvami (`Genres`).
-- **Apple TV:** namiesto systémovej lišty vlastná ponuka piatich ikon vpravo hore (stále na jednom mieste, zmizne po otvorení detailu).
-  Domov = platformy, pod nimi žánre, veľký obrázok titulu s fokusom, dole riadky kariet na šírku (pokračovať, nové časti, dabing, objavovanie, katalógy).
-  Po výbere platformy alebo žánru = triedenie, Filmy/Seriály a rad plagátov. Žáner sa vyberá stlačením, nie samotným prechodom.
-  Tlačidlo Menu: zrušiť žáner → až potom von z appky; z ostatných záložiek na Domov.
-- **iPhone:** zvislé listovanie veľkými obrázkami, platformy, Filmy / Seriály / Žánre / Katalógy, dlaždice žánrov, vlastná spodná ponuka.
-- **Detail:** Pokračovať od… (hneď hrá), Od začiatku, Zdroje, Do zoznamu, zlatý riadok s najlepším zdrojom, podobné filmy.
-- Celá appka je tmavá, poďakovanie TMDB je v Nastaveniach.
+Používateľ návrh 1 Javisko schválil slovami „Nasad to“ (Apple TV aj iPhone, v podobe z plátna: Domov, žánre, filmy v žánri, detail).
+Výsledok buildu je nižšie v „Predchádzajúce buildy“. Rozpracované nie je nič.
 
 Otázka používateľa (25. 12. 2026): dať appku aj na Android a Tizen (má projektor Samsung Freestyle 2). Odpoveď: ide to len ako nové samostatné
 appky; bez výslovného súhlasu nezačínať.
+
+### Ako funguje Javisko (build D)
+
+**Údaje**
+
+- `Stage.swift`: `StageTitle` (titul), `StageInfo` (rok, dĺžka, žánre, hodnotenie, popis, obrázky), `StageItem` (karta alebo strana na Domove),
+  `StagePages` (poradie strán na iPhone), `StageTint` (tmavá farba z obrázka), `RankedStream.headline` („Slovenský dabing · Full HD · 4,2 GB“).
+- `StageStore.swift`: podrobnosti titulov, týždeň v `stage.json` (Caches), najviac 400. `Pictures.swift`: `PictureStore` (pamäť, disk, internet).
+- `Genres.swift`: pevný zoznam žánrov TMDB so slovenskými názvami, `counterpart` ich mení pri prepnutí Filmy / Seriály.
+- `GenrePictures.swift`: obrázky na dlaždice žánrov (iPhone), týždeň v `genre-pictures.json`.
+- `SourceSearch.swift`: jedno hľadanie zdrojov pre detail aj prehrávač, 10 minút sa použije znova.
+- `DiscoverModel`: `genre` (vždy jeden), `provider`, `browsing` (všetky filmy alebo seriály bez žánru, len iPhone), `isList` = namiesto Domova je zoznam,
+  `popular` (strany na iPhone), `fillsHome` (iPhone = false: po zavretí zoznamu nič nesťahuje).
+
+**Apple TV** (`TVMenu.swift`, `TVHome.swift`)
+
+- Ponuka piatich ikon vpravo hore je vlastná, po otvorení detailu zmizne. Späť: zruší žáner aj platformu (naspäť na Domov) → ponuka → von z appky.
+- Domov: platformy, žánre, veľký obrázok titulu, na ktorom je výber, dole riadky (pokračovať, nové časti, dabing, objavovanie, katalógy).
+- **Pohyb výberu riadi systém**, appka ho nikdy nepresúva pri každom kroku. `RowSnap` a `HeroSnap` len určia, kde sa posúvanie zastaví;
+  `ScrollSpot.settle` dorovná miesto, len keď sa systém nepohol alebo zastavil inde. Posúvať naraz aj programovo trhá.
+  V `RowSnap` rozhoduje stred riadka, nie smer: podľa smeru by riadky preskakovali aj pri pohybe do strán.
+- Riadky sú obyčajný `VStack` (v `LazyVStack` by výber riadok, ktorý ešte nevznikol, preskočil), vzdialenejšie než dva sú prázdne miesto.
+- Po spustení má byť výber na prvej karte: žiadosť sa opakuje (150, 250, 400, 600 ms), jedna by sa mohla stratiť.
+- Lišty (platformy, žánre, ponuka): keď sa na ne príde zvonka, výber skočí na zvolené tlačidlo.
+- **Podržanie** (`HoldMenu.swift`): `HoldButton` a `TitleButton`. Na iPhone `contextMenu`, na telke otázka (`confirmationDialog`), lebo systémová ponuka
+  sa na vlastných kartách nemusí ukázať. `RemoteHold` je jeden systémový `UILongPressGestureRecognizer` v okne; po pustení príde ešte obyčajné
+  stlačenie a to sa vynechá (`isHeld`).
+
+**iPhone** (`PhoneHome.swift`)
+
+- Zvislé listovanie stranami s jedným titulom, hore platformy a Filmy / Seriály / Žánre / Katalógy. Spodná lišta je systémová (na iOS 26 sklenená),
+  v detaile zmizne. Žánre sú dlaždice s obrázkom, po výbere veľký prvý film, triedenie a plagáty.
+
+**Detail** (`DetailView.swift`)
+
+- „Prehrať“ a klik na časť pustia rovno najlepší zdroj, zoznam je pod „Zdroje“ (pri časti: podržať → „Vybrať zdroj“). „Od začiatku“ len pri rozpozeranom.
+- Zdroj sa hľadá vopred a jeho popis je na obrazovke; po návrate z prehrávača ostáva, kým sa neoverí znova.
+- Celá appka je tmavá (`UIUserInterfaceStyle`), poďakovanie TMDB je v Nastaveniach.
+
+Odtiaľto sa nedá overiť: skutočný vzhľad, pohyb výberu a podržanie na Apple TV, listovanie na iPhone.
 
 ### Predchádzajúce buildy
 
 - **Build A** `df3f984`: triedenie zdrojov a odhad kvality. Oba archívy (iOS, tvOS) úspešné.
 - **Build B** `5ffbf3f`: ostatných deväť návrhov. Oba archívy úspešné, bez chýb a varovaní.
 - **Build C** `15f92dd`: platformy úplne hore na Domove a medzi nimi prvá dlaždica „Všetky“. Oba archívy úspešné.
+- **Build D** `233cbdc`: Javisko na Apple TV aj iPhone. Oba archívy úspešné, bez chýb a varovaní. Na zariadeniach zatiaľ nevyskúšané.
 
 ### Grafické návrhy vzhľadu
 
@@ -87,13 +118,13 @@ Na zariadení sa odtiaľto nedá overiť: vzhľad, fokus a dlhé podržanie na A
 - **Seriál na správnej časti**: `DetailView(item:part:)`, `Episodes.split`, „Predchádzajúce časti (n)“.
 - **„Stále pozeráte?“**: `StillWatching.swift` + `PlayerRouter.askScreen`. **Môj zoznam sa čistí sám**: `LibraryStore.removeWatched`.
 
-### Platformy na Domove (build C)
+### Platformy na Domove (build C; vzhľad nahradilo Javisko)
 
 - Poradie na Domove: platformy → pokračovať v pozeraní, nové časti, dabing → Filmy / Seriály / Katalógy addonov → žánre → výsledky.
 - Po výbere platformy sa rozpozerané, nové časti, dabing aj „Katalógy addonov“ skryjú, aby boli jej tituly hneď pod dlaždicami.
   „Všetky“ alebo druhé ťuknutie na vybranú platformu ich vráti. Bez TMDB kľúča dlaždice nie sú a nič sa neskrýva (`HomeView.platform`).
 - `DiscoverModel.setType` platformu nechá, zruší len žáner. `setProvider` s tou istou hodnotou načíta znova iba vtedy, keď je zoznam prázdny.
-- `refreshesEpisodes()` je preto na celom Domove, nie v riadku „Nové časti“. Zoznam šiestich platforiem je pevný (Rakuten a Canal+ sú na želanie preč).
+- `refreshesEpisodes()` a `refreshesDubbing()` sú na celom Domove. Zoznam šiestich platforiem je pevný (Rakuten a Canal+ sú na želanie preč).
 
 ### Sosáč – overené správanie (adresa bez osobného ID: `https://stremio.sosac.tv/cs`)
 
@@ -106,7 +137,8 @@ Na zariadení sa odtiaľto nedá overiť: vzhľad, fokus a dlhé podržanie na A
 ### Skúšky
 
 `all.sh` spustí všetko (štyri naraz, asi minúta). `t18` = katalógy, prepojenie, presun histórie, samočistenie; `t19` = značky, ukladanie,
-ďalší diel, dabing, „Stále pozeráte?“, platformy; obe používajú umelý svet `t18/srv.py`. `opak/beh.sh <test> <port>` opakuje už skompilovanú skúšku
+ďalší diel, dabing, „Stále pozeráte?“, platformy; obe používajú umelý svet `t18/srv.py`. `t20` = údaje Javiska (popisy, farba, strany,
+prvý zdroj), `t21` = zoznamy podľa žánrov a platforiem, populárne filmy, obrázky žánrov a spoločné hľadanie zdrojov. `opak/beh.sh <test> <port>` opakuje už skompilovanú skúšku
 (do kópie programu `opak/run<port>` sa `sed`om vpíše iný, rovnako dlhý port).
 Na Linuxe `URLSessionTask.cancel()` vie uviaznuť, keď otázka práve dobieha (chyba tamojšej knižnice, nie appky); preto `stubs/Siet.swift`.
 
@@ -115,9 +147,9 @@ Na Linuxe `URLSessionTask.cancel()` vie uviaznuť, keď otázka práve dobieha (
 Jeden prehrávač (VLC), náhradné zdroje, automatické české titulky, nahrávky z kina na konci, len Full HD/HD do 20 GB,
 strážca dabingu, kalendár seriálov, časovač vypnutia, stav addonov, naposledy hľadané, herci a režiséri, záložka Návrhy
 (posledných 10 filmov), odstránenie z rozpozeraných, snímková frekvencia na Apple TV, zlučovanie zoznamov cez iCloud
-a všetko z buildov A a B vyššie.
+a všetko z buildov A až D vyššie.
 
-Už ponúknuté, nevybraté (nepredstavovať ako nové): prehrať jedným ťuknutím z detailu, označiť ako pozreté, plagáty do pamäte, preskočenie
+Už ponúknuté, nevybraté (nepredstavovať ako nové): označiť ako pozreté, preskočenie
 úvodu, šetrenie dát mimo Wi-Fi, sťahovanie, ovládanie zo zamknutej obrazovky a slúchadiel, triedenie Môjho zoznamu, gestá na iPhone,
 rýchlosť prehrávania, detský režim, upozornenie na novú časť, pustenie na TV z iPhonu, hlasnejší zvuk, prehľad histórie, zapamätaný jazyk
 seriálu, ďalšie filtre na Domove, náhodný výber, ukážka, páči/nepáči sa, vlastné zoznamy, profily, vlastné pravidlá zdrojov, farba titulkov,
