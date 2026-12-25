@@ -185,6 +185,148 @@ index 0000000..755afcc
 +        }
 +    }
 +}
+diff --git a/Kino/DubbingHints.swift b/Kino/DubbingHints.swift
+new file mode 100644
+index 0000000..a84efbd
+--- /dev/null
++++ b/Kino/DubbingHints.swift
+@@ -0,0 +1,85 @@
++import Foundation
++import Observation
++
++/// „po česky“ a „po slovensky“ pod plagátmi v Návrhoch. Zisťuje sa potichu, po jednom a len pri filmoch,
++/// ktoré sú práve na obrazovke: pri každom sa treba opýtať všetkých addonov.
++@MainActor @Observable
++final class DubbingHints {
++    private struct Entry: Codable {
++        var checked: Date
++        /// `StreamLang` dabingu, nil = film dabing nemá.
++        var lang: Int?
++    }
++
++    /// Najviac toľko filmov za jedno otvorenie Návrhov.
++    static let perRun = 40
++
++    private var known: [String: Entry] = [:]
++    @ObservationIgnored private var visible: [MetaItem] = []
++    /// Skúšané, odkedy appka beží. Čo sa nepodarilo zistiť, sa skúsi až nabudúce.
++    @ObservationIgnored private var tried = Set<String>()
++    @ObservationIgnored private var isLoaded = false
++    @ObservationIgnored private let file: URL?
++
++    nonisolated static var cacheFile: URL? {
++        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("dubbing-hints.json")
++    }
++
++    init(file: URL? = DubbingHints.cacheFile) { self.file = file }
++
++    func caption(_ id: String?) -> String? { id.flatMap { known[$0]?.lang }.map { Dubbing.spoken($0) } }
++
++    /// Plagát prišiel na obrazovku.
++    func show(_ t: RecommendedTitle) {
++        guard t.isMovie, let id = t.imdbID, id.hasPrefix("tt"), !visible.contains(where: { $0.id == id }) else { return }
++        var film = MetaItem(id: id, type: "movie", name: t.title, poster: t.poster)
++        film.releaseInfo = t.year.map(String.init)
++        visible.append(film)
++    }
++
++    func hide(_ t: RecommendedTitle) { visible.removeAll { $0.id == t.imdbID } }
++
++    /// Beží, kým sú Návrhy na obrazovke.
++    func run(addons: [InstalledAddon], delay: Double = 1) async {
++        load()
++        let sources = addons.filter { $0.manifest.resources.contains { $0.name == "stream" } }
++        guard !sources.isEmpty else { return }
++        var asked = 0, misses = 0
++        while asked < Self.perRun, misses < 3 {
++            guard let film = visible.first(where: isDue) else {
++                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
++                if Task.isCancelled { return }
++                continue
++            }
++            let r = await DubbingWatch.look(for: film, in: sources)
++            if Task.isCancelled { return }
++            tried.insert(film.id)
++            asked += 1
++            misses = r.lang == nil && !r.complete ? misses + 1 : 0
++            // Bez jediného zdroja sa nedá povedať nič: film je ešte len v kinách alebo addon práve nefunguje.
++            guard r.lang != nil || r.complete && r.hasSources else { continue }
++            known[film.id] = Entry(checked: Date(), lang: r.lang?.rawValue)
++            save()
++        }
++    }
++
++    /// Dabing nezmizne, ale pribudnúť môže.
++    private func isDue(_ f: MetaItem) -> Bool {
++        guard !tried.contains(f.id) else { return false }
++        guard let k = known[f.id] else { return true }
++        return Date().timeIntervalSince(k.checked) > (k.lang == nil ? 5 : 90) * 86_400
++    }
++
++    private func load() {
++        guard !isLoaded else { return }
++        isLoaded = true
++        if let file, let data = try? Data(contentsOf: file) {
++            known = (try? JSONDecoder().decode([String: Entry].self, from: data)) ?? [:]
++        }
++    }
++
++    private func save() {
++        for (id, _) in known.sorted(by: { $0.value.checked > $1.value.checked }).dropFirst(1000) { known[id] = nil }
++        if let file, let data = try? JSONEncoder().encode(known) { try? data.write(to: file, options: .atomic) }
++    }
++}
+diff --git a/Kino/DubbingWatch.swift b/Kino/DubbingWatch.swift
+index 06c2163..9b65855 100644
+--- a/Kino/DubbingWatch.swift
++++ b/Kino/DubbingWatch.swift
+@@ -89,18 +89,18 @@ enum Dubbing {
+             return (f, r, g)
+         }
+         .sorted { $0.2 > $1.2 }
+-        .map { DubbedFilm(meta: $0.0, caption: spoken($0.1) + " · " + NewEpisodes.ago(NewEpisodes.localDay($0.2), today: NewEpisodes.localDay(now))) }
++        .map { DubbedFilm(meta: $0.0, caption: spoken($0.1.lang) + " · " + NewEpisodes.ago(NewEpisodes.localDay($0.2), today: NewEpisodes.localDay(now))) }
+     }
+ 
+     /// Pod plagát v Mojom zozname.
+     static func caption(_ r: DubbingRecord?) -> String? {
+         guard let r else { return nil }
+-        if r.found != nil { return spoken(r) }
++        if r.found != nil { return spoken(r.lang) }
+         return r.missing != nil ? "zatiaľ bez dabingu" : nil
+     }
+ 
+     /// Nie „CZ dabing“: v zozname môže byť aj český film.
+-    private static func spoken(_ r: DubbingRecord) -> String { r.lang == StreamLang.sk.rawValue ? "po slovensky" : "po česky" }
++    static func spoken(_ lang: Int?) -> String { lang == StreamLang.sk.rawValue ? "po slovensky" : "po česky" }
+ 
+     /// Do iCloudu idú naposledy skúšané; obe zariadenia vyberú z rovnakých záznamov tie isté.
+     static func shared(_ records: [String: DubbingRecord]) -> [String: DubbingRecord] {
+@@ -167,7 +167,7 @@ final class DubbingWatch: ObservableObject {
+ 
+         var changed = false
+         for film in Dubbing.due(films, records: records) {
+-            let (lang, complete) = await Self.look(for: film, in: working)
++            let (lang, complete, _) = await Self.look(for: film, in: working)
+             if Task.isCancelled { break }
+             let now = Date()
+             var r = records[film.id] ?? DubbingRecord(checked: now)
+@@ -194,13 +194,13 @@ final class DubbingWatch: ObservableObject {
+     }
+ 
+     /// `complete` = všetky addony odpovedali, takže sa dá veriť aj tomu, že dabing nie je.
+-    private nonisolated static func look(for f: MetaItem, in addons: [InstalledAddon]) async -> (lang: StreamLang?, complete: Bool) {
++    nonisolated static func look(for f: MetaItem, in addons: [InstalledAddon]) async -> (lang: StreamLang?, complete: Bool, hasSources: Bool) {
+         let year = f.releaseInfo.flatMap { Int($0.prefix(4)) }
+         let target = PlaybackTarget(metaId: f.id, type: f.type, name: f.name, poster: f.poster, videoId: f.id,
+                                     season: nil, episode: nil, year: year)
+         async let title = LocalTitles.shared.matcher(for: target, credential: TMDBStore.savedCredential)
+         let r = await streams(for: target, from: addons)
+-        return (Dubbing.language(in: r.groups, for: await title), r.complete)
++        return (Dubbing.language(in: r.groups, for: await title), r.complete, !r.groups.isEmpty)
+     }
+ 
+     private nonisolated static func streams(for target: PlaybackTarget, from addons: [InstalledAddon]) async -> (groups: [StreamGroup], complete: Bool) {
 diff --git a/Kino/KinoApp.swift b/Kino/KinoApp.swift
 index 4d76845..f4411cf 100644
 --- a/Kino/KinoApp.swift
@@ -283,10 +425,10 @@ index 96b900e..687386c 100644
      static func upcoming(in videos: [Video], now: Date = Date()) -> [String: String?] {
 diff --git a/Kino/PosterTitle.swift b/Kino/PosterTitle.swift
 new file mode 100644
-index 0000000..3f9a94b
+index 0000000..8dfae9a
 --- /dev/null
 +++ b/Kino/PosterTitle.swift
-@@ -0,0 +1,129 @@
+@@ -0,0 +1,135 @@
 +import Foundation
 +
 +/// Titul na plagáte, nech je z TMDB, z addonu alebo z návrhov.
@@ -316,27 +458,33 @@ index 0000000..3f9a94b
 +}
 +
 +enum Rating {
-+    /// Sosáč hodnotí v percentách, Cinemeta a TMDB do desať.
-+    static func value(_ text: String?) -> Double? {
-+        guard let v = text.flatMap({ Double($0.replacingOccurrences(of: ",", with: ".")) }), v > 0, v <= 100 else { return nil }
-+        return v > 10 ? v / 10 : v
++    /// Cinemeta a TMDB hodnotia do desať, Sosáč v percentách.
++    /// - Parameter isOwn: titul z addonu s vlastným ID. Celé číslo do desať môže byť aj veľmi zlých 8 %, preto radšej nič.
++    static func value(_ text: String?, isOwn: Bool = false) -> Double? {
++        guard let text = text?.replacingOccurrences(of: ",", with: "."), let v = Double(text), v > 0, v <= 100 else { return nil }
++        if v > 10 { return v / 10 }
++        return isOwn && !text.contains(".") ? nil : v
 +    }
 +
 +    static func text(_ v: Double) -> String { String(format: "%.1f", v).replacingOccurrences(of: ".", with: ",") }
++}
++
++extension TMDBItem {
++    /// Pár hlasov ešte nič nehovorí.
++    var rating: Double? { (voteCount ?? 0) >= 10 ? voteAverage.flatMap { $0 > 0 ? $0 : nil } : nil }
 +}
 +
 +extension PosterTitle {
 +    init(_ m: MetaItem) {
 +        let known = Recommendations.names(id: m.id, name: m.name)
 +        self.init(id: m.id, type: m.type, raw: m.name, names: known.names, year: known.year ?? m.releaseInfo.flatMap { Int($0.prefix(4)) },
-+                  poster: m.poster, rating: Rating.value(m.imdbRating))
++                  poster: m.poster, rating: Rating.value(m.imdbRating, isOwn: !m.id.hasPrefix("tt")))
 +    }
 +
 +    init(_ t: TMDBItem, isMovie: Bool) {
 +        self.init(tmdbID: t.id, type: isMovie ? "movie" : "series", raw: t.displayName,
 +                  names: [t.displayName, t.originalTitle ?? t.originalName].compactMap { $0 }, year: t.year, poster: t.posterURL,
-+                  // Pár hlasov nič nehovorí.
-+                  rating: (t.voteCount ?? 0) >= 10 ? t.voteAverage.flatMap { $0 > 0 ? $0 : nil } : nil)
++                  rating: t.rating)
 +    }
 +
 +    init(_ t: RecommendedTitle) {
@@ -417,10 +565,10 @@ index 0000000..3f9a94b
 +    }
 +}
 diff --git a/Kino/Recommendations.swift b/Kino/Recommendations.swift
-index 61ed7d5..407c3fb 100644
+index 61ed7d5..6dad4d0 100644
 --- a/Kino/Recommendations.swift
 +++ b/Kino/Recommendations.swift
-@@ -8,6 +8,9 @@ struct RecommendedTitle: Codable, Hashable, Identifiable {
+@@ -8,8 +8,25 @@ struct RecommendedTitle: Codable, Hashable, Identifiable {
      var poster: String?
      var year: Int?
      var imdbID: String? = nil
@@ -429,8 +577,24 @@ index 61ed7d5..407c3fb 100644
 +    var isSequel: Bool? = nil
  
      var id: String { "\(isMovie ? "movie" : "tv")-\(tmdbID)" }
++
++    /// Pod plagát: „2010 · po česky“, pri pokračovaní „ďalší diel · 2010“ alebo „ďalší diel · po česky“.
++    func caption(dubbing: String?) -> String? {
++        let year = year.map(String.init)
++        let parts = isSequel == true ? ["ďalší diel", dubbing ?? year] : [year, dubbing]
++        return parts.contains { $0 != nil } ? parts.compactMap { $0 }.joined(separator: " · ") : nil
++    }
++}
++
++extension RecommendedTitle {
++    init(_ t: TMDBItem, isMovie: Bool, isSequel: Bool? = nil) {
++        self.init(tmdbID: t.id, isMovie: isMovie, title: t.displayName, originalTitle: t.originalTitle ?? t.originalName,
++                  poster: t.posterURL, year: t.year, rating: t.rating, isSequel: isSequel)
++    }
  }
-@@ -61,45 +64,58 @@ struct Suggestions: Identifiable {
+ 
+ /// Film alebo seriál z histórie, ku ktorému sa hľadajú návrhy.
+@@ -61,45 +78,58 @@ struct Suggestions: Identifiable {
      var id: String { seed.id }
  }
  
@@ -511,7 +675,7 @@ index 61ed7d5..407c3fb 100644
  }
  
  enum Recommendations {
-@@ -110,7 +126,7 @@ enum Recommendations {
+@@ -110,7 +140,7 @@ enum Recommendations {
          // Aj s odstránenými, aby sa film nevrátil pod svojím druhým ID.
          var seen: [RecommendationSeed] = []
          var out: [RecommendationSeed] = []
@@ -520,7 +684,61 @@ index 61ed7d5..407c3fb 100644
              guard p.position > 30 || p.isWatched || p.dismissed == true, !seen.contains(where: { $0.id == p.metaId }) else { continue }
              let title = RecommendationSeed(p, now: now)
              let twin = seen.contains { $0.isTwin(of: title) }
-@@ -170,23 +186,7 @@ extension TMDBClient {
+@@ -123,11 +153,12 @@ enum Recommendations {
+     }
+ 
+     /// Návrhy pod jednotlivými titulmi. Čo je už v riadku vyššie, ide na koniec, nech sa neopakuje stále to isté.
+-    static func sections(_ seeds: [RecommendationSeed], known: KnownTitles,
++    /// - Parameter keeps: čo ostáva, aj keď to už poznáš (práve uložené do zoznamu).
++    static func sections(_ seeds: [RecommendationSeed], known: KnownTitles, keeps: (RecommendedTitle) -> Bool = { _ in false },
+                          titles: (String) -> [RecommendedTitle]?) -> [Suggestions] {
+         var shown = Set<String>()
+         return seeds.map { s in
+-            guard let all = titles(s.id)?.filter({ !known.contains($0) }) else { return Suggestions(seed: s, titles: nil) }
++            guard let all = titles(s.id)?.filter({ keeps($0) || !known.contains($0) }) else { return Suggestions(seed: s, titles: nil) }
+             let sorted = all.filter { !shown.contains($0.id) } + all.filter { shown.contains($0.id) }
+             shown.formUnion(all.map(\.id))
+             return Suggestions(seed: s, titles: sorted)
+@@ -151,11 +182,12 @@ extension TMDBClient {
+             let detail = try await get(TMDBMovieDetail.self, path: "\(seed.isMovie ? "movie" : "tv")/\(id)",
+                                        query: ["language": "sk-SK", "append_to_response": "recommendations,similar"],
+                                        credential: credential)
+-            let pools = [detail.recommendations, detail.similar].map { ($0?.results ?? []).compactMap(\.value) }
+-            return SimilarMovieEngine.rank(source: detail, pools: pools, directorMovieIDs: []).map { s in
+-                RecommendedTitle(tmdbID: s.item.id, isMovie: seed.isMovie, title: s.item.displayName,
+-                                 originalTitle: s.item.originalTitle ?? s.item.originalName, poster: s.item.posterURL, year: s.item.year)
++            let next = try await sequels(of: detail, credential: credential)
++            let pools = [detail.recommendations, detail.similar].map { list in
++                (list?.results ?? []).compactMap(\.value).filter { t in !next.contains { $0.id == t.id } }
+             }
++            return next.map { RecommendedTitle($0, isMovie: true, isSequel: true) }
++                + SimilarMovieEngine.rank(source: detail, pools: pools, directorMovieIDs: []).map { RecommendedTitle($0.item, isMovie: seed.isMovie) }
+         } catch TMDBError.http(404) {
+             return []
+         } catch {
+@@ -163,6 +195,21 @@ extension TMDBClient {
+         }
+     }
+ 
++    /// Neskoršie diely tej istej série, ktoré už vyšli, najbližší prvý. Seriály TMDB do sérií nespája.
++    private static func sequels(of film: TMDBMovieDetail, credential: String) async throws -> [TMDBItem] {
++        guard let series = film.belongsToCollection, let mine = film.releaseDate, !mine.isEmpty else { return [] }
++        do {
++            let all = try await get(TMDBCollection.self, path: "collection/\(series.id)", query: ["language": "sk-SK"], credential: credential)
++            let today = Episodes.today
++            let later = all.parts.compactMap(\.value).filter { p in
++                p.posterPath != nil && (p.releaseDate.map { $0 > mine && $0 <= today } ?? false)
++            }
++            return Array(later.sorted { ($0.releaseDate ?? "") < ($1.releaseDate ?? "") }.prefix(3))
++        } catch TMDBError.http(404) {
++            return []
++        }
++    }
++
+     /// nil = TMDB titul nepozná.
+     private static func tmdbID(of seed: RecommendationSeed, credential: String) async throws -> Int? {
+         if seed.id.hasPrefix("tt") {
+@@ -170,23 +217,7 @@ extension TMDBClient {
                                        credential: credential)
              return (seed.isMovie ? found.movieResults : found.tvResults ?? []).compactMap(\.value).first?.id
          }
@@ -545,6 +763,23 @@ index 61ed7d5..407c3fb 100644
      }
  
      /// Doplní IMDb ID, po desiatich, nech sa TMDB nezahltí.
+@@ -220,11 +251,15 @@ final class RecommendationsModel: ObservableObject {
+ 
+     /// Nie medzi nastaveniami: tie môžu mať na Apple TV spolu najviac 1 MB.
+     nonisolated static var cacheFile: URL? {
+-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("recommendations.json")
++        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("recommendations-2.json")
+     }
+ 
+     init(file: URL? = RecommendationsModel.cacheFile) {
+         for old in ["recommendations.v1", "recommendations.v2"] { UserDefaults.standard.removeObject(forKey: old) }
++        // V staršom súbore nie sú ďalšie diely ani hodnotenia.
++        if let old = file?.deletingLastPathComponent().appendingPathComponent("recommendations.json"), old != file {
++            try? FileManager.default.removeItem(at: old)
++        }
+         self.file = file
+         if let file, let data = try? Data(contentsOf: file) {
+             entries = (try? JSONDecoder().decode([String: Entry].self, from: data)) ?? [:]
 diff --git a/Kino/Similar.swift b/Kino/Similar.swift
 index 4a30bcd..b262d73 100644
 --- a/Kino/Similar.swift
@@ -794,10 +1029,10 @@ index a95a342..cc3c772 100644
  }
 diff --git a/Kino/TitleLinks.swift b/Kino/TitleLinks.swift
 new file mode 100644
-index 0000000..288d1f1
+index 0000000..1f977e0
 --- /dev/null
 +++ b/Kino/TitleLinks.swift
-@@ -0,0 +1,174 @@
+@@ -0,0 +1,175 @@
 +import Foundation
 +
 +/// IMDb ID titulu, ktorý addon vedie pod vlastným ID (Sosáč). Až s ním fungujú herci, podobné filmy
@@ -968,6 +1203,7 @@ index 0000000..288d1f1
 +        m.id = imdb
 +        m.name = known.names.last ?? name
 +        m.releaseInfo = releaseInfo ?? known.year.map(String.init)
++        m.imdbRating = Rating.value(imdbRating, isOwn: true).map { String($0) }
 +        m.videos = nil
 +        return m
 +    }
@@ -1072,7 +1308,7 @@ index 0000000..52c363e
 +    }
 +}
 diff --git a/Kino/Views/Components.swift b/Kino/Views/Components.swift
-index 8179838..cb69a4f 100644
+index 8179838..cda856c 100644
 --- a/Kino/Views/Components.swift
 +++ b/Kino/Views/Components.swift
 @@ -9,6 +9,7 @@ enum Metrics {
@@ -1193,7 +1429,12 @@ index 8179838..cb69a4f 100644
  }
  
  /// Titul v jednom riadku: malý plagát, názov a podnadpis.
-@@ -199,6 +278,7 @@ struct PosterRow: View {
+@@ -195,10 +274,12 @@ struct ChipRow<Content: View>: View {
+     }
+ }
+ 
++/// Riadok zo zoznamu na neskôr; značka uloženia by v ňom bola na každom plagáte.
+ struct PosterRow: View {
      let title: String
      let items: [MetaItem]
      var caption: (MetaItem) -> String? = { _ in nil }
@@ -1201,7 +1442,7 @@ index 8179838..cb69a4f 100644
  
      var body: some View {
          VStack(alignment: .leading, spacing: 0) {
-@@ -208,10 +288,7 @@ struct PosterRow: View {
+@@ -208,10 +289,7 @@ struct PosterRow: View {
              ScrollView(.horizontal, showsIndicators: false) {
                  LazyHStack(alignment: .top, spacing: Metrics.spacing) {
                      ForEach(items) { item in
@@ -1209,12 +1450,12 @@ index 8179838..cb69a4f 100644
 -                            PosterView(title: item.name, url: item.poster, caption: caption(item))
 -                        }
 -                        .posterButtonStyle()
-+                        TitleCard(title: PosterTitle(item), caption: caption(item)) { onOpen(item) }
++                        TitleCard(title: PosterTitle(item), caption: caption(item), showsSaved: false) { onOpen(item) }
                      }
                  }
                  .padding(.horizontal, Metrics.edge)
 diff --git a/Kino/Views/DetailView.swift b/Kino/Views/DetailView.swift
-index c419bc6..47ea5ec 100644
+index c419bc6..0b2cf62 100644
 --- a/Kino/Views/DetailView.swift
 +++ b/Kino/Views/DetailView.swift
 @@ -3,7 +3,7 @@ import SwiftUI
@@ -1226,10 +1467,13 @@ index c419bc6..47ea5ec 100644
      @EnvironmentObject var addons: AddonStore
      @EnvironmentObject var library: LibraryStore
      @EnvironmentObject var tmdb: TMDBStore
-@@ -17,33 +17,62 @@ struct DetailView: View {
+@@ -17,33 +17,59 @@ struct DetailView: View {
      @State private var tooEarly: (episode: Video, airs: String?)?
      @State private var similarOpened: MetaItem?
      @State private var person: Person?
++    /// Časť, ktorou sa zoznam začína: tá z katalógu epizód, inak tá, pri ktorej sa pokračuje. Určí sa len raz,
++    /// aby sa zoznam po návrate z prehrávača neposunul.
++    @State private var firstPart: (season: Int, episode: Int)?
 +    @State private var showsEarlier = false
 +    /// IMDb ID titulu z katalógu Sosáča.
 +    @State private var link: TitleLink?
@@ -1286,16 +1530,10 @@ index c419bc6..47ea5ec 100644
 +    private var activeSeason: Int {
 +        season ?? initialSeason ?? link?.season ?? resumeEpisode?.season ?? seasons.first(where: { $0 > 0 }) ?? seasons.first ?? 1
 +    }
-+    /// Časť, ktorou sa má zoznam začínať: tá z katalógu epizód, inak tá, pri ktorej sa pokračuje.
-+    private var firstEpisode: Int? {
-+        if let link, link.season == activeSeason { return link.episode }
-+        guard let v = resumeEpisode, (v.season ?? 1) == activeSeason else { return nil }
-+        return v.episodeNumber
-+    }
      private var episodes: [Video] {
          videos.filter { ($0.season ?? 1) == activeSeason }.sorted { $0.episodeNumber < $1.episodeNumber }
      }
-@@ -52,10 +81,14 @@ struct DetailView: View {
+@@ -52,10 +78,14 @@ struct DetailView: View {
          ScrollView {
              VStack(alignment: .leading, spacing: 40) {
                  header
@@ -1314,7 +1552,7 @@ index c419bc6..47ea5ec 100644
                  }
              }
              .padding(Metrics.edge)
-@@ -75,15 +108,39 @@ struct DetailView: View {
+@@ -75,15 +105,50 @@ struct DetailView: View {
          }
          .navigationDestination(item: $similarOpened) { DetailView(item: $0) }
          .navigationDestination(item: $person) { PersonView(person: $0) }
@@ -1335,6 +1573,7 @@ index c419bc6..47ea5ec 100644
 +        // Po návrate z prehrávača je titul už prepojený, stačí obnoviť údaje.
 +        if id.hasPrefix("tt") {
 +            if let m = await addons.meta(type: item.type, id: id) { meta = m }
++            chooseFirstPart()
 +            return
 +        }
 +        // Titul zo Sosáča: s IMDb ID má detail všetko ako ostatné filmy, bez neho aspoň to, čo vie Sosáč.
@@ -1352,14 +1591,24 @@ index c419bc6..47ea5ec 100644
 +        } else if let mine {
 +            meta = mine
 +        }
++        chooseFirstPart()
 +        linking = false
 +        if playsWhenLinked { play() }
++    }
++
++    private func chooseFirstPart() {
++        guard firstPart == nil, isSeries else { return }
++        if let s = link?.season, let e = link?.episode {
++            firstPart = (s, e)
++        } else if let v = resumeEpisode {
++            firstPart = (v.season ?? 1, v.episodeNumber)
++        }
 +    }
 +
      // MARK: Časti
  
      /// Pozadie nesmie ovplyvniť rozloženie (obrázok vo `fill` móde je väčší než obrazovka),
-@@ -151,7 +208,7 @@ struct DetailView: View {
+@@ -151,7 +216,7 @@ struct DetailView: View {
              }
              HStack(spacing: Metrics.spacing) {
                  Button { play() } label: {
@@ -1368,7 +1617,7 @@ index c419bc6..47ea5ec 100644
                  }
                  Button { library.toggle(listItem) } label: {
                      Label(library.contains(shown) ? "V zozname" : "Do zoznamu",
-@@ -164,9 +221,9 @@ struct DetailView: View {
+@@ -164,9 +229,9 @@ struct DetailView: View {
  
      private var infoLine: String {
          var parts: [String] = []
@@ -1376,11 +1625,11 @@ index c419bc6..47ea5ec 100644
 +        if let r = shown.releaseInfo ?? releaseYear.map(String.init) { parts.append(r) }
          if let r = shown.runtime { parts.append(r) }
 -        if let r = shown.imdbRating { parts.append("★ \(r)") }
-+        if let r = Rating.value(shown.imdbRating) { parts.append("★ " + Rating.text(r)) }
++        if let r = Rating.value(shown.imdbRating, isOwn: !shown.id.hasPrefix("tt")) { parts.append("★ " + Rating.text(r)) }
          if let g = shown.genres, !g.isEmpty { parts.append(g.prefix(3).joined(separator: ", ")) }
          return parts.joined(separator: "  ·  ")
      }
-@@ -177,7 +234,10 @@ struct DetailView: View {
+@@ -177,7 +242,10 @@ struct DetailView: View {
                  ScrollView(.horizontal, showsIndicators: false) {
                      HStack(spacing: 20) {
                          ForEach(seasons, id: \.self) { s in
@@ -1392,12 +1641,12 @@ index c419bc6..47ea5ec 100644
                                  .opacity(s == activeSeason ? 1 : 0.6)
                          }
                      }
-@@ -185,7 +245,13 @@ struct DetailView: View {
+@@ -185,7 +253,13 @@ struct DetailView: View {
                  }
              }
              let upcoming = Episodes.upcoming(in: episodes)
 -            ForEach(episodes) { ep in
-+            let parts = Episodes.split(episodes, from: firstEpisode)
++            let parts = Episodes.split(episodes, from: firstPart?.season == activeSeason ? firstPart?.episode : nil)
 +            if !parts.earlier.isEmpty && !showsEarlier {
 +                Button { showsEarlier = true } label: {
 +                    Label("Predchádzajúce časti (\(parts.earlier.count))", systemImage: "chevron.up")
@@ -1407,7 +1656,7 @@ index c419bc6..47ea5ec 100644
                  let waits = upcoming.keys.contains(ep.id)
                  let airs = upcoming[ep.id] ?? nil
                  Button { if waits { tooEarly = (ep, airs) } else { start(episode: ep) } } label: {
-@@ -233,12 +299,12 @@ struct DetailView: View {
+@@ -233,12 +307,12 @@ struct DetailView: View {
              if let v = resumeEpisode { return "Pokračovať S\(v.season ?? 1)E\(v.episodeNumber)" }
              return "Prehrať"
          }
@@ -1422,7 +1671,7 @@ index c419bc6..47ea5ec 100644
                let last = videos.first(where: { $0.id == p.videoId }) else { return nil }
          guard p.isWatched else { return last }
          guard let n = Episodes.next(afterSeason: last.season ?? 1, episode: last.episodeNumber, in: videos) else { return last }
-@@ -246,6 +312,9 @@ struct DetailView: View {
+@@ -246,6 +320,9 @@ struct DetailView: View {
      }
  
      private func play() {
@@ -1432,7 +1681,7 @@ index c419bc6..47ea5ec 100644
          if isSeries {
              if let v = resumeEpisode {
                  start(episode: v)
-@@ -254,15 +323,17 @@ struct DetailView: View {
+@@ -254,15 +331,17 @@ struct DetailView: View {
                  start(episode: first)
              }
          } else {
@@ -1555,10 +1804,16 @@ index 495cb29..687ecd9 100644
          if model.loading {
              ProgressView().frame(maxWidth: .infinity)
 diff --git a/Kino/Views/LibraryView.swift b/Kino/Views/LibraryView.swift
-index 47a90df..7822d5d 100644
+index 47a90df..5b9c7bb 100644
 --- a/Kino/Views/LibraryView.swift
 +++ b/Kino/Views/LibraryView.swift
-@@ -17,12 +17,12 @@ struct LibraryView: View {
+@@ -13,16 +13,17 @@ struct LibraryView: View {
+                 LazyVStack(alignment: .leading, spacing: 20) {
+                     ResumeRow(onPlay: { resume = $0.target }, onDetail: { opened = $0.meta })
+                     if library.watchlist.isEmpty {
+-                        Text("Zoznam je prázdny. Pridaj filmy a seriály z detailu.")
++                        Text("Zoznam je prázdny. Film alebo seriál doň pridáš podržaním plagátu alebo v detaile.")
++                            .multilineTextAlignment(.center)
                              .foregroundStyle(.secondary)
                              .frame(maxWidth: .infinity).padding(.top, 100)
                      } else {
@@ -1760,8 +2015,106 @@ index e3fbe2b..46697de 100644
              } label: {
                  Image(systemName: saved ? "bookmark.fill" : "bookmark")
                      .font(.callout.weight(.semibold))
+diff --git a/Kino/Views/SuggestionsView.swift b/Kino/Views/SuggestionsView.swift
+index d7d6916..ee02155 100644
+--- a/Kino/Views/SuggestionsView.swift
++++ b/Kino/Views/SuggestionsView.swift
+@@ -4,8 +4,13 @@ import SwiftUI
+ struct SuggestionsView: View {
+     @EnvironmentObject private var library: LibraryStore
+     @EnvironmentObject private var tmdb: TMDBStore
++    @EnvironmentObject private var addons: AddonStore
++    @Environment(WatchlistManager.self) private var watchlist
+     @Environment(\.scenePhase) private var phase
+     @StateObject private var model = RecommendationsModel()
++    @State private var hints = DubbingHints()
++    /// Tituly uložené odtiaľto; inak by plagát pod prstom zmizol.
++    @State private var savedHere = Set<String>()
+     @State private var wantsSeries = false
+     @State private var attempt = 0
+     @State private var opened: MetaItem?
+@@ -17,6 +22,10 @@ struct SuggestionsView: View {
+         let titles: [String], credential: String, active: Bool, attempt: Int
+     }
+ 
++    private struct HintsKey: Equatable {
++        let addons: [String], active: Bool
++    }
++
+     private func recent(movies: Bool) -> [RecommendationSeed] {
+         Recommendations.recent(Array(library.progress.values), movies: movies, hidden: library.hiddenSeeds)
+     }
+@@ -29,6 +38,10 @@ struct SuggestionsView: View {
+ 
+         NavigationStack {
+             page(seeds, showsSeries: showsSeries, both: !films.isEmpty && !series.isEmpty)
++                // Patrí na stránku, nie na celú záložku: počas pozerania filmu sa nič zisťovať nemá.
++                .task(id: HintsKey(addons: addons.addons.map(\.id), active: phase == .active)) {
++                    if phase == .active { await hints.run(addons: addons.addons) }
++                }
+                 #if os(tvOS)
+                 .navigationTitle("")
+                 #else
+@@ -90,7 +103,9 @@ struct SuggestionsView: View {
+ 
+     private func sections(_ seeds: [RecommendationSeed]) -> [Suggestions] {
+         let known = KnownTitles(ids: library.knownTitles, progress: Array(library.progress.values), watchlist: library.watchlist)
+-        return Recommendations.sections(seeds, known: known) { model.titles($0) }
++        return Recommendations.sections(seeds, known: known, keeps: {
++            savedHere.contains($0.id) && !watchlist.marks(for: PosterTitle($0)).isWatched
++        }) { model.titles($0) }
+     }
+ 
+     // MARK: Jeden film a návrhy pod ním
+@@ -102,10 +117,7 @@ struct SuggestionsView: View {
+                 ScrollView(.horizontal, showsIndicators: false) {
+                     LazyHStack(alignment: .top, spacing: Metrics.spacing) {
+                         ForEach(titles) { t in
+-                            Button { open(t) } label: {
+-                                PosterView(title: t.title, url: t.poster, caption: t.year.map(String.init))
+-                            }
+-                            .posterButtonStyle()
++                            SuggestionCard(title: t, hints: hints, onSave: { savedHere.insert(t.id) }) { open(t) }
+                         }
+                     }
+                     .padding(.horizontal, Metrics.edge)
+@@ -171,16 +183,32 @@ struct SuggestionsView: View {
+ 
+     private func open(_ t: RecommendedTitle) {
+         if let id = t.imdbID {
+-            opened = MetaItem(id: id, type: t.isMovie ? "movie" : "series", name: t.title, poster: t.poster)
++            var item = MetaItem(id: id, type: t.isMovie ? "movie" : "series", name: t.title, poster: t.poster)
++            item.releaseInfo = t.year.map(String.init)
++            opened = item
+             return
+         }
+         guard !resolving else { return }
+         resolving = true
+         Task {
+-            let meta = await TMDBClient.resolve(id: t.tmdbID, isMovie: t.isMovie, name: t.title, poster: t.poster,
++            let meta = await TMDBClient.resolve(id: t.tmdbID, isMovie: t.isMovie, name: t.title, poster: t.poster, year: t.year,
+                                                 credential: tmdb.credential)
+             resolving = false
+             if let meta { opened = meta } else { notFound = true }
+         }
+     }
+ }
++
++/// Jeden návrh. Dabing si číta sám, aby sa pri každom zistenom neprekresľovala celá stránka.
++private struct SuggestionCard: View {
++    let title: RecommendedTitle
++    let hints: DubbingHints
++    let onSave: () -> Void
++    let onOpen: () -> Void
++
++    var body: some View {
++        TitleCard(title: PosterTitle(title), caption: title.caption(dubbing: hints.caption(title.imdbID)), onSave: onSave, onOpen: onOpen)
++            .onAppear { hints.show(title) }
++            .onDisappear { hints.hide(title) }
++    }
++}
 diff --git a/Kino/Views/VLCPlayerView.swift b/Kino/Views/VLCPlayerView.swift
-index 0fc3eb2..2efbeb9 100644
+index 0fc3eb2..cf3a2c3 100644
 --- a/Kino/Views/VLCPlayerView.swift
 +++ b/Kino/Views/VLCPlayerView.swift
 @@ -15,9 +15,13 @@ struct VLCPlayerView: View {
@@ -1805,7 +2158,15 @@ index 0fc3eb2..2efbeb9 100644
          vlc.seek(by: Double(seconds))
          // Rýchle ťuknutia rovnakým smerom sa sčítavajú, zmena smeru začína odznova.
          skipTotal = (skipTotal > 0) == (seconds > 0) ? skipTotal + seconds : seconds
-@@ -750,6 +758,7 @@ struct VLCPlayerView: View {
+@@ -630,6 +638,7 @@ struct VLCPlayerView: View {
+             Slider(value: Binding(get: { min(shown, max(vlc.duration, 1)) },
+                                   set: { if scrubbing { scrubTarget = $0 } else { vlc.seek(to: $0) } }),
+                    in: 0...max(vlc.duration, 1)) { editing in
++                onTouched()
+                 if editing {
+                     scrubTarget = vlc.position
+                     scrubbing = true
+@@ -750,6 +759,7 @@ struct VLCPlayerView: View {
      }
  
      private func showControls(focusing id: PlayerFocus = .play) {
@@ -1813,7 +2174,7 @@ index 0fc3eb2..2efbeb9 100644
          if !controlsVisible {
              controlsVisible = true
              DispatchQueue.main.async { focus = id }
-@@ -758,6 +767,7 @@ struct VLCPlayerView: View {
+@@ -758,6 +768,7 @@ struct VLCPlayerView: View {
      }
  
      private func toggleControls() {
@@ -1822,10 +2183,10 @@ index 0fc3eb2..2efbeb9 100644
              controlsVisible = false
              hideTask?.cancel()
 diff --git a/Kino/Watchlist.swift b/Kino/Watchlist.swift
-index aa6a809..e06c3f2 100644
+index aa6a809..9142b90 100644
 --- a/Kino/Watchlist.swift
 +++ b/Kino/Watchlist.swift
-@@ -2,55 +2,122 @@ import Foundation
+@@ -2,55 +2,124 @@ import Foundation
  import Combine
  import Observation
  
@@ -1918,7 +2279,9 @@ index aa6a809..e06c3f2 100644
 +        for start in stride(from: 0, to: todo.count, by: 5) {
 +            let found = await withTaskGroup(of: [String: String].self) { group in
 +                for id in todo[start..<min(start + 5, todo.count)] { group.addTask { await TMDBClient.tmdbKey(imdbID: id, credential: credential) } }
-+                return await group.reduce(into: [:]) { $0.merge($1) { a, _ in a } }
++                var found: [String: String] = [:]
++                for await f in group { found.merge(f) { a, _ in a } }
++                return found
 +            }
 +            if Task.isCancelled { return }
 +            TitleIDs.shared.remember(found)
