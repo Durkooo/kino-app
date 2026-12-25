@@ -29,6 +29,7 @@ Zadanie „vylepši triedenie“ + „sprav všetky návrhy“ (desať návrhov)
 - **Build A** `df3f984`: triedenie zdrojov a odhad kvality. Oba archívy (iOS, tvOS) úspešné.
 - **Build B** `5ffbf3f`: ostatných deväť návrhov. Oba archívy úspešné, bez chýb a varovaní.
 - **Build C** `15f92dd`: „Daj na začiatok platformy všetky“ – platformy úplne hore na Domove a medzi nimi prvá dlaždica „Všetky“.
+  Oba archívy úspešné, bez chýb a varovaní.
 
 Čaká sa na skúsenosti zo zariadení (najmä dlhé podržanie plagátu a katalógy na Apple TV).
 
