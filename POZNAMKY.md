@@ -26,8 +26,10 @@ a ten ide do TestFlightu. Text `[ci skip]` v správe commitu build nespustí.
 
 Zadanie „vylepši triedenie“ + „sprav všetky návrhy“ (desať návrhov) je hotové a nahraté na `main`:
 
-- **Build A** `df3f984`: triedenie zdrojov a odhad kvality.
-- **Build B** `5ffbf3f`: ostatných deväť návrhov. Stav buildu overiť cez `build.sh 5ffbf3f` (oba archívy).
+- **Build A** `df3f984`: triedenie zdrojov a odhad kvality. Oba archívy (iOS, tvOS) úspešné.
+- **Build B** `5ffbf3f`: ostatných deväť návrhov. Oba archívy úspešné, bez chýb a varovaní.
+
+Čaká sa na skúsenosti zo zariadení (najmä dlhé podržanie plagátu a katalógy na Apple TV).
 
 Na zariadení sa odtiaľto nedá overiť: vzhľad, fokus a dlhé podržanie na Apple TV, skutočné odpovede TMDB a Webshare.
 
