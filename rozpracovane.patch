@@ -22,10 +22,10 @@ index 9b65855..6109a1c 100644
      /// Pod plagát v Mojom zozname.
 diff --git a/Kino/GenrePictures.swift b/Kino/GenrePictures.swift
 new file mode 100644
-index 0000000..8e77f64
+index 0000000..61acf74
 --- /dev/null
 +++ b/Kino/GenrePictures.swift
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,84 @@
 +import Foundation
 +import Observation
 +
@@ -41,7 +41,7 @@ index 0000000..8e77f64
 +    }
 +
 +    private var saved: [String: Saved] = [:]
-+    @ObservationIgnored private var running = false
++    @ObservationIgnored private var running: [String: Task<Void, Never>] = [:]
 +    @ObservationIgnored private let file: URL?
 +
 +    nonisolated static var cacheFile: URL? {
@@ -59,13 +59,19 @@ index 0000000..8e77f64
 +        saved[Self.key(isMovie)]?.paths[genre].flatMap { URL(string: "https://image.tmdb.org/t/p/w780\($0)") }
 +    }
 +
++    /// Dokončí sa, aj keď sa výber žánru medzitým zavrie alebo prepne na druhý typ.
 +    func load(isMovie: Bool, credential: String, now: Date = Date()) async {
-+        let key = Self.key(isMovie), genres = Genres.all(isMovie: isMovie)
++        let key = Self.key(isMovie)
 +        if let s = saved[key], now.timeIntervalSince(s.made) < 7 * 86_400 { return }
-+        guard !credential.isEmpty, !running else { return }
-+        running = true
-+        defer { running = false }
++        guard !credential.isEmpty else { return }
++        if let task = running[key] { return await task.value }
++        let task = Task { await fetch(key, genres: Genres.all(isMovie: isMovie), credential: credential, now: now) }
++        running[key] = task
++        await task.value
++        running[key] = nil
++    }
 +
++    private func fetch(_ key: String, genres: [Genre], credential: String, now: Date) async {
 +        var found: [Int: [TMDBItem]] = [:]
 +        await withTaskGroup(of: (Int, [TMDBItem]?).self) { group in
 +            func ask(_ g: Genre) {
@@ -83,7 +89,7 @@ index 0000000..8e77f64
 +                if let g = waiting.popFirst() { ask(g) }
 +            }
 +        }
-+        guard !Task.isCancelled, !found.isEmpty else { return }
++        guard !found.isEmpty else { return }
 +        // Čo sa nepodarilo, ostane z minula a nabudúce sa skúsi znova.
 +        let paths = (saved[key]?.paths ?? [:]).merging(Self.choose(found, genres: genres)) { $1 }
 +        saved[key] = Saved(made: found.count == genres.count ? now : .distantPast, paths: paths)
@@ -961,7 +967,7 @@ index cc3c772..bbad1ae 100644
  
  @MainActor
 diff --git a/Kino/TMDB.swift b/Kino/TMDB.swift
-index da57ad1..a3593dd 100644
+index da57ad1..91b8ca0 100644
 --- a/Kino/TMDB.swift
 +++ b/Kino/TMDB.swift
 @@ -9,6 +9,7 @@ struct TMDBItem: Decodable, Identifiable, Hashable {
@@ -1008,7 +1014,7 @@ index da57ad1..a3593dd 100644
      }
  
      /// Pevný zoznam platforiem (TMDB watch provider ID), nech tam nie je balast z regiónu.
-@@ -206,30 +214,43 @@ final class DiscoverModel: ObservableObject {
+@@ -206,30 +214,45 @@ final class DiscoverModel: ObservableObject {
          StreamingPlatform(id: 1899, name: "Max"),
          StreamingPlatform(id: 119, name: "Prime Video"),
          StreamingPlatform(id: 350, name: "Apple TV+"),
@@ -1047,6 +1053,8 @@ index da57ad1..a3593dd 100644
 +
      var credential = ""
      var region = "SK"
++    /// Telka má objavovanie na Domove stále, iPhone až po výbere platformy alebo žánru.
++    var fillsHome = true
  
      private var page = 0
      private var totalPages = 1
@@ -1056,7 +1064,7 @@ index da57ad1..a3593dd 100644
      private var loadingGen: Int?
  
      private var kind: String { isMovie ? "movie" : "tv" }
-@@ -239,28 +260,47 @@ final class DiscoverModel: ObservableObject {
+@@ -239,28 +262,47 @@ final class DiscoverModel: ObservableObject {
      func setType(_ movie: Bool) async {
          guard movie != isMovie else { return }
          isMovie = movie
@@ -1083,9 +1091,12 @@ index da57ad1..a3593dd 100644
 +        guard id != provider || leaves || (results.isEmpty && !loading) else { return }
          provider = id
 +        if leaves { browsing = false }
-+        await reload()
-+    }
-+
+         await reload()
+     }
+ 
+-    func toggleGenre(_ id: Int) async {
+-        // Vždy jediný žáner: nový výber nahradí predchádzajúci, opätovné kliknutie ho zruší.
+-        selectedGenres = selectedGenres.contains(id) ? [] : [id]
 +    /// - Parameter id: nil = všetky žánre
 +    func setGenre(_ id: Int?) async {
 +        guard id != genre || browsing || (results.isEmpty && !loading) else { return }
@@ -1094,19 +1105,16 @@ index da57ad1..a3593dd 100644
          await reload()
      }
  
--    func toggleGenre(_ id: Int) async {
--        // Vždy jediný žáner: nový výber nahradí predchádzajúci, opätovné kliknutie ho zruší.
--        selectedGenres = selectedGenres.contains(id) ? [] : [id]
+-    func clearGenres() async {
+-        selectedGenres = []
 +    /// Žáner aj typ naraz (iPhone). Bez žánru sú to všetky filmy alebo seriály.
 +    func pick(genre id: Int?, movies: Bool) async {
 +        isMovie = movies
 +        genre = id
 +        browsing = id == nil
-         await reload()
-     }
- 
--    func clearGenres() async {
--        selectedGenres = []
++        await reload()
++    }
++
 +    /// Späť na Domov.
 +    func close() async {
 +        provider = nil
@@ -1115,7 +1123,7 @@ index da57ad1..a3593dd 100644
          await reload()
      }
  
-@@ -270,19 +310,34 @@ final class DiscoverModel: ObservableObject {
+@@ -270,19 +312,34 @@ final class DiscoverModel: ObservableObject {
      }
  
      func setSort(_ s: Sort) async {
@@ -1157,7 +1165,19 @@ index da57ad1..a3593dd 100644
      }
  
      func reload() async {
-@@ -339,24 +394,21 @@ final class DiscoverModel: ObservableObject {
+@@ -294,6 +351,11 @@ final class DiscoverModel: ObservableObject {
+         langIndex = 0
+         results = []
+         error = nil
++        guard fillsHome || isList else {
++            // Nový výber sa začína filmami.
++            isMovie = true
++            return
++        }
+         await fetchNext(gen)
+     }
+ 
+@@ -339,24 +401,21 @@ final class DiscoverModel: ObservableObject {
              "language": "sk-SK",
              "include_adult": "false",
              "page": String(page + 1),
@@ -1185,7 +1205,13 @@ index da57ad1..a3593dd 100644
          if let p = provider {
              q["with_watch_providers"] = String(p)
              q["watch_region"] = region
-@@ -373,15 +425,11 @@ final class DiscoverModel: ObservableObject {
+@@ -368,20 +427,17 @@ final class DiscoverModel: ObservableObject {
+             guard gen == generation else { return nil }
+             page = r.page
+             totalPages = min(r.totalPages, 500)
++            if error != nil { error = nil }
+             var seen = Set(results.map(\.id))
+             let fresh = r.results.compactMap(\.value).filter { $0.posterPath != nil && seen.insert($0.id).inserted }
              results += fresh
              return fresh.count
          } catch {
@@ -1270,7 +1296,7 @@ index 0000000..fcc41ae
 +    }
 +}
 diff --git a/Kino/Views/Components.swift b/Kino/Views/Components.swift
-index 4b17538..3643026 100644
+index 4b17538..19dd13c 100644
 --- a/Kino/Views/Components.swift
 +++ b/Kino/Views/Components.swift
 @@ -10,6 +10,9 @@ enum Metrics {
@@ -1293,7 +1319,68 @@ index 4b17538..3643026 100644
      #endif
  }
  
-@@ -237,7 +243,7 @@ struct RemoveButton: View {
+@@ -93,13 +99,7 @@ struct PosterView: View {
+                 }
+             }
+             .frame(width: Metrics.posterW, height: Metrics.posterH)
+-            .overlay(alignment: .topLeading) {
+-                HStack(spacing: 6) {
+-                    if marks.isWatched { mark("checkmark", .green, "Pozreté") }
+-                    if marks.isSaved { mark("bookmark.fill", .yellow, "V zozname") }
+-                }
+-                .padding(8)
+-            }
++            .overlay(alignment: .topLeading) { MarkRow(marks: marks).padding(8) }
+             .overlay(alignment: .bottomTrailing) {
+                 if let rating {
+                     Text("★ \(rating)")
+@@ -122,15 +122,6 @@ struct PosterView: View {
+             .frame(width: Metrics.posterW, alignment: .leading)
+         }
+     }
+-
+-    private func mark(_ icon: String, _ color: Color, _ label: String) -> some View {
+-        Image(systemName: icon)
+-            .font(.caption.weight(.bold))
+-            .foregroundStyle(color)
+-            .frame(width: Metrics.mark, height: Metrics.mark)
+-            .background(.black.opacity(0.7), in: Circle())
+-            .accessibilityLabel(label)
+-    }
+ }
+ 
+ /// Plagát titulu so značkami: ťuknutie otvorí detail, podržanie ponúkne uloženie do zoznamu.
+@@ -143,28 +134,14 @@ struct TitleCard: View {
+     let onOpen: () -> Void
+ 
+     @Environment(WatchlistManager.self) private var watchlist
+-    @EnvironmentObject private var tmdb: TMDBStore
+-    @EnvironmentObject private var addons: AddonStore
+ 
+     var body: some View {
+         let marks = watchlist.marks(for: title)
+-        Button(action: onOpen) {
++        TitleButton(title: title, onSave: onSave, action: onOpen) {
+             PosterView(title: title.name, url: title.poster, caption: caption,
+                        marks: PosterMarks(isWatched: marks.isWatched, isSaved: marks.isSaved && showsSaved), rating: title.ratingText)
+         }
+         .posterButtonStyle()
+-        .contextMenu {
+-            Button {
+-                if !marks.isSaved { onSave() }
+-                Task { await watchlist.set(title, saved: !marks.isSaved, credential: tmdb.credential, addons: addons) }
+-            } label: {
+-                if marks.isSaved {
+-                    Label("Odstrániť zo zoznamu", systemImage: "bookmark.slash")
+-                } else {
+-                    Label("Uložiť do zoznamu", systemImage: "bookmark")
+-                }
+-            }
+-        }
+     }
+ }
+ 
+@@ -237,7 +214,7 @@ struct RemoveButton: View {
  }
  #endif
  
@@ -1302,7 +1389,7 @@ index 4b17538..3643026 100644
  struct Chip: View {
      let title: String
      let selected: Bool
-@@ -250,27 +256,27 @@ struct Chip: View {
+@@ -250,27 +227,27 @@ struct Chip: View {
      }
  
      var body: some View {
@@ -1341,8 +1428,114 @@ index 4b17538..3643026 100644
      }
  }
  
+@@ -340,18 +317,15 @@ struct ResumeRow: View {
+ 
+     private func card(_ item: ResumeItem) -> some View {
+         ZStack(alignment: .topTrailing) {
+-            Button { onPlay(item) } label: {
++            HoldButton(name: item.target.title, menu: [
++                HoldItem(name: "Prehrať", icon: "play.fill") { onPlay(item) },
++                HoldItem(name: "Detail", icon: "info.circle") { onDetail(item) },
++                HoldItem(name: "Odstrániť z pokračovania", icon: "xmark.circle", isDestructive: true) { remove(item) },
++            ], action: { onPlay(item) }) {
+                 PosterView(title: item.target.title, url: item.target.poster,
+                            progress: item.fraction, caption: item.caption)
+             }
+             .posterButtonStyle()
+-            .contextMenu {
+-                Button { onPlay(item) } label: { Label("Prehrať", systemImage: "play.fill") }
+-                Button { onDetail(item) } label: { Label("Detail", systemImage: "info.circle") }
+-                Button(role: .destructive) { remove(item) } label: {
+-                    Label("Odstrániť z pokračovania", systemImage: "xmark.circle")
+-                }
+-            }
+             #if !os(tvOS)
+             RemoveButton(label: "Odstrániť \(item.target.title) z pokračovania") { asked = item }
+             #endif
+@@ -363,81 +337,6 @@ struct ResumeRow: View {
+     }
+ }
+ 
+-/// „Nové časti“ seriálov zo zoznamu a tých, ktoré pozeráš.
+-struct NewEpisodesRow: View {
+-    let onOpen: (NewEpisodeItem) -> Void
+-    @EnvironmentObject private var model: NewEpisodesModel
+-    @EnvironmentObject private var library: LibraryStore
+-
+-    private var items: [NewEpisodeItem] {
+-        NewEpisodes.items(from: model.news, watched: library.watchedIDs.union(model.hidden),
+-                          offered: Set(library.continueWatching.map(\.target.videoId)))
+-    }
+-
+-    var body: some View {
+-        let items = items
+-        if !items.isEmpty {
+-            VStack(alignment: .leading, spacing: 0) {
+-                Text("Nové časti")
+-                    .font(.title3.bold())
+-                    .padding(.leading, Metrics.edge)
+-                ScrollView(.horizontal, showsIndicators: false) {
+-                    LazyHStack(alignment: .top, spacing: Metrics.spacing) {
+-                        ForEach(items) { item in
+-                            Button { onOpen(item) } label: {
+-                                PosterView(title: item.meta.name, url: item.meta.poster, caption: item.caption)
+-                            }
+-                            .posterButtonStyle()
+-                            .contextMenu {
+-                                Button { onOpen(item) } label: { Label("Detail", systemImage: "info.circle") }
+-                                Button(role: .destructive) { model.hide(item) } label: {
+-                                    Label("Skryť tieto časti", systemImage: "eye.slash")
+-                                }
+-                            }
+-                        }
+-                    }
+-                    .padding(.horizontal, Metrics.edge)
+-                    .padding(.vertical, Metrics.spacing)
+-                }
+-            }
+-        }
+-    }
+-}
+-
+-/// „Pribudol dabing“: filmy z Môjho zoznamu, ktoré sa medzičasom objavili po slovensky alebo česky.
+-struct DubbedRow: View {
+-    let onOpen: (MetaItem) -> Void
+-    @EnvironmentObject private var watch: DubbingWatch
+-    @EnvironmentObject private var library: LibraryStore
+-
+-    var body: some View {
+-        let films = Dubbing.news(library.watchlist, records: watch.records, watched: library.watchedIDs)
+-        if !films.isEmpty {
+-            VStack(alignment: .leading, spacing: 0) {
+-                Text("Pribudol dabing")
+-                    .font(.title3.bold())
+-                    .padding(.leading, Metrics.edge)
+-                ScrollView(.horizontal, showsIndicators: false) {
+-                    LazyHStack(alignment: .top, spacing: Metrics.spacing) {
+-                        ForEach(films) { f in
+-                            Button { onOpen(f.meta) } label: {
+-                                PosterView(title: f.meta.name, url: f.meta.poster, caption: f.caption)
+-                            }
+-                            .posterButtonStyle()
+-                            .contextMenu {
+-                                Button { onOpen(f.meta) } label: { Label("Detail", systemImage: "info.circle") }
+-                                Button(role: .destructive) { watch.hide(f.id) } label: { Label("Skryť", systemImage: "eye.slash") }
+-                            }
+-                        }
+-                    }
+-                    .padding(.horizontal, Metrics.edge)
+-                    .padding(.vertical, Metrics.spacing)
+-                }
+-            }
+-        }
+-    }
+-}
+-
+ /// Kým je otvorený Domov, zisťuje dabing nepozretých filmov z Môjho zoznamu. Patrí na celú obrazovku:
+ /// samotný riadok systém pri rolovaní nadol uvoľní a hľadanie by sa prerušilo.
+ private struct DubbingRefresh: ViewModifier {
 diff --git a/Kino/Views/DetailView.swift b/Kino/Views/DetailView.swift
-index 1585e35..cc381e4 100644
+index 1585e35..de434fa 100644
 --- a/Kino/Views/DetailView.swift
 +++ b/Kino/Views/DetailView.swift
 @@ -1,9 +1,28 @@
@@ -1383,7 +1576,7 @@ index 1585e35..cc381e4 100644
      /// Neodvysielaná časť, na ktorú si klikol.
      @State private var tooEarly: (episode: Video, airs: String?)?
      @State private var similarOpened: MetaItem?
-@@ -25,16 +44,25 @@ struct DetailView: View {
+@@ -25,16 +44,27 @@ struct DetailView: View {
      @State private var link: TitleLink?
      /// Ešte sa zisťuje, či titul zo Sosáča má IMDb ID.
      @State private var linking: Bool
@@ -1394,13 +1587,15 @@ index 1585e35..cc381e4 100644
 +    /// Addon už odpovedal, takže je jasné, aké má seriál časti.
 +    @State private var isLoaded = false
 +    @State private var waiting: Waiting?
-+    /// Čo pustí hlavné tlačidlo.
++    /// Čo pustí hlavné tlačidlo a pre ktorý film alebo časť sa to zistilo.
 +    @State private var sources = Sources.unknown
++    @State private var searched: PlaybackTarget?
 +    @State private var tint = StageTint.neutral
 +    @State private var showsWholeText = false
 +    #if os(tvOS)
 +    private enum Spot: Hashable { case play, start, sources, list }
 +    @FocusState private var focused: Spot?
++    @State private var scrolled = ScrollSpot()
      #endif
  
 -    init(item: MetaItem, part: (season: Int, episode: Int)? = nil) {
@@ -1414,7 +1609,7 @@ index 1585e35..cc381e4 100644
      }
  
      private var id: String { link?.imdb ?? item.id }
-@@ -64,7 +92,16 @@ struct DetailView: View {
+@@ -64,7 +94,16 @@ struct DetailView: View {
          m.releaseInfo = m.releaseInfo ?? releaseYear.map(String.init)
          return m
      }
@@ -1431,7 +1626,7 @@ index 1585e35..cc381e4 100644
  
      private var seasons: [Int] { Set(videos.compactMap(\.season)).sorted() }
      private var activeSeason: Int {
-@@ -76,49 +113,39 @@ struct DetailView: View {
+@@ -76,49 +115,39 @@ struct DetailView: View {
      }
  
      var body: some View {
@@ -1505,7 +1700,7 @@ index 1585e35..cc381e4 100644
              return
          }
          // Titul zo Sosáča: s IMDb ID má detail všetko ako ostatné filmy, bez neho aspoň to, čo vie Sosáč.
-@@ -138,7 +165,17 @@ struct DetailView: View {
+@@ -138,7 +167,17 @@ struct DetailView: View {
          }
          chooseFirstPart()
          linking = false
@@ -1524,7 +1719,7 @@ index 1585e35..cc381e4 100644
      }
  
      private func chooseFirstPart() {
-@@ -152,150 +189,300 @@ struct DetailView: View {
+@@ -152,151 +191,326 @@ struct DetailView: View {
          }
      }
  
@@ -1551,12 +1746,17 @@ index 1585e35..cc381e4 100644
 +    }
 +
 +    private func findSources() async {
-+        sources = .unknown
-+        guard let wanted = searchTarget else { return }
++        let wanted = searchTarget
++        // Po návrate z prehrávača ostáva, čo sa už našlo, kým sa to neoverí znova.
++        if searched != wanted {
++            searched = wanted
++            sources = .unknown
++        }
++        guard let wanted else { return }
 +        // Kto detail len preletí, nemusí addony zaťažovať.
 +        try? await Task.sleep(nanoseconds: 400_000_000)
 +        guard !Task.isCancelled else { return }
-+        sources = .searching
++        if !isSourceKnown { sources = .searching }
 +        let hint = library.sourceHint(for: wanted)
 +        let search = SourceSearches.shared.search(for: wanted, addons: addons)
 +        for await _ in search.changes() {
@@ -1567,6 +1767,11 @@ index 1585e35..cc381e4 100644
 +        guard !Task.isCancelled, search.isDone, search.streams.pick(like: hint) == nil else { return }
 +        let s = search.streams
 +        sources = s.items.isEmpty && s.unsure.isEmpty && s.others.isEmpty ? .none : .others
++    }
++
++    private var isSourceKnown: Bool {
++        if case .unknown = sources { return false }
++        return true
 +    }
 +
 +    private var sourceText: String {
@@ -1593,9 +1798,9 @@ index 1585e35..cc381e4 100644
 +            ScrollViewReader { proxy in
 +                ScrollView(.vertical, showsIndicators: false) {
 +                    VStack(alignment: .leading, spacing: 0) {
-+                        hero { withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo("hero", anchor: .top) } }
++                        hero { showHero(proxy) }
 +                            .id("hero")
-+                        sections
++                        sections(Self.edge)
 +                            .padding(.top, 60)
 +                            .padding(.bottom, 70)
 +                            .frame(maxWidth: .infinity, minHeight: 369, alignment: .topLeading)
@@ -1610,8 +1815,10 @@ index 1585e35..cc381e4 100644
                      }
 -                    .frame(width: geo.size.width, height: geo.size.height)
 -                    .clipped()
++                    .tracksScroll(scrolled, in: Self.space)
                  }
 -                Rectangle().fill(.black.opacity(0.7))
++                .coordinateSpace(.named(Self.space))
              }
 -            .frame(width: geo.size.width, height: geo.size.height)
          }
@@ -1633,6 +1840,17 @@ index 1585e35..cc381e4 100644
 -                HStack(alignment: .top, spacing: 40) { posterImage(width: 240); details }
 -            } else {
 -                VStack(alignment: .leading, spacing: 20) { posterImage(width: poster); details }
++    private static let space = "detail"
++
++    /// K tlačidlám patrí celý obrázok. Keď ich ešte nevidno, posúva systém a treba počkať, kým skončí.
++    private func showHero(_ proxy: ScrollViewProxy) {
++        Task {
++            if scrolled.y > 600 { try? await Task.sleep(nanoseconds: 450_000_000) }
++            guard focused != nil, scrolled.y > 1 else { return }
++            withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo("hero", anchor: .top) }
++        }
++    }
++
 +    private func hero(onFocus: @escaping () -> Void) -> some View {
 +        VStack(alignment: .leading, spacing: 27) {
 +            VStack(alignment: .leading, spacing: 4) {
@@ -1649,12 +1867,12 @@ index 1585e35..cc381e4 100644
 +                    .lineSpacing(7)
 +                    .lineLimit(secondName == nil ? 4 : 3)
 +                    .frame(width: 900, alignment: .leading)
-             }
--            #endif
++            }
 +            Label(sourceText, systemImage: "speaker.wave.2.fill")
 +                .font(.system(size: 28.5, weight: .semibold))
 +                .foregroundStyle(Color.gold)
 +                .lineLimit(1)
++                .opacity(isSourceKnown ? 1 : 0)
 +            Spacer(minLength: 0)
 +            HStack(spacing: 24) {
 +                Button { play() } label: {
@@ -1675,7 +1893,10 @@ index 1585e35..cc381e4 100644
 +                }
 +                .buttonStyle(StageButtonStyle(onFocus: onFocus))
 +                .focused($focused, equals: .list)
-+            }
+             }
+-            #endif
++            // Cez celú šírku, aby sa k tlačidlám dalo vrátiť aj z posledného podobného filmu.
++            .frame(maxWidth: .infinity, alignment: .leading)
 +            .defaultFocus($focused, .play)
 +            .focusSection()
          }
@@ -1713,7 +1934,7 @@ index 1585e35..cc381e4 100644
 +                            .padding(.horizontal, Self.edge + place.side)
 +                            .padding(.top, height - 204)
 +                    }
-+                    sections
++                    sections(Self.edge + place.side)
 +                }
 +                .padding(.bottom, place.bottom + 30)
 +            }
@@ -1803,22 +2024,23 @@ index 1585e35..cc381e4 100644
 -        if let r = Rating.value(shown.imdbRating, isOwn: !shown.id.hasPrefix("tt")) { parts.append("★ " + Rating.text(r)) }
 -        if let g = shown.genres, !g.isEmpty { parts.append(g.prefix(3).joined(separator: ", ")) }
 -        return parts.joined(separator: "  ·  ")
-+    private var sections: some View {
++    private func sections(_ edge: CGFloat) -> some View {
 +        VStack(alignment: .leading, spacing: Metrics.spacing) {
 +            if linking {
 +                ProgressView().frame(maxWidth: .infinity)
 +            } else {
-+                if isSeries { episodeSection }
++                if isSeries { episodeSection(edge) }
 +                if shown.type == "movie" {
-+                    SimilarMoviesSection(imdbID: id, edge: Self.edge) { similarOpened = $0 }
++                    SimilarMoviesSection(imdbID: id, edge: edge) { similarOpened = $0 }
 +                }
-+                PeopleSection(imdbID: id, edge: Self.edge) { person = $0 }
++                PeopleSection(imdbID: id, edge: edge) { person = $0 }
 +            }
 +        }
      }
  
-     private var episodeSection: some View {
+-    private var episodeSection: some View {
 -        VStack(alignment: .leading, spacing: 20) {
++    private func episodeSection(_ edge: CGFloat) -> some View {
 +        VStack(alignment: .leading, spacing: Metrics.rowSpacing) {
              if seasons.count > 1 {
 -                ScrollView(.horizontal, showsIndicators: false) {
@@ -1829,7 +2051,7 @@ index 1585e35..cc381e4 100644
 -                                showsEarlier = false
 -                            }
 -                                .opacity(s == activeSeason ? 1 : 0.6)
-+                ChipRow(edge: Self.edge) {
++                ChipRow(edge: edge) {
 +                    ForEach(seasons, id: \.self) { s in
 +                        Chip(s == 0 ? "Špeciály" : "Séria \(s)", selected: s == activeSeason) {
 +                            season = s
@@ -1882,20 +2104,27 @@ index 1585e35..cc381e4 100644
 -                        } else if let p = library.progress[ep.id], p.position > 30 {
 -                            ProgressView(value: p.fraction).frame(width: Metrics.thumbW / 2)
 -                        }
-+            .padding(.horizontal, Self.edge)
++            .padding(.horizontal, edge)
 +        }
 +    }
 +
 +    /// Klik časť hneď pustí, podržanie ponúkne výber zdroja.
 +    private func row(_ ep: Video, waits: Bool, airs: String?) -> some View {
-+        Button { if waits { tooEarly = (ep, airs) } else { start(episode: ep) } } label: {
++        var menu = [HoldItem(name: "Prehrať", icon: "play.fill") { start(episode: ep) }]
++        if library.resumePosition(for: ep.id) > 0 {
++            menu.append(HoldItem(name: "Od začiatku", icon: "arrow.counterclockwise") { start(episode: ep, fromStart: true) })
++        }
++        menu.append(HoldItem(name: "Vybrať zdroj", icon: "list.bullet") { start(episode: ep, autoplay: false) })
++        return HoldButton(name: "\(ep.episodeNumber). \(ep.displayTitle)", menu: menu,
++                          action: { if waits { tooEarly = (ep, airs) } else { start(episode: ep) } }) {
 +            HStack(spacing: Metrics.spacing) {
 +                AsyncImage(url: ep.thumbnail.flatMap(URL.init(string:))) { phase in
 +                    if case .success(let img) = phase {
 +                        img.resizable().aspectRatio(contentMode: .fill)
 +                    } else {
 +                        Color.white.opacity(0.12)
-+                    }
+                     }
+-                    .frame(maxWidth: .infinity, alignment: .leading)
 +                }
 +                .frame(width: Metrics.thumbW, height: Metrics.thumbH)
 +                .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -1907,8 +2136,7 @@ index 1585e35..cc381e4 100644
 +                        Label(airLabel(airs), systemImage: "calendar").font(.caption).foregroundStyle(.secondary)
 +                    } else if let o = ep.overview {
 +                        Text(o).font(.caption).lineLimit(2).foregroundStyle(.secondary)
-                     }
--                    .frame(maxWidth: .infinity, alignment: .leading)
++                    }
 +                }
 +                .multilineTextAlignment(.leading)
 +                Spacer(minLength: 0)
@@ -1919,18 +2147,12 @@ index 1585e35..cc381e4 100644
                  }
              }
 +            .frame(maxWidth: .infinity, alignment: .leading)
-+        }
-+        .buttonStyle(EpisodeRowStyle())
-+        .contextMenu {
-+            Button { start(episode: ep) } label: { Label("Prehrať", systemImage: "play.fill") }
-+            if library.resumePosition(for: ep.id) > 0 {
-+                Button { start(episode: ep, fromStart: true) } label: { Label("Od začiatku", systemImage: "arrow.counterclockwise") }
-+            }
-+            Button { start(episode: ep, autoplay: false) } label: { Label("Vybrať zdroj", systemImage: "list.bullet") }
          }
++        .buttonStyle(EpisodeRowStyle())
      }
  
-@@ -310,7 +497,13 @@ struct DetailView: View {
+     private func airLabel(_ day: String?) -> String {
+@@ -310,7 +524,13 @@ struct DetailView: View {
              if let v = resumeEpisode { return "Pokračovať S\(v.season ?? 1)E\(v.episodeNumber)" }
              return linkedEpisode.map { "Prehrať S\($0.season ?? 1)E\($0.episodeNumber)" } ?? "Prehrať"
          }
@@ -1945,7 +2167,7 @@ index 1585e35..cc381e4 100644
      }
  
      /// Naposledy pozeraná časť; ak je dopozeraná, tak nasledujúca.
-@@ -328,26 +521,59 @@ struct DetailView: View {
+@@ -328,26 +548,59 @@ struct DetailView: View {
          return videos.first { ($0.season ?? 1) == s && $0.episodeNumber == e }
      }
  
@@ -2021,11 +2243,181 @@ index 1585e35..cc381e4 100644
 +            .animation(.easeOut(duration: 0.15), value: focused)
      }
  }
+diff --git a/Kino/Views/HoldMenu.swift b/Kino/Views/HoldMenu.swift
+new file mode 100644
+index 0000000..5d6b9e1
+--- /dev/null
++++ b/Kino/Views/HoldMenu.swift
+@@ -0,0 +1,164 @@
++import SwiftUI
++import UIKit
++
++/// Jedna možnosť z ponuky, ktorú otvorí podržanie.
++struct HoldItem: Identifiable {
++    let name: String
++    let icon: String
++    var isDestructive = false
++    let action: () -> Void
++
++    var id: String { name }
++}
++
++/// Tlačidlo, ktoré po podržaní ponúkne viac. Na iPhone systémová ponuka, na telke otázka cez celú obrazovku:
++/// systémová ponuka sa tam pri kartách s vlastným vzhľadom nemusí ukázať.
++struct HoldButton<Content: View>: View {
++    /// Názov titulu; na telke je nad možnosťami.
++    let name: String
++    let menu: [HoldItem]
++    let action: () -> Void
++    @ViewBuilder let label: Content
++
++    #if os(tvOS)
++    @State private var isOpen = false
++
++    var body: some View {
++        Button {
++            if !RemoteHold.shared.isHeld { action() }
++        } label: {
++            label.modifier(HoldTarget { isOpen = true })
++        }
++        .accessibilityAction(named: "Viac možností") { isOpen = true }
++        .confirmationDialog(name, isPresented: $isOpen, titleVisibility: .visible) {
++            ForEach(menu) { i in
++                Button(i.name, role: i.isDestructive ? .destructive : nil) { run(i) }
++            }
++            Button("Zrušiť", role: .cancel) {}
++        }
++    }
++
++    /// Kým sa otázka zatvára, nová obrazovka by sa nemusela otvoriť.
++    private func run(_ item: HoldItem) {
++        Task {
++            try? await Task.sleep(nanoseconds: 350_000_000)
++            item.action()
++        }
++    }
++    #else
++    var body: some View {
++        Button(action: action) { label }
++            .contextMenu {
++                ForEach(menu) { i in
++                    Button(role: i.isDestructive ? .destructive : nil, action: i.action) { Label(i.name, systemImage: i.icon) }
++                }
++            }
++    }
++    #endif
++}
++
++/// Titul, ktorý sa podržaním uloží do zoznamu.
++struct TitleButton<Content: View>: View {
++    let title: PosterTitle
++    var onSave: () -> Void = {}
++    /// Zoznam, z ktorého titul je; ponúkne sa tiež.
++    var onAll: (() -> Void)? = nil
++    let action: () -> Void
++    @ViewBuilder let label: Content
++
++    @Environment(WatchlistManager.self) private var watchlist
++    @EnvironmentObject private var tmdb: TMDBStore
++    @EnvironmentObject private var addons: AddonStore
++
++    var body: some View {
++        HoldButton(name: title.name, menu: menu, action: action) { label }
++    }
++
++    private var menu: [HoldItem] {
++        let isSaved = watchlist.marks(for: title).isSaved
++        var items = [HoldItem(name: isSaved ? "Odstrániť zo zoznamu" : "Uložiť do zoznamu", icon: isSaved ? "bookmark.slash" : "bookmark") {
++            if !isSaved { onSave() }
++            Task { await watchlist.set(title, saved: !isSaved, credential: tmdb.credential, addons: addons) }
++        }]
++        if let onAll { items.append(HoldItem(name: "Celý zoznam", icon: "square.grid.2x2", action: onAll)) }
++        return items
++    }
++}
++
++#if os(tvOS)
++/// Podržanie patrí tlačidlu, na ktorom je výber.
++private struct HoldTarget: ViewModifier {
++    let open: () -> Void
++    @Environment(\.isFocused) private var focused
++    @State private var id = UUID()
++
++    func body(content: Content) -> some View {
++        content
++            .onChange(of: focused, initial: true) { _, now in
++                if now { RemoteHold.shared.aim(id, open) } else { RemoteHold.shared.leave(id) }
++            }
++            .onDisappear { RemoteHold.shared.leave(id) }
++    }
++}
++
++/// Podržanie stredného tlačidla ovládača. Tlačidlá SwiftUI ho nehlásia, `onLongPressGesture` sa na nich na telke nespustí.
++@MainActor
++final class RemoteHold: NSObject, UIGestureRecognizerDelegate {
++    static let shared = RemoteHold()
++
++    /// Tlačidlo sa podržalo. Po pustení príde ešte obyčajné stlačenie a to sa má vynechať.
++    private(set) var isHeld = false
++    private var target: (id: UUID, open: () -> Void)?
++    private weak var window: UIWindow?
++
++    func aim(_ id: UUID, _ open: @escaping () -> Void) {
++        target = (id, open)
++        listen()
++    }
++
++    func leave(_ id: UUID) {
++        if target?.id == id { target = nil }
++    }
++
++    /// Stačí raz pre celú appku; je v okne, aby nezáležalo na tom, ktorá obrazovka je otvorená.
++    private func listen() {
++        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
++        guard window == nil, let found = scenes.compactMap({ $0.keyWindow }).first else { return }
++        let hold = UILongPressGestureRecognizer(target: self, action: #selector(changed))
++        hold.allowedPressTypes = [NSNumber(value: UIPress.PressType.select.rawValue)]
++        // Prst položený na ploche ovládača nie je podržanie.
++        hold.allowedTouchTypes = []
++        hold.minimumPressDuration = 0.5
++        // Obyčajné stlačenie musí všade ostať také, ako bolo.
++        hold.cancelsTouchesInView = false
++        hold.delaysTouchesEnded = false
++        hold.delegate = self
++        found.addGestureRecognizer(hold)
++        window = found
++    }
++
++    @objc private func changed(_ hold: UILongPressGestureRecognizer) {
++        switch hold.state {
++        case .began:
++            guard let target else { return }
++            isHeld = true
++            target.open()
++        case .ended, .cancelled, .failed:
++            Task {
++                try? await Task.sleep(nanoseconds: 300_000_000)
++                isHeld = false
++            }
++        default:
++            break
++        }
++    }
++
++    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive press: UIPress) -> Bool {
++        isHeld = false
++        return target != nil
++    }
++
++    func gestureRecognizer(_ g: UIGestureRecognizer,
++                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
++}
++#endif
 diff --git a/Kino/Views/HomeView.swift b/Kino/Views/HomeView.swift
-index 56da2cc..acc4261 100644
+index 56da2cc..7fb8ef4 100644
 --- a/Kino/Views/HomeView.swift
 +++ b/Kino/Views/HomeView.swift
-@@ -1,283 +1,118 @@
+@@ -1,283 +1,119 @@
  import SwiftUI
  
 -/// Domov: platformy, rozpozerané tituly, objavovanie (TMDB) a katalógy z addonov na jednom mieste.
@@ -2289,6 +2681,7 @@ index 56da2cc..acc4261 100644
 +        if isNew || (model.results.isEmpty && !model.loading) { Task { await model.reload() } }
          #else
 -        52
++        model.fillsHome = false
 +        if isNew || model.popular.isEmpty { Task { await model.loadPopular() } }
          #endif
      }
@@ -2406,7 +2799,7 @@ index 56f358a..26c2aca 100644
              .navigationDestination(item: $opened) { DetailView(item: $0) }
              .navigationDestination(item: $openedEntry) { DetailView(item: $0.meta, part: ($0.season, $0.episode)) }
 diff --git a/Kino/Views/PeopleViews.swift b/Kino/Views/PeopleViews.swift
-index cad220e..84d4797 100644
+index cad220e..a7bb3e9 100644
 --- a/Kino/Views/PeopleViews.swift
 +++ b/Kino/Views/PeopleViews.swift
 @@ -3,6 +3,7 @@ import SwiftUI
@@ -2426,22 +2819,24 @@ index cad220e..84d4797 100644
                  ScrollView(.horizontal, showsIndicators: false) {
                      LazyHStack(alignment: .top, spacing: Metrics.spacing) {
                          ForEach(people) { p in
-@@ -20,7 +21,8 @@ struct PeopleSection: View {
+@@ -20,9 +21,10 @@ struct PeopleSection: View {
                                  .buttonStyle(FocusRingButtonStyle())
                          }
                      }
 -                    .padding(.horizontal, 14)
-+                    // Okolo fotky je na karte voľné miesto, začína sa pod nadpisom.
-+                    .padding(.horizontal, edge - 10)
                      .padding(.vertical, Metrics.spacing)
                  }
++                // Okolo fotky je na karte voľné miesto, začína sa pod nadpisom.
++                .contentMargins(.horizontal, edge - 10, for: .scrollContent)
              }
+         }
+         .frame(maxWidth: .infinity, alignment: .leading)
 diff --git a/Kino/Views/PhoneHome.swift b/Kino/Views/PhoneHome.swift
 new file mode 100644
-index 0000000..083d712
+index 0000000..f1fb3a7
 --- /dev/null
 +++ b/Kino/Views/PhoneHome.swift
-@@ -0,0 +1,670 @@
+@@ -0,0 +1,679 @@
 +#if os(iOS)
 +import SwiftUI
 +
@@ -2506,7 +2901,8 @@ index 0000000..083d712
 +        }
 +        .animation(.easeInOut(duration: 0.25), value: isList)
 +        .fullScreenCover(isPresented: $picksGenre) {
-+            GenrePicker(background: isList ? model.results.first.map { StageTitle($0, isMovie: model.isMovie) } : pages.first { $0.id == current }?.title ?? pages.first?.title)
++            GenrePicker(background: isList ? model.results.first.map { StageTitle($0, isMovie: model.isMovie) } : pages.first { $0.id == current }?.title ?? pages.first?.title,
++                        movies: model.isMovie)
 +                .environmentObject(model)
 +                .environmentObject(tmdb)
 +                .environmentObject(addons)
@@ -2517,10 +2913,12 @@ index 0000000..083d712
 +    // MARK: Strany
 +
 +    private func pager(_ pages: [StageItem], _ place: PhonePlace) -> some View {
-+        ScrollView(.vertical, showsIndicators: false) {
++        let at = pages.firstIndex { $0.id == current } ?? 0
++        let near = Set(pages[max(0, at - 2)..<min(pages.count, at + 3)].map(\.id))
++        return ScrollView(.vertical, showsIndicators: false) {
 +            LazyVStack(spacing: 8) {
 +                ForEach(pages) { item in
-+                    PhonePage(item: item, place: place, actions: actions)
++                    PhonePage(item: item, isNear: near.contains(item.id), place: place, actions: actions)
 +                        .id(item.id)
 +                }
 +                if let end = ending(isEmpty: pages.isEmpty) {
@@ -2549,7 +2947,7 @@ index 0000000..083d712
 +
 +    private func header(_ place: PhonePlace) -> some View {
 +        VStack(alignment: .leading, spacing: 8) {
-+            if tmdb.hasCredential { PlatformBar() }
++            if tmdb.hasCredential { PlatformBar(side: place.side) }
 +            ScrollView(.horizontal, showsIndicators: false) {
 +                HStack(spacing: 7) {
 +                    if tmdb.hasCredential {
@@ -2565,7 +2963,7 @@ index 0000000..083d712
 +                    Button("Katalógy") { showsCatalogs = true }
 +                }
 +                .buttonStyle(PillButtonStyle(background: Color(red: 0.08, green: 0.055, blue: 0.055).opacity(0.46)))
-+                .padding(.horizontal, 16)
++                .padding(.horizontal, 16 + place.side)
 +            }
 +            .frame(height: 44)
 +        }
@@ -2575,6 +2973,7 @@ index 0000000..083d712
 +
 +/// Platformy v jednom riadku; „Všetky“ sú prvé.
 +private struct PlatformBar: View {
++    let side: CGFloat
 +    @EnvironmentObject private var model: DiscoverModel
 +
 +    var body: some View {
@@ -2583,7 +2982,7 @@ index 0000000..083d712
 +                item("Všetky", nil)
 +                ForEach(DiscoverModel.platforms) { item($0.name, $0.id) }
 +            }
-+            .padding(.horizontal, 14)
++            .padding(.horizontal, 14 + side)
 +        }
 +        .frame(height: 44)
 +    }
@@ -2632,6 +3031,8 @@ index 0000000..083d712
 +
 +private struct PhonePage: View {
 +    let item: StageItem
++    /// Obrázok cez celú stranu zaberie okolo 10 MB, preto ho majú len strany naokolo.
++    let isNear: Bool
 +    let place: PhonePlace
 +    let actions: HomeActions
 +    @State private var tint = StageTint.neutral
@@ -2642,7 +3043,7 @@ index 0000000..083d712
 +        let info = StageStore.shared.entry(title).info(title)
 +        ZStack(alignment: .bottomLeading) {
 +            tint.color
-+            StagePicture(title: title, use: place.use(height: place.page), tint: $tint)
++            StagePicture(title: isNear ? title : nil, use: place.use(height: place.page), tint: $tint)
 +            StageShade(tint: tint, edge: .bottom, stops: [(0, 0.95), (0.27, 0.8), (0.58, 0)])
 +            StageShade(tint: tint, edge: .top, stops: [(0, 0.62), (0.24, 0)])
 +            VStack(alignment: .leading, spacing: 12) {
@@ -2815,9 +3216,9 @@ index 0000000..083d712
 +                    .accessibilityLabel("Späť na Domov")
 +            }
 +            .frame(height: 46)
-+            .padding(.leading, 20)
-+            .padding(.trailing, 16)
-+            PlatformBar()
++            .padding(.leading, 20 + place.side)
++            .padding(.trailing, 16 + place.side)
++            PlatformBar(side: place.side)
 +        }
 +        .padding(.top, place.top - 2)
 +    }
@@ -2863,7 +3264,7 @@ index 0000000..083d712
 +                tab("SK › CZ › EN", isSelected: model.languageOrder) { await model.setLanguageOrder(!model.languageOrder) }
 +                TypeSwitch(movies: model.isMovie) { movies in Task { await model.setType(movies) } }
 +            }
-+            .padding(.horizontal, 16)
++            .padding(.horizontal, 16 + place.side)
 +        }
 +    }
 +
@@ -2882,18 +3283,17 @@ index 0000000..083d712
 +            if model.loading { ProgressView() }
 +            if let error = model.error { failure(error) }
 +        }
-+        .padding(.horizontal, 16)
++        .padding(.horizontal, 16 + place.side)
 +    }
 +
 +    private func poster(_ t: TMDBItem) -> some View {
 +        let title = PosterTitle(t, isMovie: model.isMovie)
-+        return Button { actions.open(.film(t, isMovie: model.isMovie)) } label: {
++        return TitleButton(title: title, action: { actions.open(.film(t, isMovie: model.isMovie)) }) {
 +            PosterFace(title: title, marks: watchlist.marks(for: title), showsRating: true)
 +                .aspectRatio(2 / 3, contentMode: .fit)
 +                .clipShape(RoundedRectangle(cornerRadius: 14))
 +        }
 +        .buttonStyle(.plain)
-+        .savesOnHold(title)
 +        .onAppear { model.loadMoreIfNeeded(current: t) }
 +    }
 +
@@ -2960,8 +3360,13 @@ index 0000000..083d712
 +    @EnvironmentObject private var model: DiscoverModel
 +    @EnvironmentObject private var tmdb: TMDBStore
 +    @Environment(\.dismiss) private var dismiss
-+    @State private var movies = true
++    @State private var movies: Bool
 +    @State private var tint = StageTint.neutral
++
++    init(background: StageTitle?, movies: Bool) {
++        self.background = background
++        _movies = State(initialValue: movies)
++    }
 +
 +    var body: some View {
 +        VStack(spacing: 14) {
@@ -2997,7 +3402,6 @@ index 0000000..083d712
 +            }
 +            .ignoresSafeArea()
 +        }
-+        .onAppear { movies = model.isMovie }
 +        .task(id: movies) { await GenrePictures.shared.load(isMovie: movies, credential: tmdb.credential) }
 +    }
 +
@@ -3114,10 +3518,10 @@ index 0000000..083d712
 +#endif
 diff --git a/Kino/Views/Pictures.swift b/Kino/Views/Pictures.swift
 new file mode 100644
-index 0000000..1db3cd2
+index 0000000..0f74e58
 --- /dev/null
 +++ b/Kino/Views/Pictures.swift
-@@ -0,0 +1,334 @@
+@@ -0,0 +1,348 @@
 +import SwiftUI
 +import UIKit
 +
@@ -3262,6 +3666,7 @@ index 0000000..1db3cd2
 +            .frame(width: geo.size.width, height: geo.size.height)
 +        }
 +        .task(id: Key(id: title?.id, credential: tmdb.credential)) { await load() }
++        .allowsHitTesting(false)
 +        .accessibilityHidden(true)
 +    }
 +
@@ -3345,19 +3750,32 @@ index 0000000..1db3cd2
 +
 +    @EnvironmentObject private var addons: AddonStore
 +    @EnvironmentObject private var tmdb: TMDBStore
++    @Environment(\.displayScale) private var scale
 +    @State private var picture: Picture?
 +    @State private var isPoster = false
++
++    /// V bodoch displeja; zvolená karta je o šestinu väčšia.
++    private var height: CGFloat { size.height * 1.2 * scale }
 +
 +    var body: some View {
 +        let info = StageStore.shared.entry(title).info(title)
 +        ZStack {
 +            Color(red: 0.13, green: 0.13, blue: 0.15)
-+            if let picture { shown(picture).transition(.opacity) }
++            // Čo je v pamäti, je na karte hneď.
++            if let p = picture ?? PictureStore.shared.ready(title.pictures(info, for: .card), height: height) {
++                shown(p).transition(.opacity)
++            }
 +            if !isPoster, let name { label(name) }
 +        }
 +        .frame(width: size.width, height: size.height)
 +        .clipped()
 +        .task(id: Key(id: title.id, wide: info.wide, credential: tmdb.credential)) { await load() }
++        .onDisappear {
++            // V dlhom riadku by si obrázky mimo obrazovky držali pamäť.
++            guard !asks else { return }
++            picture = nil
++            isPoster = false
++        }
 +    }
 +
 +    @ViewBuilder private func shown(_ p: Picture) -> some View {
@@ -3401,7 +3819,7 @@ index 0000000..1db3cd2
 +        let store = PictureStore.shared, entry = StageStore.shared.entry(title)
 +        if asks && entry.loaded == nil { await StageStore.shared.load(title, addons: addons, credential: tmdb.credential) }
 +        if Task.isCancelled { return }
-+        let info = entry.info(title), height = size.height * 3
++        let info = entry.info(title), height = height
 +        var found = await store.first(of: title.pictures(info, for: .card), height: height)
 +        var poster = false
 +        if found == nil, !Task.isCancelled, let url = title.poster(info) {
@@ -3547,7 +3965,7 @@ index a91201a..9d037b1 100644
  }
  
 diff --git a/Kino/Views/SimilarMoviesSection.swift b/Kino/Views/SimilarMoviesSection.swift
-index 2da3e10..e66b683 100644
+index 2da3e10..4be9920 100644
 --- a/Kino/Views/SimilarMoviesSection.swift
 +++ b/Kino/Views/SimilarMoviesSection.swift
 @@ -1,9 +1,10 @@
@@ -3577,7 +3995,7 @@ index 2da3e10..e66b683 100644
              }
          }
          .frame(maxWidth: .infinity, alignment: .leading)
-@@ -39,37 +41,64 @@ struct SimilarMoviesSection: View {
+@@ -39,37 +41,62 @@ struct SimilarMoviesSection: View {
  
      private func row(_ heading: String, _ items: [TMDBItem]) -> some View {
          VStack(alignment: .leading, spacing: 0) {
@@ -3593,13 +4011,13 @@ index 2da3e10..e66b683 100644
                      ForEach(items) { card($0) }
                  }
 -                .padding(.vertical, Metrics.spacing)
-+                .padding(.horizontal, edge)
 +                #if os(tvOS)
 +                .padding(.vertical, 24)
 +                #else
 +                .padding(.vertical, 12)
 +                #endif
              }
++            .contentMargins(.horizontal, edge, for: .scrollContent)
 +            .scrollClipDisabled()
          }
      }
@@ -3607,9 +4025,8 @@ index 2da3e10..e66b683 100644
 +    #if os(tvOS)
 +    private func card(_ item: TMDBItem) -> some View {
 +        let title = StageTitle(item, isMovie: true)
-+        return Button { open(item) } label: { WideCard(title: title, size: CGSize(width: 321, height: 180)) }
++        return TitleButton(title: title.title, action: { open(item) }) { WideCard(title: title, size: CGSize(width: 321, height: 180)) }
 +            .buttonStyle(TVCardStyle(scale: 1.1))
-+            .savesOnHold(title.title)
 +            // Zväčšená karta nesmie zakryť susednú.
 +            .padding(.trailing, 19)
 +    }
@@ -3621,13 +4038,12 @@ index 2da3e10..e66b683 100644
          return ZStack(alignment: .topTrailing) {
 -            // `Button` (nie onTapGesture), aby fungoval focus engine na tvOS.
 -            TitleCard(title: title, showsSaved: false) { open(item) }
-+            Button { open(item) } label: {
++            TitleButton(title: title, action: { open(item) }) {
 +                PosterFace(title: title, marks: PosterMarks(isWatched: marks.isWatched), showsRating: true)
 +                    .frame(width: 114, height: 171)
 +                    .clipShape(RoundedRectangle(cornerRadius: 12))
 +            }
 +            .buttonStyle(.plain)
-+            .savesOnHold(title)
  
              Button {
 -                Task { await watchlist.set(title, saved: !saved, credential: tmdb.credential, addons: addons) }
@@ -3657,7 +4073,7 @@ index 2da3e10..e66b683 100644
  
      private func open(_ item: TMDBItem) {
          guard !resolving else { return }
-@@ -95,10 +124,11 @@ struct PostWatchSheet: View {
+@@ -95,10 +122,11 @@ struct PostWatchSheet: View {
                      Text("Gratulujeme, „\(target.title)“ máš za sebou. Čo takto ďalej?")
                          .font(.headline).foregroundStyle(.secondary)
                  }
@@ -3673,10 +4089,10 @@ index 2da3e10..e66b683 100644
      }
 diff --git a/Kino/Views/StageViews.swift b/Kino/Views/StageViews.swift
 new file mode 100644
-index 0000000..82799de
+index 0000000..8297666
 --- /dev/null
 +++ b/Kino/Views/StageViews.swift
-@@ -0,0 +1,287 @@
+@@ -0,0 +1,262 @@
 +import SwiftUI
 +
 +extension Color {
@@ -3780,42 +4196,6 @@ index 0000000..82799de
 +    }
 +}
 +
-+/// Podržanie ponúkne uloženie do zoznamu, prípadne celý zoznam, z ktorého titul je.
-+struct SaveMenu: ViewModifier {
-+    let title: PosterTitle
-+    var onSave: () -> Void = {}
-+    var onAll: (() -> Void)? = nil
-+
-+    @Environment(WatchlistManager.self) private var watchlist
-+    @EnvironmentObject private var tmdb: TMDBStore
-+    @EnvironmentObject private var addons: AddonStore
-+
-+    func body(content: Content) -> some View {
-+        let isSaved = watchlist.marks(for: title).isSaved
-+        content.contextMenu {
-+            Button {
-+                if !isSaved { onSave() }
-+                Task { await watchlist.set(title, saved: !isSaved, credential: tmdb.credential, addons: addons) }
-+            } label: {
-+                if isSaved {
-+                    Label("Odstrániť zo zoznamu", systemImage: "bookmark.slash")
-+                } else {
-+                    Label("Uložiť do zoznamu", systemImage: "bookmark")
-+                }
-+            }
-+            if let onAll {
-+                Button(action: onAll) { Label("Celý zoznam", systemImage: "square.grid.2x2") }
-+            }
-+        }
-+    }
-+}
-+
-+extension View {
-+    func savesOnHold(_ title: PosterTitle, onSave: @escaping () -> Void = {}, onAll: (() -> Void)? = nil) -> some View {
-+        modifier(SaveMenu(title: title, onSave: onSave, onAll: onAll))
-+    }
-+}
-+
 +/// Karta na šírku: obrázok, názov, priebeh pozerania a značky.
 +struct WideCard: View {
 +    let title: StageTitle
@@ -3870,16 +4250,25 @@ index 0000000..82799de
 +    var marks = PosterMarks()
 +    var showsRating = false
 +
++    @Environment(\.displayScale) private var scale
 +    @State private var picture: Picture?
 +
++    /// V bodoch displeja; väčší obrázok by len zaberal pamäť.
++    private var height: CGFloat {
++        #if os(tvOS)
++        360 * scale
++        #else
++        175 * scale
++        #endif
++    }
 +    private var url: URL? {
-+        title.poster.flatMap { URL(string: $0.replacingOccurrences(of: "/t/p/w342/", with: "/t/p/w500/")) }
++        title.poster.flatMap { URL(string: height > 560 ? $0.replacingOccurrences(of: "/t/p/w342/", with: "/t/p/w500/") : $0) }
 +    }
 +
 +    var body: some View {
 +        Color(red: 0.13, green: 0.13, blue: 0.15)
 +            .overlay {
-+                if let shown = picture ?? url.flatMap({ PictureStore.shared.ready([$0], height: 750) }) {
++                if let shown = picture ?? url.flatMap({ PictureStore.shared.ready([$0], height: height) }) {
 +                    Image(uiImage: shown.image).resizable().aspectRatio(contentMode: .fill).transition(.opacity)
 +                } else {
 +                    Text(title.name)
@@ -3903,9 +4292,11 @@ index 0000000..82799de
 +            .clipped()
 +            .contentShape(Rectangle())
 +            .task(id: url) {
-+                guard let url, let p = await PictureStore.shared.first(of: [url], height: 750), !Task.isCancelled else { return }
++                guard let url, let p = await PictureStore.shared.first(of: [url], height: height), !Task.isCancelled else { return }
 +                withAnimation(.easeOut(duration: 0.2)) { picture = p }
 +            }
++            // V dlhom zozname by si plagáty mimo obrazovky držali pamäť.
++            .onDisappear { picture = nil }
 +            .accessibilityElement(children: .ignore)
 +            .accessibilityLabel(title.name)
 +    }
@@ -4076,10 +4467,10 @@ index ee02155..3088e36 100644
                          Chip("Filmy", selected: !showsSeries) { wantsSeries = false }
 diff --git a/Kino/Views/TVHome.swift b/Kino/Views/TVHome.swift
 new file mode 100644
-index 0000000..c0e24ed
+index 0000000..76c93a9
 --- /dev/null
 +++ b/Kino/Views/TVHome.swift
-@@ -0,0 +1,713 @@
+@@ -0,0 +1,803 @@
 +#if os(tvOS)
 +import SwiftUI
 +import Observation
@@ -4091,7 +4482,7 @@ index 0000000..c0e24ed
 +    static let platforms: CGFloat = 51
 +    static let genres: CGFloat = 129
 +    static let bar: CGFloat = 69
-+    /// Kde sa začínajú riadky, aký je jeden vysoký a kde sa končí text nad nimi.
++    /// Kde sa začínajú riadky, aký je jeden vysoký a kde sa končí text nad nimi. Pod zvoleným vidno kúsok ďalšieho.
 +    static let rows: CGFloat = 716
 +    static let row: CGFloat = 306
 +    static let text: CGFloat = 687
@@ -4178,7 +4569,7 @@ index 0000000..c0e24ed
 +        let isList = isList
 +        let rows = isList ? [] : makeRows()
 +        ZStack(alignment: .topLeading) {
-+            TVStageView(stage: stage, chosen: isList ? model.genre : nil, isList: isList)
++            TVStageView(stage: stage, chosen: isList ? model.genre : nil, isList: isList, showsWelcome: !tmdb.hasCredential)
 +            if isList {
 +                list
 +            } else {
@@ -4209,10 +4600,10 @@ index 0000000..c0e24ed
 +                let new = id == TVBar.all || id == model.provider ? nil : id
 +                Task { await model.setProvider(new) }
 +            }
-+            .frame(width: 1330, alignment: .leading)
++            .frame(width: 1420, alignment: .leading)
 +            .padding(.top, Place.platforms)
 +
-+            TVBar(items: [TVBar.Item(id: TVBar.all, name: "Všetky žánre")] + Genres.all(isMovie: model.isMovie).map { TVBar.Item(id: $0.id, name: $0.name) },
++            TVBar(fades: true, items: [TVBar.Item(id: TVBar.all, name: "Všetky žánre")] + Genres.all(isMovie: model.isMovie).map { TVBar.Item(id: $0.id, name: $0.name) },
 +                  selected: model.genre ?? TVBar.all, request: genreRequest) { id in
 +                let new = id == TVBar.all || id == model.genre ? nil : id
 +                Task { await model.setGenre(new) }
@@ -4271,10 +4662,11 @@ index 0000000..c0e24ed
 +                ScrollView(.horizontal, showsIndicators: false) {
 +                    LazyHStack(spacing: 27) {
 +                        ForEach(model.results) { t in poster(t) }
++                        if model.error != nil { TVEndCard(again: model, size: Place.poster, scale: 1.127) }
 +                    }
-+                    .padding(.horizontal, Place.edge)
 +                    .frame(height: 356)
 +                }
++                .contentMargins(.horizontal, Place.edge, for: .scrollContent)
 +                .scrollClipDisabled()
 +                .focusSection()
 +                // Iný výber sa ukazuje od začiatku.
@@ -4325,6 +4717,7 @@ index 0000000..c0e24ed
 +    let stage: TVStage
 +    let chosen: Int?
 +    let isList: Bool
++    let showsWelcome: Bool
 +    @State private var tint = StageTint.neutral
 +
 +    var body: some View {
@@ -4341,7 +4734,7 @@ index 0000000..c0e24ed
 +                    TVStageText(title: title, chosen: chosen, lines: isList ? 2 : 3)
 +                        .id(title.id)
 +                        .transition(.opacity)
-+                } else {
++                } else if showsWelcome {
 +                    welcome
 +                }
 +            }
@@ -4363,7 +4756,7 @@ index 0000000..c0e24ed
 +        .animation(.easeInOut(duration: 0.3), value: isList)
 +    }
 +
-+    /// Skôr než je na Domove prvý titul.
++    /// Appka po inštalácii, kým nemá čo ukázať.
 +    private var welcome: some View {
 +        VStack(alignment: .leading, spacing: 18) {
 +            Text("Kino").font(.system(size: 105, weight: .heavy))
@@ -4410,13 +4803,24 @@ index 0000000..c0e24ed
 +
 +// MARK: - Riadky
 +
-+/// Zvislé posúvanie sa vždy zastaví na začiatku riadka.
++/// Riadky posúva systém podľa toho, kde je výber; tu sa len určí, že sa zastaví na začiatku riadka.
++/// Posúvať ich naraz aj odtiaľto by trhalo.
 +private struct RowSnap: ScrollTargetBehavior {
 +    let height: CGFloat
 +
 +    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
-+        target.rect.origin.y = (target.rect.minY / height).rounded() * height
++        let from = (context.originalTarget.rect.minY / height).rounded()
++        var row = (target.rect.minY / height).rounded()
++        // Vrch ďalšieho riadka vidno vždy, k tlačidlám na ňom by sa systém posunul len o pár bodov.
++        if target.rect.minY > from * height + 5 { row = max(row, from + 1) }
++        target.rect.origin.y = max(row, 0) * height
 +    }
++}
++
++/// Karta, na ktorej bol v riadku výber naposledy. Trieda, aby sa pri každom pohybe nič neprekresľovalo.
++@MainActor
++private final class TVRowMemory {
++    var last: [String: String] = [:]
 +}
 +
 +private struct TVRows: View {
@@ -4425,23 +4829,51 @@ index 0000000..c0e24ed
 +    let actions: HomeActions
 +    let onRow: (String) -> Void
 +    @State private var current: String?
++    @State private var memory = TVRowMemory()
++    @State private var scrolled = ScrollSpot()
++
++    private struct Spot: Equatable {
++        let id: String?, index: Int
++    }
++
++    private static let space = "rows"
 +
 +    var body: some View {
++        let at = rows.firstIndex { $0.id == current } ?? 0
++        let first = rows.first { $0.kind == .cards || $0.kind == .discover }?.id
 +        ScrollViewReader { proxy in
 +            ScrollView(.vertical, showsIndicators: false) {
-+                LazyVStack(alignment: .leading, spacing: 0) {
-+                    ForEach(rows) { r in
-+                        row(r).frame(height: Place.row, alignment: .topLeading)
++                // Nie LazyVStack: riadok, ktorý ešte nevznikol, by výber preskočil. Vzdialené sú preto len prázdne miesto.
++                VStack(alignment: .leading, spacing: 0) {
++                    ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
++                        Group {
++                            if abs(i - at) <= 2 {
++                                row(r, isFirst: r.id == first, isDimmed: current != nil && i != at)
++                            } else {
++                                Color.clear
++                            }
++                        }
++                        .frame(height: Place.row, alignment: .topLeading)
 +                    }
 +                }
 +                // Aj posledný riadok sa musí dať posunúť na začiatok.
 +                .padding(.bottom, Place.height - Place.rows - Place.row)
++                .tracksScroll(scrolled, in: Self.space)
 +            }
++            .coordinateSpace(.named(Self.space))
 +            .scrollTargetBehavior(RowSnap(height: Place.row))
-+            .onChange(of: current) { _, id in
-+                guard let id else { return }
-+                onRow(id)
-+                withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo(id, anchor: .top) }
++            .onChange(of: Spot(id: current, index: at)) { old, new in
++                guard let id = new.id else { return }
++                // Nad riadkom pribudol alebo zmizol iný; ten, na ktorom je výber, má ostať na mieste.
++                if old.id == id { proxy.scrollTo(id, anchor: .top) } else { onRow(id) }
++            }
++            .task(id: current) {
++                guard let current else { return }
++                // Poistka, keby sa posúvanie zastavilo inde.
++                try? await Task.sleep(nanoseconds: 600_000_000)
++                guard !Task.isCancelled, let i = rows.firstIndex(where: { $0.id == current }),
++                      abs(scrolled.y - CGFloat(i) * Place.row) > 2 else { return }
++                withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo(current, anchor: .top) }
 +            }
 +        }
 +        .frame(height: Place.height - Place.rows)
@@ -4453,44 +4885,40 @@ index 0000000..c0e24ed
 +        }
 +        .padding(.top, Place.rows)
 +        .task {
-+            // Pri prvom otvorení appky; neskôr ostáva výber tam, kde ho systém nechal.
-+            try? await Task.sleep(nanoseconds: 400_000_000)
++            // Na prvú kartu sa výber dáva len krátko po otvorení appky, potom ostáva tam, kam ho dal človek.
++            try? await Task.sleep(nanoseconds: 1_500_000_000)
 +            if !Task.isCancelled { stage.isStarted = true }
 +        }
 +    }
 +
-+    @ViewBuilder private func row(_ r: TVRow) -> some View {
++    @ViewBuilder private func row(_ r: TVRow, isFirst: Bool, isDimmed: Bool) -> some View {
 +        let onFocus = { if current != r.id { current = r.id } }
-+        switch r.kind {
-+        case .discover:
-+            VStack(alignment: .leading, spacing: 0) {
++        VStack(alignment: .leading, spacing: 0) {
++            if r.kind == .discover {
 +                TVSorts(onFocus: onFocus).padding(.top, 10).frame(height: 78, alignment: .top)
-+                TVCards(row: r, stage: stage, actions: actions, onFocus: onFocus)
++            } else {
++                heading(r, isDimmed: isDimmed)
 +            }
-+        case .cards:
-+            VStack(alignment: .leading, spacing: 0) {
-+                heading(r)
-+                TVCards(row: r, stage: stage, actions: actions, onFocus: onFocus)
-+            }
-+        case .note, .loading:
-+            VStack(alignment: .leading, spacing: 0) {
-+                heading(r)
-+                if r.kind == .loading {
-+                    ProgressView().padding(.leading, Place.edge).padding(.top, 40)
-+                } else if let note = r.note {
++            switch r.kind {
++            case .cards, .discover:
++                TVCards(row: r, isFirst: isFirst, stage: stage, memory: memory, actions: actions, onFocus: onFocus)
++            case .loading:
++                ProgressView().padding(.leading, Place.edge).padding(.top, 40)
++            case .note:
++                if let note = r.note {
 +                    Text(note).font(.system(size: 28)).foregroundStyle(.white.opacity(0.8)).padding(.leading, Place.edge)
 +                }
 +            }
 +        }
 +    }
 +
-+    private func heading(_ r: TVRow) -> some View {
++    private func heading(_ r: TVRow, isDimmed: Bool) -> some View {
 +        HStack(alignment: .firstTextBaseline, spacing: 21) {
 +            Text(r.title).font(.system(size: 32, weight: .bold)).lineLimit(1)
 +            TVRowNote(row: r.id, stage: stage)
 +        }
 +        .foregroundStyle(.white)
-+        .opacity(current == nil || current == r.id ? 1 : 0.75)
++        .opacity(isDimmed ? 0.75 : 1)
 +        .padding(.leading, Place.edge)
 +        .padding(.top, 19)
 +        .frame(height: 78, alignment: .topLeading)
@@ -4512,108 +4940,146 @@ index 0000000..c0e24ed
 +/// Karty jedného riadka.
 +private struct TVCards: View {
 +    let row: TVRow
++    /// Na prvej karte prvého riadka je výber po spustení appky.
++    let isFirst: Bool
 +    let stage: TVStage
++    let memory: TVRowMemory
 +    let actions: HomeActions
 +    let onFocus: () -> Void
 +
 +    @EnvironmentObject private var model: DiscoverModel
 +    @FocusState private var focused: String?
-+    /// Karta, na ktorej bol výber naposledy; pri návrate do riadka bude zase na nej.
-+    @State private var last: String?
-+
-+    /// Objavovanie môže mať stovky kariet, sledovať výber na každej by telku spomaľovalo.
-+    private var remembers: Bool { row.kind != .discover }
++    @State private var isPlaced = false
 +
 +    var body: some View {
 +        if row.items.isEmpty {
 +            TVListState().padding(.leading, Place.edge).frame(height: 200)
 +        } else {
-+            ScrollView(.horizontal, showsIndicators: false) {
-+                LazyHStack(spacing: 40) {
-+                    ForEach(row.items) { item in
-+                        if remembers {
-+                            card(item).focused($focused, equals: item.id)
-+                        } else {
-+                            card(item).onAppear {
-+                                if case .film(let t, _) = item { model.loadMoreIfNeeded(current: t) }
++            ScrollViewReader { proxy in
++                ScrollView(.horizontal, showsIndicators: false) {
++                    LazyHStack(spacing: 40) {
++                        ForEach(row.items) { item in
++                            // V dlhých riadkoch by sledovanie výberu na každej karte telku spomaľovalo.
++                            if row.asks || item.id == row.items.first?.id {
++                                card(item).focused($focused, equals: item.id)
++                            } else {
++                                card(item)
 +                            }
 +                        }
++                        if let c = row.catalog {
++                            TVEndCard(name: "Celý zoznam", icon: "square.grid.2x2", size: Place.card, onFocus: onFocus) { actions.openCatalog(c) }
++                        } else if row.kind == .discover, model.error != nil {
++                            TVEndCard(again: model, size: Place.card, onFocus: onFocus)
++                        }
 +                    }
-+                    if let c = row.catalog { all(c) }
++                    .frame(height: 214)
 +                }
-+                .padding(.horizontal, Place.edge)
-+                .frame(height: 214)
-+            }
-+            .scrollClipDisabled()
-+            .defaultFocus($focused, last ?? row.items.first?.id, priority: .userInitiated)
-+            .focusSection()
-+            .onChange(of: focused) { _, id in if let id { last = id } }
-+            .task {
-+                guard !stage.isStarted, remembers else { return }
-+                stage.isStarted = true
-+                // Hneď po otvorení ešte systém sám hľadá, kde má výber byť.
-+                try? await Task.sleep(nanoseconds: 250_000_000)
-+                focused = row.items.first?.id
++                .contentMargins(.horizontal, Place.edge, for: .scrollContent)
++                .scrollClipDisabled()
++                .defaultFocus($focused, isFirst && !stage.isStarted ? row.items.first?.id : nil)
++                .focusSection()
++                .onAppear {
++                    // Vzdialený riadok medzitým zanikol; nech pokračuje tam, kde sa v ňom skončilo.
++                    if !isPlaced, let last = memory.last[row.id], last != row.items.first?.id { proxy.scrollTo(last, anchor: .center) }
++                    isPlaced = true
++                }
++                .task { await start() }
 +            }
 +        }
++    }
++
++    /// Systém po otvorení appky ešte sám hľadá, kde má výber byť, a jediná žiadosť by sa mu mohla stratiť.
++    private func start() async {
++        for wait in [150, 250, 400, 600] {
++            guard isFirst, !stage.isStarted, let id = row.items.first?.id else { return }
++            try? await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000)
++            if Task.isCancelled { return }
++            if focused != nil { break }
++            focused = id
++        }
++        stage.isStarted = true
 +    }
 +
 +    private func card(_ item: StageItem) -> some View {
-+        let title = item.title
-+        return Button {
-+            if case .resume = item { actions.play(item) } else { actions.open(item) }
-+        } label: {
-+            WideCard(title: title, size: Place.card, progress: item.progress, asks: row.asks, hidesName: true, showsMarks: !row.asks)
-+        }
-+        .buttonStyle(TVCardStyle(scale: 1.17) {
-+            onFocus()
-+            stage.focus(item, in: row.id)
-+        })
-+        .modifier(TVCardMenu(item: item, title: title.title, actions: actions, catalog: row.catalog))
++        button(item, item.title)
++            .buttonStyle(TVCardStyle(scale: 1.17) {
++                onFocus()
++                memory.last[row.id] = item.id
++                stage.focus(item, in: row.id)
++            })
++            .onAppear {
++                if row.kind == .discover, case .film(let t, _) = item { model.loadMoreIfNeeded(current: t) }
++            }
 +    }
 +
-+    private func all(_ c: CatalogRow) -> some View {
-+        Button { actions.openCatalog(c) } label: {
-+            VStack(spacing: 12) {
-+                Image(systemName: "square.grid.2x2").font(.system(size: 40))
-+                Text("Celý zoznam").font(.system(size: 25, weight: .semibold))
-+            }
-+            .foregroundStyle(.white)
-+            .frame(width: Place.card.width, height: Place.card.height)
-+            .background(Color.white.opacity(0.12))
++    @ViewBuilder private func button(_ item: StageItem, _ title: StageTitle) -> some View {
++        let detail = HoldItem(name: "Detail", icon: "info.circle") { actions.open(item) }
++        switch item {
++        case .resume:
++            HoldButton(name: title.title.name, menu: [
++                HoldItem(name: "Prehrať", icon: "play.fill") { actions.play(item) },
++                detail,
++                HoldItem(name: "Odstrániť z pokračovania", icon: "xmark.circle", isDestructive: true) { remove(item) },
++            ], action: { actions.play(item) }) { face(item, title) }
++        case .episode:
++            HoldButton(name: title.title.name, menu: [
++                detail, HoldItem(name: "Skryť tieto časti", icon: "eye.slash", isDestructive: true) { remove(item) },
++            ], action: { actions.open(item) }) { face(item, title) }
++        case .dubbed:
++            HoldButton(name: title.title.name, menu: [
++                detail, HoldItem(name: "Skryť", icon: "eye.slash", isDestructive: true) { remove(item) },
++            ], action: { actions.open(item) }) { face(item, title) }
++        case .film, .addon:
++            TitleButton(title: title.title, onAll: row.catalog.map { c in { actions.openCatalog(c) } },
++                        action: { actions.open(item) }) { face(item, title) }
 +        }
-+        .buttonStyle(TVCardStyle(scale: 1.17, onFocus: onFocus))
++    }
++
++    private func face(_ item: StageItem, _ title: StageTitle) -> some View {
++        WideCard(title: title, size: Place.card, progress: item.progress, asks: row.asks, hidesName: true, showsMarks: !row.asks)
++    }
++
++    /// Výber prejde na susednú kartu; systém by ho mohol dať aj do iného riadka.
++    private func remove(_ item: StageItem) {
++        let i = row.items.firstIndex { $0.id == item.id } ?? 0
++        let rest = row.items.filter { $0.id != item.id }
++        actions.remove(item)
++        guard !rest.isEmpty else { return }
++        let next = rest[min(i, rest.count - 1)].id
++        Task {
++            try? await Task.sleep(nanoseconds: 150_000_000)
++            focused = next
++        }
 +    }
 +}
 +
-+/// Čo ponúkne podržanie karty.
-+private struct TVCardMenu: ViewModifier {
-+    let item: StageItem
-+    let title: PosterTitle
-+    let actions: HomeActions
-+    let catalog: CatalogRow?
++/// Posledná karta riadka: celý zoznam alebo nové načítanie.
++private struct TVEndCard: View {
++    let name: String
++    let icon: String
++    let size: CGSize
++    var scale: CGFloat = 1.17
++    var onFocus: () -> Void = {}
++    let action: () -> Void
 +
-+    @ViewBuilder func body(content: Content) -> some View {
-+        switch item {
-+        case .resume:
-+            content.contextMenu {
-+                Button { actions.play(item) } label: { Label("Prehrať", systemImage: "play.fill") }
-+                Button { actions.open(item) } label: { Label("Detail", systemImage: "info.circle") }
-+                Button(role: .destructive) { actions.remove(item) } label: { Label("Odstrániť z pokračovania", systemImage: "xmark.circle") }
++    var body: some View {
++        Button(action: action) {
++            VStack(spacing: 12) {
++                Image(systemName: icon).font(.system(size: 40))
++                Text(name).font(.system(size: 25, weight: .semibold))
 +            }
-+        case .episode, .dubbed:
-+            content.contextMenu {
-+                Button { actions.open(item) } label: { Label("Detail", systemImage: "info.circle") }
-+                Button(role: .destructive) { actions.remove(item) } label: { Label(hideLabel, systemImage: "eye.slash") }
-+            }
-+        case .film, .addon:
-+            content.savesOnHold(title, onAll: catalog.map { c in { actions.openCatalog(c) } })
++            .foregroundStyle(.white)
++            .frame(width: size.width, height: size.height)
++            .background(Color.white.opacity(0.12))
 +        }
++        .buttonStyle(TVCardStyle(scale: scale, onFocus: onFocus))
 +    }
++}
 +
-+    private var hideLabel: String {
-+        if case .episode = item { return "Skryť tieto časti" }
-+        return "Skryť"
++extension TVEndCard {
++    /// Ďalšie filmy sa nepodarilo načítať.
++    init(again model: DiscoverModel, size: CGSize, scale: CGFloat = 1.17, onFocus: @escaping () -> Void = {}) {
++        self.init(name: "Skúsiť znova", icon: "arrow.clockwise", size: size, scale: scale, onFocus: onFocus) { Task { await model.retry() } }
 +    }
 +}
 +
@@ -4648,12 +5114,11 @@ index 0000000..c0e24ed
 +    @Environment(WatchlistManager.self) private var watchlist
 +
 +    var body: some View {
-+        Button(action: onOpen) {
++        TitleButton(title: title, action: onOpen) {
 +            PosterFace(title: title, marks: watchlist.marks(for: title))
 +                .frame(width: Place.poster.width, height: Place.poster.height)
 +        }
 +        .buttonStyle(TVCardStyle(scale: 1.127, onFocus: onFocus))
-+        .savesOnHold(title)
 +    }
 +}
 +
@@ -4665,7 +5130,7 @@ index 0000000..c0e24ed
 +        if let error = model.error {
 +            HStack(spacing: 30) {
 +                Text(error).font(.system(size: 28)).foregroundStyle(.white)
-+                Button("Skúsiť znova") { Task { await model.reload() } }
++                Button("Skúsiť znova") { Task { await model.retry() } }
 +                    .buttonStyle(TVTextButtonStyle(isSelected: true))
 +            }
 +        } else if model.loading || !model.isLoaded {
@@ -4683,7 +5148,7 @@ index 0000000..c0e24ed
 +    let isSelected: Bool
 +    var size: CGFloat = 28.5
 +    var height: CGFloat = 69
-+    var inset: CGFloat = 26
++    var inset: CGFloat = 22
 +    @Environment(\.isFocused) private var focused
 +
 +    func makeBody(configuration: Configuration) -> some View {
@@ -4711,12 +5176,17 @@ index 0000000..c0e24ed
 +    /// Prvá položka: všetky platformy alebo všetky žánre.
 +    static let all = 0
 +
++    /// Na okrajoch zmizne do stratena, aby bolo vidieť, že pokračuje.
++    var fades = false
 +    let items: [Item]
 +    let selected: Int
 +    /// Zmena presunie výber na prvú položku.
 +    let request: Int
 +    let onPick: (Int) -> Void
 +    @FocusState private var focused: Int?
++    /// Výber sem presúva tlačidlo Späť, nie prechod ovládačom.
++    @State private var isAsked = false
++    @State private var left = Date.distantPast
 +
 +    var body: some View {
 +        ScrollViewReader { proxy in
@@ -4729,25 +5199,37 @@ index 0000000..c0e24ed
 +                            .accessibilityAddTraits(i.id == selected ? .isSelected : [])
 +                    }
 +                }
-+                .padding(.leading, Place.edge)
-+                .padding(.trailing, 170)
 +                .frame(height: Place.bar)
 +            }
++            // Pri okraji ostane vidno, že riadok pokračuje.
++            .contentMargins(.leading, Place.edge, for: .scrollContent)
++            .contentMargins(.trailing, fades ? 170 : 0, for: .scrollContent)
 +            .scrollClipDisabled()
-+            .onAppear { if selected != Self.all { proxy.scrollTo(selected, anchor: .center) } }
-+            .onChange(of: focused) { _, id in
-+                guard let id else { return }
-+                withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo(id, anchor: .center) }
++            .onChange(of: selected, initial: true) { _, id in
++                if id != Self.all && focused == nil { proxy.scrollTo(id, anchor: .center) }
 +            }
 +        }
 +        .frame(height: Place.bar)
-+        .mask { Self.fade.padding(.vertical, -50) }
-+        .defaultFocus($focused, selected, priority: .userInitiated)
++        .mask {
++            // Zväčšené tlačidlo a jeho tieň sú vyššie než riadok.
++            Group {
++                if fades { Self.fade } else { Color.black.padding(.horizontal, -50) }
++            }
++            .padding(.vertical, -50)
++        }
 +        .focusSection()
-+        .onChange(of: request) { _, _ in focused = Self.all }
++        .onChange(of: request) { _, _ in
++            isAsked = true
++            focused = Self.all
++        }
++        .onChange(of: focused) { old, now in
++            guard now != nil else { return left = Date() }
++            // Keď je niečo zvolené, výber prichádza naň; systém ho dá na najbližšie tlačidlo.
++            if old == nil, !isAsked, selected != Self.all, now != selected, Date().timeIntervalSince(left) > 0.15 { focused = selected }
++            isAsked = false
++        }
 +    }
 +
-+    /// Na okrajoch riadok zmizne do stratena, aby bolo vidieť, že pokračuje.
 +    private static let fade = LinearGradient(stops: [
 +        Gradient.Stop(color: .clear, location: 0.02), Gradient.Stop(color: .black, location: 0.041),
 +        Gradient.Stop(color: .black, location: 0.925), Gradient.Stop(color: .clear, location: 0.995),
@@ -4777,7 +5259,6 @@ index 0000000..c0e24ed
 +            .background(Color(red: 0.05, green: 0.04, blue: 0.05).opacity(0.5), in: Capsule())
 +        }
 +        .frame(height: 57)
-+        .defaultFocus($focused, .sort(model.sort), priority: .userInitiated)
 +        .focusSection()
 +        // Text prvého tlačidla je nad okrajom plagátov, bublina kúsok pred ním.
 +        .padding(.leading, Place.edge - 21)
@@ -4795,10 +5276,10 @@ index 0000000..c0e24ed
 +#endif
 diff --git a/Kino/Views/TVMenu.swift b/Kino/Views/TVMenu.swift
 new file mode 100644
-index 0000000..8736fe2
+index 0000000..a16fe1c
 --- /dev/null
 +++ b/Kino/Views/TVMenu.swift
-@@ -0,0 +1,144 @@
+@@ -0,0 +1,164 @@
 +#if os(tvOS)
 +import SwiftUI
 +import Observation
@@ -4848,6 +5329,7 @@ index 0000000..8736fe2
 +private struct TVMenuBar: View {
 +    let menu: TVMenu
 +    @FocusState private var focused: AppTab?
++    @State private var left = Date.distantPast
 +
 +    var body: some View {
 +        HStack(spacing: 2) {
@@ -4865,12 +5347,16 @@ index 0000000..8736fe2
 +        .animation(.easeOut(duration: 0.18), value: focused)
 +        // Hore nie je nič iné, preto ponuka „chytá“ výber v celej šírke. Na Domove sú vľavo platformy.
 +        .frame(maxWidth: menu.tab == .home ? nil : .infinity, alignment: .trailing)
-+        .defaultFocus($focused, menu.tab, priority: .userInitiated)
 +        .focusSection()
 +        // Bezpečná zóna telky má 80 bodov po stranách a 60 hore, ponuka je 90 a 51 od okraja.
 +        .padding(.trailing, 10)
 +        .padding(.top, -9)
 +        .onChange(of: menu.requests) { _, _ in focused = menu.tab }
++        .onChange(of: focused) { old, now in
++            guard now != nil else { return left = Date() }
++            // Systém dá výber na najbližšiu ikonu; začínať má na obrazovke, ktorá je otvorená.
++            if old == nil, now != menu.tab, Date().timeIntervalSince(left) > 0.15 { focused = menu.tab }
++        }
 +    }
 +}
 +
@@ -4929,9 +5415,24 @@ index 0000000..8736fe2
 +    }
 +}
 +
++/// O koľko je obsah posunutý. Trieda, aby sa pri posúvaní nič neprekresľovalo.
++@MainActor
++final class ScrollSpot {
++    fileprivate(set) var y: CGFloat = 0
++}
++
 +extension View {
 +    /// Povie ponuke, či je nad obrazovkou otvorená iná.
 +    func reportsCover(_ isCovered: Bool) -> some View { modifier(TVCover(isCovered: isCovered)) }
++
++    /// Meria, o koľko je tento obsah posunutý v ScrollView s menom `space`.
++    func tracksScroll(_ spot: ScrollSpot, in space: String) -> some View {
++        background {
++            GeometryReader { geo in
++                Color.clear.onChange(of: geo.frame(in: .named(space)).minY, initial: true) { _, y in spot.y = -y }
++            }
++        }
++    }
 +}
 +
 +private struct TVCover: ViewModifier {

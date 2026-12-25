@@ -22,9 +22,11 @@ public class UIPress: NSObject { public enum PressType: Int { case upArrow, down
 @MainActor public protocol UIGestureRecognizerDelegate: AnyObject {
   func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive press: UIPress) -> Bool
   func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool }
-@MainActor open class UIGestureRecognizer: NSObject { public var view: UIView? { nil }; public var allowedPressTypes: [NSNumber] = []
-  public var cancelsTouchesInView = true; public weak var delegate: UIGestureRecognizerDelegate? }
+@MainActor open class UIGestureRecognizer: NSObject { public enum State: Int { case possible, began, changed, ended, cancelled, failed }
+  public var view: UIView? { nil }; public var allowedPressTypes: [NSNumber] = []; public var allowedTouchTypes: [NSNumber] = []; public var state: State { .possible }
+  public var cancelsTouchesInView = true; public var delaysTouchesBegan = false; public var delaysTouchesEnded = true; public weak var delegate: UIGestureRecognizerDelegate? }
 @MainActor open class UITapGestureRecognizer: UIGestureRecognizer { public init(target: Any?, action: Selector?) {} }
+@MainActor open class UILongPressGestureRecognizer: UIGestureRecognizer { public init(target: Any?, action: Selector?) {}; public var minimumPressDuration: TimeInterval = 0.5 }
 public struct UIInterfaceOrientationMask: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }
   public static let landscape = Self(rawValue: 1), portrait = Self(rawValue: 2), allButUpsideDown = Self(rawValue: 3), all = Self(rawValue: 7) }
 @MainActor public class UIDevice: NSObject { public static let current = UIDevice(); public enum Idiom { case phone, pad, tv }

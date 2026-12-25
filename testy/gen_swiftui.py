@@ -75,6 +75,10 @@ func alert<S: StringProtocol, A: View, M: View>(_ t: S, isPresented: Binding<Boo
 func defaultFocus<V: Hashable>(_ b: FocusState<V>.Binding, _ v: V, priority: DefaultFocusEvaluationPriority = .automatic)
 func accessibilityAddTraits(_ traits: AccessibilityTraits)
 func autocorrectionDisabled(_ b: Bool = true)
+func contentMargins(_ edges: Edge.Set = .all, _ length: CGFloat?, for placement: ContentMarginPlacement = .automatic)
+func coordinateSpace(_ s: CoordinateSpace)
+func accessibilityAction<S: StringProtocol>(named: S, _ handler: @escaping () -> Void)
+func confirmationDialog<S: StringProtocol, A: View>(_ t: S, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: () -> A)
 '''.strip().split('\n')
 tv = '''
 func focusable(_ b: Bool = true)

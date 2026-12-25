@@ -38,14 +38,14 @@ extension Environment { public init(_ t: V.Type) where V: AnyObject & Observable
 extension AppStorage where V: RawRepresentable, V.RawValue == Int { public init(wrappedValue: V, _ k: String, store: UserDefaults? = nil) {} }
 extension AppStorage where V == Bool { public init(wrappedValue: V, _ k: String, store: UserDefaults? = nil) {} }
 @propertyWrapper public struct FocusState<V: Hashable>: DynamicProperty { public init() where V == Bool {}; public init<T: Hashable>() where V == T? {}
-  public var wrappedValue: V { get { fatalError() } nonmutating set {} }; public struct Binding {}; public var projectedValue: Binding { Binding() } }
+  public var wrappedValue: V { get { fatalError() } nonmutating set {} }; public struct Binding { public var wrappedValue: V { get { fatalError() } nonmutating set {} } }; public var projectedValue: Binding { Binding() } }
 #if IOS
 @MainActor @preconcurrency @propertyWrapper public struct UIApplicationDelegateAdaptor<D: NSObject & UIApplicationDelegate>: DynamicProperty { public init(_ t: D.Type = D.self) {}; public var wrappedValue: D { fatalError() } }
 #endif
 public enum ColorScheme { case light, dark }
 public enum UserInterfaceSizeClass { case compact, regular }
 @MainActor @preconcurrency public struct DismissAction { public func callAsFunction() {} }
-public struct EnvironmentValues { public var scenePhase: ScenePhase { .active }; public var colorScheme: ColorScheme = .dark; public var isFocused: Bool { false }; public var dismiss: DismissAction { fatalError() }
+public struct EnvironmentValues { public var scenePhase: ScenePhase { .active }; public var colorScheme: ColorScheme = .dark; public var isFocused: Bool { false }; public var displayScale: CGFloat = 2; public var dismiss: DismissAction { fatalError() }
 #if IOS
   public var horizontalSizeClass: UserInterfaceSizeClass?
 #endif
@@ -196,3 +196,5 @@ public struct AccessibilityTraits: SetAlgebra {
     public mutating func formIntersection(_ other: AccessibilityTraits) {}
     public mutating func formSymmetricDifference(_ other: AccessibilityTraits) {}
 }
+
+public struct ContentMarginPlacement { public static var automatic: Self { Self() }; public static var scrollContent: Self { Self() }; public static var scrollIndicators: Self { Self() } }

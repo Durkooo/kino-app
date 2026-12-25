@@ -44,6 +44,19 @@ func item(_ id: Int, _ genres: [Int], _ wide: String? = "x") -> TMDBItem { try! 
   check("plati posledny vyber", m.genre == 12 && m.results.first?.id == 12000 && m.results.count == 20); await tell("x=1")
 }
 
+// Na iPhone zoznam pod Domovom nevidno, po jeho zavretí sa preto nič nesťahuje.
+@MainActor func phone() async {
+  let m = DiscoverModel(); m.credential = "k"; m.fillsHome = false
+  func step(_ f: () async -> Void) async -> [String] { _ = await http("/log"); await f(); return await http("/log") }
+  var l = await step { await m.reload() }; check("iPhone: domov sa nepyta: \(l)", l.isEmpty && m.results.isEmpty && !m.isList)
+  l = await step { await m.pick(genre: 10765, movies: false) }; check("iPhone: zaner serialov: \(l)", l == ["tv|-|10765|1|popularity.desc"] && m.isList && !m.isMovie && m.results.count == 20)
+  l = await step { await m.close() }; check("iPhone: po zavreti nic a znova filmy: \(l)", l.isEmpty && !m.isList && m.isMovie && m.results.isEmpty && m.genre == nil)
+  l = await step { await m.setProvider(8, keepsList: true) }; check("iPhone: platforma: \(l)", l == ["movie|8|-|1|popularity.desc"] && m.isList && m.results.count == 20)
+  await tell("badpage=2"); _ = await step { m.loadMoreIfNeeded(current: m.results.last!); try? await Task.sleep(nanoseconds: 400_000_000) }; check("iPhone: vypadok", m.error != nil)
+  await tell("x=1"); l = await step { m.loadMoreIfNeeded(current: m.results.last!); try? await Task.sleep(nanoseconds: 400_000_000) }
+  check("podarena strana chybu zmaze: \(l)", l == ["movie|8|-|2|popularity.desc"] && m.error == nil && m.results.count == 38)
+}
+
 @MainActor func popular() async {
   let m = DiscoverModel(); await m.loadPopular(); check("bez kluca nic", await http("/log").isEmpty && !m.popularFailed)
   m.credential = "k"; await tell("down=1"); await m.loadPopular(); check("vypadok ohlasi", m.popularFailed && m.popular.isEmpty)
@@ -107,5 +120,5 @@ func addon(_ n: String) -> InstalledAddon {
   check("a poslala sa raz", await http("/log") == ["/3/movie/603"]); await tell("x=1")
 }
 
-await lists(); await popular(); await tiles(); await sources(); await shared()
+await lists(); await phone(); await popular(); await tiles(); await sources(); await shared()
 print(bad == 0 ? "VSETKO OK" : "CHYBY: \(bad)"); exit(bad == 0 ? 0 : 1)
