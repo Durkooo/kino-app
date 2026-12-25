@@ -1,7 +1,7 @@
 import Foundation
 
-/// Môj zoznam po položkách s časom poslednej zmeny. Zoznamy z iPhonu a telky sa tak zlúčia,
-/// namiesto toho, aby neskorší prepísal celý ten druhý.
+/// Zoznam titulov (Môj zoznam, odstránené z Návrhov) po položkách s časom poslednej zmeny.
+/// Zoznamy z iPhonu a telky sa tak zlúčia, namiesto toho, aby neskorší prepísal celý ten druhý.
 struct SyncedList {
     struct Entry: Codable, Hashable {
         var item: MetaItem

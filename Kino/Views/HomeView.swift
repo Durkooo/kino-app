@@ -60,19 +60,18 @@ struct HomeView: View {
                     ResumeRow(onPlay: { resume = $0.target }, onDetail: { opened = $0.meta })
                     NewEpisodesRow { openedNew = $0 }
                     DubbedRow { opened = $0 }
-                    RecommendationsRow { open($0) }
                 }
 
-                chipRow {
-                    chip("Filmy", selected: mode == .discover && model.isMovie) {
+                ChipRow {
+                    Chip("Filmy", selected: mode == .discover && model.isMovie) {
                         mode = .discover
                         Task { await model.setType(true) }
                     }
-                    chip("Seriály", selected: mode == .discover && !model.isMovie) {
+                    Chip("Seriály", selected: mode == .discover && !model.isMovie) {
                         mode = .discover
                         Task { await model.setType(false) }
                     }
-                    chip("Katalógy addonov", selected: mode == .catalogs) { mode = .catalogs }
+                    Chip("Katalógy addonov", selected: mode == .catalogs) { mode = .catalogs }
                 }
 
                 if mode == .catalogs {
@@ -118,12 +117,12 @@ struct HomeView: View {
         platformTiles
 
         if !model.genres.isEmpty {
-            chipRow {
-                chip("Všetky žánre", selected: model.selectedGenres.isEmpty) {
+            ChipRow {
+                Chip("Všetky žánre", selected: model.selectedGenres.isEmpty) {
                     Task { await model.clearGenres() }
                 }
                 ForEach(model.genres) { g in
-                    chip(g.name, selected: model.selectedGenres.contains(g.id)) {
+                    Chip(g.name, selected: model.selectedGenres.contains(g.id)) {
                         Task { await model.toggleGenre(g.id) }
                     }
                 }
@@ -137,12 +136,12 @@ struct HomeView: View {
                 .padding(.horizontal, Metrics.edge)
         }
 
-        chipRow {
-            chip("SK › CZ › EN", selected: model.languageOrder) {
+        ChipRow {
+            Chip("SK › CZ › EN", selected: model.languageOrder) {
                 Task { await model.setLanguageOrder(!model.languageOrder) }
             }
             ForEach(DiscoverModel.Sort.allCases) { s in
-                chip(s.label, selected: model.sort == s) { Task { await model.setSort(s) } }
+                Chip(s.label, selected: model.sort == s) { Task { await model.setSort(s) } }
             }
         }
 
@@ -257,48 +256,11 @@ struct HomeView: View {
         return parts.isEmpty ? nil : parts.joined(separator: " › ")
     }
 
-    // MARK: Pomocné
-
-    private func chipRow<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 12) { content() }
-                .padding(.horizontal, Metrics.edge)
-                .padding(.vertical, 6)
-        }
-    }
-
-    private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(selected ? "✓ \(title)" : title)
-                .lineLimit(1)
-                .font(.callout.weight(.semibold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 20).padding(.vertical, 10)
-                .background(selected ? Color.blue : Color.gray.opacity(0.35), in: Capsule())
-        }
-        .buttonStyle(FocusRingButtonStyle(cornerRadius: 40))
-    }
-
     private func open(_ item: TMDBItem) {
-        open { await model.resolve(item) }
-    }
-
-    private func open(_ t: RecommendedTitle) {
-        if let id = t.imdbID {
-            opened = MetaItem(id: id, type: t.isMovie ? "movie" : "series", name: t.title, poster: t.poster)
-            return
-        }
-        open {
-            await TMDBClient.resolve(id: t.tmdbID, isMovie: t.isMovie, name: t.title, poster: t.poster,
-                                     credential: tmdb.credential)
-        }
-    }
-
-    private func open(_ resolve: @escaping @MainActor () async -> MetaItem?) {
         guard !resolving else { return }
         resolving = true
         Task {
-            let meta = await resolve()
+            let meta = await model.resolve(item)
             resolving = false
             if let meta { opened = meta } else { notFound = true }
         }

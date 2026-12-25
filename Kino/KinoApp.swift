@@ -38,6 +38,8 @@ struct RootView: View {
         TabView {
             HomeView()
                 .tabItem { Label("Domov", systemImage: "house") }
+            SuggestionsView()
+                .tabItem { Label("Návrhy", systemImage: "sparkles") }
             SearchView()
                 .tabItem { Label("Hľadať", systemImage: "magnifyingglass") }
             LibraryView()

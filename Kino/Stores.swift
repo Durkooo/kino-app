@@ -264,13 +264,13 @@ struct ResumeItem: Identifiable, Hashable {
     var caption: String {
         var parts: [String] = []
         if let s = target.subtitle { parts.append(s) }
-        if let r = remaining {
-            let m = max(1, Int(r / 60))
-            parts.append(m >= 60 ? "ešte \(m / 60) h \(m % 60) min" : "ešte \(m) min")
-        } else {
-            parts.append("ďalšia časť")
-        }
+        parts.append(remaining.map(Self.left) ?? "ďalšia časť")
         return parts.joined(separator: " · ")
+    }
+
+    static func left(_ seconds: Double) -> String {
+        let m = max(1, Int(seconds / 60))
+        return m >= 60 ? "ešte \(m / 60) h \(m % 60) min" : "ešte \(m) min"
     }
 
     var meta: MetaItem { MetaItem(id: target.metaId, type: target.type, name: target.title, poster: target.poster) }
@@ -283,6 +283,10 @@ final class LibraryStore: ObservableObject {
     /// Staršie dopozerané videá, z ktorých ostala už len fajka.
     @Published private(set) var archive: Set<String> = []
     private var archiveOrder: [String] = []
+    /// Tituly odstránené z Návrhov.
+    @Published private(set) var hiddenSeeds: Set<String> = []
+    private var hidden = SyncedList()
+    private let hiddenKey = "suggestions.hidden.v1"
 
     private var list = SyncedList()
     private let listKey = "watchlist.v2"
@@ -308,6 +312,8 @@ final class LibraryStore: ObservableObject {
         progress = Self.decode([String: WatchProgress].self, d.data(forKey: progressKey)) ?? [:]
         archiveOrder = d.stringArray(forKey: archiveKey) ?? []
         archive = Set(archiveOrder)
+        hidden = SyncedList(Self.decode([SyncedList.Entry].self, d.data(forKey: hiddenKey)) ?? [])
+        hiddenSeeds = Set(hidden.items.map(\.id))
 
         observer = NotificationCenter.default.addObserver(
             forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification, object: kvs, queue: .main
@@ -420,6 +426,19 @@ final class LibraryStore: ObservableObject {
         pushProgress()
     }
 
+    /// Podľa tohto titulu sa už nemá nič navrhovať (história ostáva).
+    func hideSeed(_ item: MetaItem) {
+        hidden.add(MetaItem(id: item.id, type: item.type, name: ""))
+        saveHidden()
+        pushHidden()
+    }
+
+    func restoreSeeds() {
+        hiddenSeeds.forEach { hidden.remove($0) }
+        saveHidden()
+        pushHidden()
+    }
+
     /// Zdroj naposledy použitý pri tomto videu, inak pri celom seriáli.
     func sourceHint(for target: PlaybackTarget) -> SourceHint? {
         progress[target.videoId]?.source ?? lastProgress(forMeta: target.metaId)?.source
@@ -484,6 +503,26 @@ final class LibraryStore: ObservableObject {
         if fromOld != nil || cloud?.shared ?? [] != list.shared { pushWatchlist() }
     }
 
+    private func saveHidden() {
+        let ids = Set(hidden.items.map(\.id))
+        if hiddenSeeds != ids { hiddenSeeds = ids }
+        if let data = try? JSONEncoder().encode(hidden.shared) { UserDefaults.standard.set(data, forKey: hiddenKey) }
+    }
+
+    private func pushHidden() {
+        guard let data = try? JSONEncoder().encode(hidden.shared) else { return }
+        kvs.set(data, forKey: hiddenKey)
+        kvs.synchronize()
+    }
+
+    private func pullHidden() {
+        let cloud = Self.decode([SyncedList.Entry].self, kvs.data(forKey: hiddenKey)) ?? []
+        hidden.merge(SyncedList(cloud))
+        saveHidden()
+        // Čo v iCloude chýba (druhé zariadenie medzitým zapísalo svoje), treba doplniť.
+        if SyncedList(cloud).shared != hidden.shared { pushHidden() }
+    }
+
     private func pushProgress() {
         lastProgressPush = Date()
         let latest = progress.values.sorted { $0.updated > $1.updated }.prefix(100)
@@ -496,6 +535,7 @@ final class LibraryStore: ObservableObject {
 
     private func pullFromCloud() {
         pullWatchlist()
+        pullHidden()
         if let remote = Self.decode([String: WatchProgress].self, kvs.data(forKey: progressKey)) {
             for (k, v) in remote where (progress[k]?.updated ?? .distantPast) < v.updated {
                 progress[k] = v
