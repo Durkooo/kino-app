@@ -153,8 +153,9 @@ func sequels() async {
   check("na zaciatku vsetky platformy", await log() == ["/3/discover/movie|-|-"] && m.provider == nil && m.results.count == 15)
   let n = await step { await m.setProvider(8) }; check("Netflix: \(n)", n == ["/3/discover/movie|8|-"] && m.results.first?.id == 900800)
   let same = await step { await m.setProvider(8) }; check("ta ista platforma sa znova nepyta", same.isEmpty && m.results.count == 15)
-  _ = await step { await m.toggleGenre(16) }
-  let tv = await step { await m.setType(false) }; check("pri serialoch platforma ostane, zaner nie: \(tv)", tv == ["/3/discover/tv|8|-"] && m.provider == 8 && m.selectedGenres.isEmpty && m.results.first?.id == 900850)
+  _ = await step { await m.setGenre(16) }
+  let tv = await step { await m.setType(false) }; check("pri serialoch platforma aj zaner ostanu: \(tv)", tv == ["/3/discover/tv|8|16"] && m.provider == 8 && m.genre == 16 && m.results.first?.id == 900850)
+  let bez = await step { await m.setGenre(nil) }; check("vsetky zanre: \(bez)", bez == ["/3/discover/tv|8|-"] && m.genre == nil && m.isList)
   let all = await step { await m.setProvider(nil) }; check("vsetky ju zrusia: \(all)", all == ["/3/discover/tv|-|-"] && m.provider == nil)
   let none = await step { await m.setProvider(nil) }; check("dvakrat vsetky nic nerobi", none.isEmpty)
   await tell("bad=discover"); let e = await step { await m.setProvider(337) }; check("vypadok ukaze chybu: \(e)", m.provider == 337 && m.results.isEmpty && m.error != nil && !m.loading)

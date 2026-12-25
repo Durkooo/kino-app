@@ -5,7 +5,7 @@ A="$(cat all.txt)"; T=$1; X=""; S=""; TD='s/UserDefaults\.standard/TestDefaults.
 export XDG_CACHE_HOME=$D/$T/cache; [ $T = kontrola ] || { rm -rf $D/$T/cache; mkdir -p $D/$T/cache; }
 case $T in
   t3) V=srv.py; P=18731; X="Subtitles Failover AddonHealth";; t4) X="Subtitles Failover AddonHealth";; t5) V=srv2.py; P=18732; X="Subtitles Failover AddonHealth";;
-  t9) SED=$TD;; t11) V=t11/srv.py; P=18741; X="FrameRate DubbingWatch SearchHistory"; SED=$TD; LIMIT=70;;
+  t9) SED=$TD;; t11) V=t11/srv.py; P=18741; X="FrameRate SearchHistory"; SED=$TD; LIMIT=70;;
   t14) V=t14/tmdb.py; P=18751; SED="$TM$TD";; t17) V=t17/tmdb.py; P=18761; SED="$TM$TD";;
   kontrola) ./check.sh > log/check.log 2>&1; exit;;
   *) [ -f $T/env.sh ] && . $T/env.sh;;
