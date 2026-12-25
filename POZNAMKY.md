@@ -25,28 +25,15 @@ a ten ide do TestFlightu. Text `[ci skip]` v správe commitu build nespustí.
 ## Schválené a rozpracované
 
 Zadanie: vylepšiť triedenie zdrojov (pri „Toy Story 5“ boli hore súbory s Toy Story 3 a 2) a nasadiť všetkých desať návrhov.
-Najprv build A (triedenie + návrh 3), potom build B (zvyšok). Na `main` je zatiaľ posledný commit `4130d64`.
+Najprv build A (triedenie + návrh 3), potom build B (zvyšok). 
 
-### Build A: triedenie zdrojov + návrh 3
+### Build A: triedenie zdrojov + návrh 3 – HOTOVÉ, nahraté ako commit `df3f984`
 
-HOTOVÉ (v `rozpracovane.patch`):
-- `Kino/TitleMatch.swift`: porovnanie názvu súboru s titulom, výsledok správny / možno iný / iný. Test `t16` (457 súborov) prechádza.
-- `Kino/TitleFacts.swift`: ostatné diely série a podobne nazvané filmy z TMDB (`TitleRelatives`, `TitleMatcher.init(target…)`,
-  `TMDBClient.relatives`, `TMDBClient.series`). `LocalTitles`: detail s prekladmi a ďalšími názvami naraz, `matcher(for:credential:)`.
-- `VideoQuality.estimate` (odhad kvality), zlepené „1080pHEVC“; `RankedStream.isEstimate`, `.match`.
-- `RankedStreams.build(from:for:)`: `items` (správne), `unsure`, `others`, `pool(for:)`, výber zdroja bez iných filmov.
-- `AddonStore.ranked(for:patience:onPartial:)` nahradilo `streams(for:…)`, triedi mimo hlavného vlákna a čaká aj na TMDB (max 8 s).
-
-ZOSTÁVA:
-- [ ] `Stores.swift`: zmazať nepoužívané `streams(type:id:)`.
-- [ ] `StreamsView.swift`: použiť `addons.ranked`, časť „Možno iný film“ / „Možno iný seriál“, tlačidlo „Zobraziť iné filmy (n)“,
-  hlásenie keď sú len iné filmy („Tento film zatiaľ v addonoch nie je…“), `pool(for: item.match)`.
-- [ ] `PlayerRouter.swift`: `sourceFailed`, `retry`, `findSource` na `addons.ranked` a `pool(for: match)` (súčasný zdroj má `session.match`).
-- [ ] `DubbingWatch.swift`: `Dubbing.language(in:for:)` s porovnávačom, nový kľúč `dubbing.v2` (z v1 prevziať len záznamy s `found == nil`,
-  lebo súbory s Toy Story 3 označili Toy Story 5 za nadabovaný); v1 v iCloude nechať, používa ho staršia verzia.
-- [ ] Testy: `t3` volá staré `streams(for:)` → `ranked(for:)`; nový test `TitleFacts` proti umelému TMDB (`t14/tmdb.py` doplniť o detail
-  s `append_to_response=translations,alternative_titles`, `collection/{id}`, `search`), test odhadu kvality a zoradenia; potom `all.sh`.
-- [ ] Commit, push na `main`, počkať na oba archívy.
+Skontrolovať oba archívy (`build.sh <sha>`). Ako to funguje:
+- `TitleMatch.swift` porovná názov súboru s titulom: správny / možno iný / iný (testy `t16`, `t17`).
+- `TitleFacts.swift` zistí z TMDB ostatné diely série a podobne nazvané filmy, výsledok drží `LocalTitles.matcher(for:credential:)`.
+- `AddonStore.ranked(for:patience:onPartial:)` vracia `RankedStreams` (`items`, `unsure`, `others`, `hiddenSD`, `pool(for:)`).
+- `VideoQuality.estimate` odhaduje kvalitu („asi HD“). Strážca dabingu ráta len správne súbory, kľúč `dubbing.v2`.
 
 ### Build B: ostatné návrhy
 

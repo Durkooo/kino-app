@@ -64,7 +64,7 @@ check("cast serialu 2,4 GB", q("Serial S01E01 WEB-DL.mkv", 2.4, ep: true) == "as
 
 // Zoradenie: presne to, čo bolo na obrázku
 struct F0 { let f: String; let gb: Double }
-func stream(_ f: String, _ gb: Double) -> StreamItem { try! JSONDecoder().decode(StreamItem.self, from: JSONSerialization.data(withJSONObject: ["name": "Webshare ✅", "description": "\(f)\n👍 0 👎 0\n💾 \(gb) GB\nLikely title match (based on filename)", "url": "http://x/\(abs(f.hashValue))", "behaviorHints": ["filename": f]])) }
+func stream(_ f: String, _ gb: Double) -> StreamItem { try! JSONDecoder().decode(StreamItem.self, from: JSONSerialization.data(withJSONObject: ["name": "Webshare ✅", "description": "\(f)\n👍 0 👎 0\n💾 \(gb < 1 ? "\(Int(gb * 1000)) MB" : "\(gb) GB")\nLikely title match (based on filename)", "url": "http://x/\(abs(f.hashValue))", "behaviorHints": ["filename": f]])) }
 func addon(_ n: String) -> InstalledAddon { InstalledAddon(manifestURL: URL(string: "http://a/\(n)/manifest.json")!, manifest: try! JSONDecoder().decode(AddonManifest.self, from: Data("{\"id\":\"\(n)\",\"name\":\"\(n)\",\"resources\":[\"stream\"]}".utf8))) }
 func ranked(_ l: [(String, Double)], _ m: TitleMatcher?) -> RankedStreams { RankedStreams.build(from: [StreamGroup(addon: addon("Webshare"), streams: l.map { stream($0.0, $0.1) })], for: m) }
 let shot: [(String, Double)] = [("Toy Story 3 SK(1).avi", 1.4), ("Toy.Story.That.Time.Forgot.WEBRip.SK.mkv.mkv", 0.277), ("Toy Story 2 Příběh hraček [CZ EN 1080p].mkv", 6.1), ("Toy.Story.II.3D.SBS.1080p.CZ.mkv", 8.0)]
@@ -80,6 +80,7 @@ let hint = SourceHint(addon: "Webshare", lang: 0, quality: 1, label: "Toy Story 
 check("podobny jazyk vyberie zo spravnych", b.pick(like: SourceHint(addon: "Webshare", lang: 0, quality: 3, label: "iny"))?.match == .right)
 let un = ranked([("Hracky 5 SK 1080p.mkv", 5), ("Hracky.avi", 1)], m5); check("neisty film sa nespusti sam", un.items.isEmpty && un.pick(like: nil) == nil && un.unsure.count == 1)
 let se = ranked([("Neznamy nazov S01E01 CZ 1080p.mkv", 2)], await L.matcher(for: twd, credential: "k")); check("neista cast serialu sa spusti", se.unsure.count == 1 && se.pick(like: nil) != nil && se.pool.isEmpty && se.pool(for: .unsure).count == 1)
+let tiny = ranked([("Toy Story 5 CZ 1080p.mp4", 0.045), ("Toy Story 5 trailer CZ 1080p.mp4", 0.9)], m5); check("45 MB nie je cely film", files(tiny.unsure) == ["Toy Story 5 CZ 1080p.mp4"] && tiny.items.count == 1 && tiny.pick(like: nil)?.size == 0.9e9, files(tiny.items))
 let old = ranked(shot, nil); check("bez porovnania ako predtym", old.others.isEmpty && old.items.count == 3 && old.hiddenSD.count == 1, files(old.items))
 let sos = RankedStreams.build(from: [StreamGroup(addon: addon("SosacTV2"), streams: [try! JSONDecoder().decode(StreamItem.self, from: Data(#"{"title":"CZ - HD - subtitles : CZ","url":"http://x/abc.mp4?p=1"}"#.utf8))])], for: m5); check("Sosac bez nazvu suboru = spravny", sos.items.count == 1)
 check("presny pred odhadom", files(ranked([("Toy Story 5 BluRay CZ.mkv", 7), ("Toy Story 5 1080p CZ.mkv", 7)], m5).items) == ["Toy Story 5 1080p CZ.mkv", "Toy Story 5 BluRay CZ.mkv"])
