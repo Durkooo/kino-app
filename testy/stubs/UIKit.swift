@@ -1,0 +1,42 @@
+@_exported import Foundation
+@_exported import FoundationNetworking
+public typealias CGFloat = Foundation.CGFloat
+public struct Selector { public init(_ s: String) {} }
+open class NSObjectX: NSObject {}
+extension NSObject { public func responds(to: Selector!) -> Bool { true }
+  @discardableResult public func perform(_ s: Selector!, with: Any!) -> Unmanaged<AnyObject>! { nil } }
+@MainActor open class UIResponder: NSObject { public override init() {} }
+public class UIColor: NSObject { nonisolated(unsafe) public static let black = UIColor() }
+@MainActor open class UIView: UIResponder {
+  public override init() {}
+  public var backgroundColor: UIColor?; public var isUserInteractionEnabled = true
+  public var window: UIWindow? { nil }
+  open func didMoveToWindow() {}
+  public func addGestureRecognizer(_ g: UIGestureRecognizer) {}
+  public func removeGestureRecognizer(_ g: UIGestureRecognizer) {}
+}
+@MainActor open class UIWindow: UIView { public var rootViewController: UIViewController? }
+@MainActor open class UIViewController: UIResponder { public var presentedViewController: UIViewController? { nil }
+  public func setNeedsUpdateOfSupportedInterfaceOrientations() {} }
+public class UIPress: NSObject { public enum PressType: Int { case upArrow, downArrow, leftArrow, rightArrow, select, menu, playPause } }
+@MainActor public protocol UIGestureRecognizerDelegate: AnyObject {
+  func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive press: UIPress) -> Bool
+  func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool }
+@MainActor open class UIGestureRecognizer: NSObject { public var view: UIView? { nil }; public var allowedPressTypes: [NSNumber] = []
+  public var cancelsTouchesInView = true; public weak var delegate: UIGestureRecognizerDelegate? }
+@MainActor open class UITapGestureRecognizer: UIGestureRecognizer { public init(target: Any?, action: Selector?) {} }
+public struct UIInterfaceOrientationMask: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }
+  public static let landscape = Self(rawValue: 1), portrait = Self(rawValue: 2), allButUpsideDown = Self(rawValue: 3), all = Self(rawValue: 7) }
+@MainActor public class UIDevice: NSObject { public static let current = UIDevice(); public enum Idiom { case phone, pad, tv }
+  public var userInterfaceIdiom: Idiom { .phone } }
+@MainActor open class UIScene: UIResponder {}
+@MainActor public class UIWindowScene: UIScene { public var keyWindow: UIWindow? { nil }
+  public class GeometryPreferences: NSObject { public class iOSPrefs: GeometryPreferences {}
+    public static func iOS(interfaceOrientations: UIInterfaceOrientationMask) -> GeometryPreferences { GeometryPreferences() } }
+  public func requestGeometryUpdate(_ p: GeometryPreferences, errorHandler: ((any Error) -> Void)? = nil) {} }
+@MainActor public class UIApplication: UIResponder { public static let shared = UIApplication(); public var isIdleTimerDisabled = false
+  public var connectedScenes: Set<UIScene> { [] } }
+@MainActor public protocol UIApplicationDelegate: AnyObject {}
+
+public func NSSelectorFromString(_ s: String) -> Selector { Selector(s) }
+extension UIWindow { public func responds(to s: Selector) -> Bool { true } }

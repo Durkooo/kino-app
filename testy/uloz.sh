@@ -1,0 +1,22 @@
+#!/bin/bash
+# Uloží poznámky, testy a rozpracovaný kód do vetvy „pomocne“. Appku (main) nemení a build nespúšťa.
+set -e
+S=$(dirname $(readlink -f $0)); P=$S/pomocne; R=/home/user/kino-app
+rm -rf $P/testy; mkdir -p $P/testy
+(cd $S/tc && find . -type f \( -name '*.swift' -o -name '*.py' -o -name '*.sh' -o -name '*.txt' \) \
+  -not -path './out/*' -not -path './log/*' -not -path '*/src/*' -not -regex '\./\(t\|t2\|t7\|t8\|t10\|t12\|t13\|t15\)/.*' \
+  -not -regex '\./t[0-9]+/\(AddonClient\|AddonHealth\|Failover\|Language\|Models\|NewEpisodes\|People\|Recommendations\|Similar\|SleepTimer\|SourceBridge\|Stores\|Subtitles\|TMDB\|VideoQuality\)\.swift' \
+  -print0 | tar cf - --null -T -) | tar xf - -C $P/testy
+cp $S/uloz.sh $S/priprava.sh $P/testy/
+cd $R; git add -A -N; git diff --binary HEAD > $P/rozpracovane.patch; git rev-parse HEAD > $P/rozpracovane.zaklad; git reset -q
+cd $P
+if grep -rnEi "api_key=[0-9a-f]{8}|userId=[0-9A-Za-z]{4}|pass=[0-9A-Za-z]{4}|wst=[0-9A-Za-z]{4}|[^0-9a-f][0-9a-f]{32}[^0-9a-f]|@gmail|eyJhbG" --exclude-dir=.git . | grep -vE "uloz.sh" | head -5 | grep .; then echo "POZOR: možný kľúč, nenahrávam"; exit 1; fi
+git add -A
+git diff --cached --quiet && { echo "bez zmeny"; exit 0; }
+git commit -q -F - <<MSG
+${1:-Priebežné uloženie} [ci skip]
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_014PipKKmPg5P7ATXj3rUxiS
+MSG
+git push -q -u origin pomocne 2>&1 | tail -2; git log --oneline -1; wc -c rozpracovane.patch
