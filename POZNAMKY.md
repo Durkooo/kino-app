@@ -45,6 +45,8 @@ Pre Javisko je hotové aj triedenie podľa žánrov (vlastný riadok na plátne)
   tlačidlo „Žánre“ ani zoznam vľavo už nie sú. Prvé je „Všetky žánre“ (= bežný Domov s rozpozeranými). Po výbere žánru je na pozadí jeho prvý
   film, pod ním „Populárne / Najlepšie hodnotené / Najnovšie“, prepínač Filmy / Seriály a plagáty. Riadok sa posúva za vybraným žánrom.
   Biela = kde je práve zameranie, polopriehľadná = čo je zvolené.
+  Žánre majú presne taký vzhľad ako platformy (na želanie): obyčajný text rovnakej veľkosti, bez tmavého pásu, zvolený v rovnakej bubline.
+  Riadok ide až po okraj obrazovky; vrch obrázka je stmavený, aby bol text čitateľný aj na svetlom pozadí.
 - iPhone: pod platformami „Filmy“, „Seriály“, „Žánre“ → mriežka obrázkových dlaždíc → veľký prvý film žánru, triedenie a plagáty v troch stĺpcoch.
 - Pri filme v zozname žánru je vždy napísaný aj zvolený žáner.
 
