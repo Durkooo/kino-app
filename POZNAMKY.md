@@ -22,22 +22,35 @@ a ten ide do TestFlightu. Text `[ci skip]` v správe commitu build nespustí.
 - Do repozitára (je verejný) nikdy kľúče, tokeny, adresy addonov s osobnými parametrami ani odkazy na videá.
 - Robiť len to, čo bolo odsúhlasené; ďalšie nápady najprv ponúknuť.
 
-## Stav: nič nie je rozpracované
+## Stav: ROZPRACOVANÉ – Javisko sa nasadzuje do appky
 
-Zadanie „vylepši triedenie“ + „sprav všetky návrhy“ (desať návrhov) je hotové a nahraté na `main`:
+Používateľ návrh 1 Javisko schválil slovami „Nasad to“ (Apple TV aj iPhone, presne v podobe z plátna: Domov, žánre, filmy v žánri, detail).
+Nič, čo appka vie, nesmie zmizať. Dohodnutá stavba:
+
+- **Údaje:** `Stage.swift` (typy, farba podľa obrázka, zoznam strán, text zdroja), rozšírený `LocalTitle` (pozadie, obrázok na výšku bez textu,
+  hodnotenie, dĺžka, žánre, pôvodný jazyk), pevný zoznam žánrov so slovenskými názvami (`Genres`).
+- **Apple TV:** namiesto systémovej lišty vlastná ponuka piatich ikon vpravo hore (stále na jednom mieste, zmizne po otvorení detailu).
+  Domov = platformy, pod nimi žánre, veľký obrázok titulu s fokusom, dole riadky kariet na šírku (pokračovať, nové časti, dabing, objavovanie, katalógy).
+  Po výbere platformy alebo žánru = triedenie, Filmy/Seriály a rad plagátov. Žáner sa vyberá stlačením, nie samotným prechodom.
+  Tlačidlo Menu: zrušiť žáner → až potom von z appky; z ostatných záložiek na Domov.
+- **iPhone:** zvislé listovanie veľkými obrázkami, platformy, Filmy / Seriály / Žánre / Katalógy, dlaždice žánrov, vlastná spodná ponuka.
+- **Detail:** Pokračovať od… (hneď hrá), Od začiatku, Zdroje, Do zoznamu, zlatý riadok s najlepším zdrojom, podobné filmy.
+- Celá appka je tmavá, poďakovanie TMDB je v Nastaveniach.
+
+Otázka používateľa (25. 12. 2026): dať appku aj na Android a Tizen (má projektor Samsung Freestyle 2). Odpoveď: ide to len ako nové samostatné
+appky; bez výslovného súhlasu nezačínať.
+
+### Predchádzajúce buildy
 
 - **Build A** `df3f984`: triedenie zdrojov a odhad kvality. Oba archívy (iOS, tvOS) úspešné.
 - **Build B** `5ffbf3f`: ostatných deväť návrhov. Oba archívy úspešné, bez chýb a varovaní.
-- **Build C** `15f92dd`: „Daj na začiatok platformy všetky“ – platformy úplne hore na Domove a medzi nimi prvá dlaždica „Všetky“.
-  Oba archívy úspešné, bez chýb a varovaní.
+- **Build C** `15f92dd`: platformy úplne hore na Domove a medzi nimi prvá dlaždica „Všetky“. Oba archívy úspešné.
 
-Čaká sa na skúsenosti zo zariadení (najmä dlhé podržanie plagátu a katalógy na Apple TV).
-
-### Grafické návrhy vzhľadu (iba obrázky, v appke z nich nie je nič)
+### Grafické návrhy vzhľadu
 
 Na žiadosť vzniklo päť návrhov vzhľadu, každý má Domov a detail pre Apple TV aj iPhone. Sú na súkromnom plátne
 „Kino – 5 nových návrhov vzhľadu“ (medzi artefaktmi účtu; ďalšie zmeny robiť na ňom, nezakladať nové plátno):
-1 Javisko, 2 Kanály, 3 Titulky, 4 Nástenka, 5 Regál. Filmy v nich sú vymyslené. **Čaká sa na výber čísla**, dovtedy nič nenasadzovať.
+1 Javisko, 2 Kanály, 3 Titulky, 4 Nástenka, 5 Regál. Filmy v nich sú vymyslené. **Vybrané je číslo 1, Javisko.**
 
 Pre Javisko je hotové aj triedenie podľa žánrov (vlastný riadok na plátne):
 
