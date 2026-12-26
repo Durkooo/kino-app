@@ -68,6 +68,7 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+        NSLocalNetworkUsageDescription: Kino pošle vaše addony a rozpozerané filmy do televízora alebo projektora v domácej sieti.
         UIBackgroundModes:
           - audio
         NSAppTransportSecurity:

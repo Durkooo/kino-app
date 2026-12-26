@@ -1,10 +1,11 @@
 import SwiftUI
 
 struct SettingsView: View {
-    private enum Page: Hashable { case addons, fastShare }
+    private enum Page: Hashable { case addons, fastShare, projector }
 
     @EnvironmentObject var addons: AddonStore
     @EnvironmentObject var tmdb: TMDBStore
+    @EnvironmentObject private var library: LibraryStore
     @AppStorage(SubtitleSize.key) private var subtitleSize = SubtitleSize.standard
     @State private var tmdbKey = ""
     @State private var path: [Page] = []
@@ -28,6 +29,11 @@ struct SettingsView: View {
                         }
                     }
                 }
+                #if os(iOS)
+                Section("Samsung televízor alebo projektor") {
+                    NavigationLink(value: Page.projector) { Label("Kino na televízore", systemImage: "tv") }
+                }
+                #endif
                 Section("Veľkosť titulkov") {
                     ForEach(SubtitleSize.allCases) { size in
                         Button { subtitleSize = size } label: {
@@ -71,6 +77,12 @@ struct SettingsView: View {
                 switch page {
                 case .addons: AddonsView()
                 case .fastShare: FastShareView()
+                case .projector:
+                    #if os(iOS)
+                    ProjectorView(addons: addons, tmdb: tmdb, library: library)
+                    #else
+                    EmptyView()
+                    #endif
                 }
             }
         }
