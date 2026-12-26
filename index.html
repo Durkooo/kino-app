@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Kino – skúška prehliadača</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #120d0b; color: #fff; overflow: hidden;
+    font-family: "SamsungOne", "Samsung Sans", "Helvetica Neue", Arial, sans-serif; }
+  html { font-size: 1.7vw; font-size: min(1.9vw, 3.2vh); }
+  @media (max-aspect-ratio: 1/1) { html { font-size: 4vw; } }
+  .krok { position: fixed; top: 0; left: 0; right: 0; bottom: 0; display: none; padding: 4vh 6vw;
+    flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+  .krok.je { display: flex; }
+  h1 { font-size: 2.4rem; line-height: 1.15; margin-bottom: 1.2rem; }
+  p { font-size: 1.15rem; line-height: 1.45; max-width: 34em; color: rgba(255,255,255,.84); margin-bottom: 1rem; }
+  .rad { display: flex; flex-wrap: wrap; justify-content: center; margin-top: 1rem; }
+  button { font: inherit; font-size: 1.3rem; font-weight: 700; color: #fff; background: rgba(255,255,255,.16);
+    border: .22rem solid transparent; border-radius: 3rem; padding: .7rem 2.2rem; margin: .5rem; min-width: 8rem; cursor: pointer; }
+  button:focus, button:hover { outline: none; background: #fff; color: #120d0b; border-color: #ffd157; }
+  .klaves { width: 4.6rem; height: 4.6rem; border-radius: 1rem; background: rgba(255,255,255,.12); margin: .5rem;
+    display: flex; align-items: center; justify-content: center; font-size: 1.5rem; font-weight: 700; }
+  .klaves.je { background: #ffd157; color: #120d0b; }
+  #plocha { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: #000; display: none; }
+  #plocha.je { display: block; }
+  video { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: #000; }
+  #titulok { position: absolute; left: 0; right: 0; bottom: 6vh; text-align: center; font-size: 1.7rem; font-weight: 700;
+    text-shadow: 0 0 .3rem #000, 0 .1rem .2rem #000; }
+  #stav { position: absolute; left: 3vw; top: 4vh; font-size: 1rem; background: rgba(0,0,0,.6); padding: .4rem 1rem; border-radius: 2rem; }
+  #pas { position: relative; width: 88vw; height: 34vh; overflow: hidden; margin: 1rem 0; }
+  #pas div { position: absolute; top: 0; height: 100%; width: 11vw; border-radius: .6rem; will-change: transform; }
+  table { border-collapse: collapse; font-size: 1.02rem; text-align: left; }
+  td { padding: .24rem .9rem; border-bottom: 1px solid rgba(255,255,255,.16); vertical-align: top; }
+  td:first-child { color: rgba(255,255,255,.72); }
+  .ok { color: #8fe3a2; font-weight: 700; } .zle { color: #ff9d8c; font-weight: 700; } .na { color: #ffd157; font-weight: 700; }
+  #udaje { font-size: .62rem; line-height: 1.4; color: rgba(255,255,255,.66); max-width: 86vw; margin: .7rem 0 .3rem; word-break: break-word; }
+  #vysledok { padding: 1.5vh 4vw; }
+  #vysledok h1 { font-size: 1.5rem; margin-bottom: .4rem; }
+  #vysledok .rad { margin-top: 0; }
+  #vysledok button { font-size: .9rem; padding: .35rem 1.4rem; margin: .2rem; }
+</style>
+</head>
+<body>
+
+<section class="krok je" id="uvod">
+  <h1>Kino – skúška prehliadača</h1>
+  <p>Zistíme, či sa v tomto prehliadači dá pozerať Kino. Trvá to asi dve minúty. Zapnite zvuk.</p>
+  <div class="rad"><button id="zacat">Začať</button></div>
+</section>
+
+<section class="krok" id="ovladac">
+  <h1>Ovládač</h1>
+  <p>Stláčajte na ovládači šípky do všetkých strán. Políčka sa majú rozsvietiť.</p>
+  <div class="rad" aria-hidden="true">
+    <div class="klaves" id="k-left">◀</div><div class="klaves" id="k-up">▲</div>
+    <div class="klaves" id="k-down">▼</div><div class="klaves" id="k-right">▶</div>
+  </div>
+  <p style="margin-top:1rem">Keď sa nerozsvecujú, nevadí. Aj to je výsledok.</p>
+  <div class="rad"><button id="ovladac-dalej">Ďalej</button></div>
+</section>
+
+<section class="krok" id="plynulost">
+  <h1>Plynulosť</h1>
+  <div id="pas"></div>
+  <p>Chvíľu počkajte, meria sa samo.</p>
+</section>
+
+<section class="krok" id="otazka">
+  <h1 id="otazka-text"></h1>
+  <p id="otazka-popis"></p>
+  <div class="rad"><button id="ano">Áno</button><button id="nie">Nie</button></div>
+</section>
+
+<section class="krok" id="vysledok">
+  <h1>Hotovo. Odfoťte túto obrazovku.</h1>
+  <table id="tabulka"></table>
+  <div id="udaje"></div>
+  <div class="rad"><button id="znova">Skúsiť znova</button></div>
+</section>
+
+<div id="plocha">
+  <video id="film" playsinline preload="auto"></video>
+  <div id="stav"></div>
+  <div id="titulok">Toto je skúšobný titulok</div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  // Skúška beží celá v prehliadači. Nič sa nikam neposiela.
+  var VIDEA = [
+    { subor: "1.mp4", nazov: "MP4, bežný zvuk", typ: 'video/mp4; codecs="avc1.640029, mp4a.40.2"' },
+    { subor: "2.mkv", nazov: "MKV, zvuk Dolby (AC3)", typ: 'video/x-matroska; codecs="avc1.640029, ac-3"' },
+    { subor: "3.mkv", nazov: "MKV úsporné (HEVC), Dolby+", typ: 'video/x-matroska; codecs="hvc1.2.4.L123.B0, ec-3"' },
+    { subor: "4.mkv", nazov: "MKV, zvuk DTS", typ: 'video/x-matroska; codecs="avc1.640029, dts"' },
+    { subor: "5.mkv", nazov: "Prepnutie dabingu", typ: "video/x-matroska", stopy: true },
+    { subor: "6.avi", nazov: "Staré AVI", typ: "video/x-msvideo" }
+  ];
+  var DLZKA = 3, SKOK = 25, CAKAT = 20000;
+  var v = { klavesy: {}, kurzor: false, cela: null, fps: null, titulok: null, videa: [], pamat: null, navstevy: 1 };
+  function $(id) { return document.getElementById(id); }
+  var film = $("film");
+
+  function krok(id, tlacidlo) {
+    var k = document.querySelectorAll(".krok");
+    for (var i = 0; i < k.length; i++) k[i].classList.toggle("je", k[i].id === id);
+    $("plocha").classList.toggle("je", id === "film");
+    if (tlacidlo) $(tlacidlo).focus();
+  }
+
+  // Ovládač: šípky ako klávesy, alebo len kurzor?
+  var MENA = { 37: "left", 38: "up", 39: "right", 40: "down", 13: "ok", 10009: "back", 8: "back", 27: "back" };
+  document.addEventListener("keydown", function (e) {
+    var m = MENA[e.keyCode] || ("k" + e.keyCode);
+    v.klavesy[m] = (v.klavesy[m] || 0) + 1;
+    var p = $("k-" + m); if (p) p.classList.add("je");
+    if (m === "left" || m === "right" || m === "up" || m === "down") {
+      var b = document.querySelectorAll(".krok.je button");
+      if (b.length > 1) {
+        var i = Array.prototype.indexOf.call(b, document.activeElement);
+        b[(m === "right" || m === "down") ? Math.min(b.length - 1, i + 1) : Math.max(0, i - 1)].focus();
+      }
+      e.preventDefault();
+    }
+  });
+  document.addEventListener("mousemove", function (e) { if (e.movementX || e.movementY) v.kurzor = true; });
+
+  try {
+    var n = parseInt(localStorage.getItem("kino-skuska") || "0", 10) + 1;
+    localStorage.setItem("kino-skuska", String(n));
+    v.navstevy = n; v.pamat = true;
+  } catch (e) { v.pamat = false; }
+
+  function naCelu(hotovo) {
+    var d = document.documentElement, f = d.requestFullscreen || d.webkitRequestFullscreen, hotove = false;
+    function koniec(ok) { if (!hotove) { hotove = true; v.cela = ok; hotovo(); } }
+    if (!f) return koniec(false);
+    try {
+      var s = f.call(d);
+      if (s && s.then) s.then(function () { koniec(true); }, function () { koniec(false); });
+    } catch (e) { return koniec(false); }
+    setTimeout(function () { koniec(!!(document.fullscreenElement || document.webkitFullscreenElement)); }, 1500);
+  }
+
+  function plynulost(hotovo) {
+    krok("plynulost");
+    var pas = $("pas"), karty = [], i;
+    pas.innerHTML = "";
+    for (i = 0; i < 40; i++) {
+      var k = document.createElement("div");
+      k.style.left = (i * 12) + "vw";
+      k.style.background = "linear-gradient(160deg, hsl(" + (i * 27 % 360) + ",55%,48%), hsl(" + ((i * 27 + 50) % 360) + ",60%,18%))";
+      k.style.boxShadow = "0 1vh 3vh rgba(0,0,0,.6)";
+      pas.appendChild(k); karty.push(k);
+    }
+    var start = null, snimky = 0;
+    function snimka(t) {
+      if (start === null) start = t;
+      var ms = t - start; snimky++;
+      for (var j = 0; j < karty.length; j++) karty[j].style.transform = "translateX(" + (-ms * 0.09) + "vw)";
+      if (ms < 3000) return requestAnimationFrame(snimka);
+      v.fps = Math.round((snimky - 1) / ms * 1000); hotovo();
+    }
+    requestAnimationFrame(snimka);
+  }
+
+  function prehraj(i, hotovo) {
+    var d = VIDEA[i], r = { nazov: d.nazov, ide: false, skok: null, chyba: "", start: null, stopy: null, prepnute: false,
+      podpora: film.canPlayType(d.typ) || "nie", obraz: false, zvuk: null };
+    var zac = Date.now(), faza = 0, skokCas = 0, koniec = false, straz;
+    v.videa[i] = r;
+    krok("film");
+    $("stav").textContent = "Video " + (i + 1) + " z " + VIDEA.length + " – načítava sa";
+    function hotove() {
+      if (koniec) return; koniec = true;
+      clearInterval(straz); film.onerror = null; film.pause(); film.removeAttribute("src"); film.load();
+      hotovo(r);
+    }
+    film.onerror = function () { r.chyba = "chyba " + (film.error ? film.error.code : "?"); if (faza === 0) hotove(); };
+    film.src = "video/" + d.subor;
+    film.load();
+    var p = film.play();
+    if (p && p.catch) p.catch(function (e) { if (!koniec && !r.chyba) r.chyba = e.name || "chyba"; });
+    straz = setInterval(function () {
+      var ubehlo = Date.now() - zac, t = film.currentTime;
+      if (faza === 0) {
+        if (t > 0.3) {
+          r.ide = true; r.chyba = ""; r.start = ubehlo; r.obraz = film.videoWidth > 0;
+          r.stopy = film.audioTracks ? film.audioTracks.length : null;
+          $("stav").textContent = "Video " + (i + 1) + " z " + VIDEA.length;
+          faza = 1;
+        } else if (ubehlo > CAKAT) { r.chyba = r.chyba || "nespustilo sa"; hotove(); }
+      } else if (faza === 1 && t >= DLZKA) {
+        if (d.stopy) {
+          if (r.stopy > 1) {
+            try { for (var s = 0; s < film.audioTracks.length; s++) film.audioTracks[s].enabled = s === 1; r.prepnute = true; } catch (e) { r.chyba = "stopa"; }
+          }
+          faza = 3; skokCas = Date.now();
+        } else {
+          faza = 2; skokCas = Date.now();
+          try { film.currentTime = SKOK; } catch (e) { r.skok = false; }
+        }
+      } else if (faza === 2) {
+        if (film.currentTime > SKOK + 1.5 && !film.seeking) { r.skok = Date.now() - skokCas - 1500; hotove(); }
+        else if (Date.now() - skokCas > 12000) { r.skok = false; hotove(); }
+      } else if (faza === 3 && Date.now() - skokCas > 4000) hotove();
+    }, 100);
+  }
+
+  function opytaj(text, popis, hotovo) {
+    $("otazka-text").textContent = text; $("otazka-popis").textContent = popis || "";
+    krok("otazka", "ano");
+    // Krátke zdržanie, aby otázku nepotvrdilo stlačenie ešte z predošlej obrazovky.
+    var od = Date.now();
+    function odpoved(h) { return function () { if (Date.now() - od < 400) return; $("ano").onclick = $("nie").onclick = null; hotovo(h); }; }
+    $("ano").onclick = odpoved(true); $("nie").onclick = odpoved(false);
+  }
+
+  function video(i) {
+    if (i >= VIDEA.length) return vysledok();
+    prehraj(i, function (r) {
+      function dalej() { video(i + 1); }
+      if (!r.ide) return dalej();
+      if (VIDEA[i].stopy) {
+        if (!r.prepnute) return dalej();
+        return opytaj("Zmenilo sa pípanie z hlbokého na vysoké?", "", function (h) { r.zvuk = h; dalej(); });
+      }
+      opytaj("Videli ste číslo " + (i + 1) + " a počuli pípanie?", "Keď bol len obraz bez zvuku, vyberte Nie.", function (h) {
+        r.zvuk = h;
+        if (i !== 0) return dalej();
+        opytaj("Bol dole na videu titulok?", "„Toto je skúšobný titulok“", function (t) { v.titulok = t; dalej(); });
+      });
+    });
+  }
+
+  function riadok(nazov, text, trieda) {
+    var tr = document.createElement("tr"), a = document.createElement("td"), b = document.createElement("td");
+    a.textContent = nazov; b.textContent = text; b.className = trieda;
+    tr.appendChild(a); tr.appendChild(b); $("tabulka").appendChild(tr);
+  }
+
+  function vysledok() {
+    var k = v.klavesy, sipky = k.left || k.right || k.up || k.down;
+    $("tabulka").innerHTML = "";
+    v.videa.forEach(function (r, i) {
+      if (!r.ide) return riadok(r.nazov, "nehrá (" + r.chyba + ")", "zle");
+      if (VIDEA[i].stopy) return riadok(r.nazov, r.prepnute ? (r.zvuk ? "ide" : "neprepne sa") : "nedá sa", r.zvuk ? "ok" : "zle");
+      var skok = r.skok === false ? ", pretáčanie nie" : "";
+      if (r.zvuk) riadok(r.nazov, "hrá" + skok, skok ? "na" : "ok");
+      else riadok(r.nazov, "bez zvuku alebo obrazu" + skok, "na");
+    });
+    if (v.titulok !== null) riadok("Titulky cez video", v.titulok ? "vidno" : "nevidno", v.titulok ? "ok" : "zle");
+    riadok("Ovládač", sipky ? "šípky idú" : (v.kurzor ? "len kurzor" : "šípky nejdú"), sipky ? "ok" : "na");
+    riadok("Celá obrazovka", v.cela ? "ide" : "nejde", v.cela ? "ok" : "na");
+    riadok("Plynulosť", v.fps + " obrázkov za sekundu", v.fps >= 45 ? "ok" : (v.fps >= 25 ? "na" : "zle"));
+    riadok("Pamäť prehliadača", !v.pamat ? "nejde" : (v.navstevy > 1 ? "pamätá si (" + v.navstevy + ". otvorenie)" : "zapísané"), v.pamat ? "ok" : "zle");
+    $("udaje").textContent = navigator.userAgent + " | " + innerWidth + "×" + innerHeight + " ×" + (window.devicePixelRatio || 1) +
+      " | klávesy: " + (Object.keys(k).join(" ") || "žiadne") + " | " +
+      v.videa.map(function (r, i) {
+        return (i + 1) + ":" + (r.podpora || "-") + "/" + (r.start === null ? "x" : r.start) + "/" + (r.skok === null ? "-" : r.skok === false ? "x" : r.skok) +
+          "/" + (r.stopy === null ? "-" : r.stopy) + (r.obraz ? "" : "/bez obrazu") + (r.chyba ? "/" + r.chyba : "");
+      }).join(" ");
+    krok("vysledok", "znova");
+  }
+
+  $("zacat").onclick = function () { naCelu(function () { krok("ovladac", "ovladac-dalej"); }); };
+  $("ovladac-dalej").onclick = function () { plynulost(function () { video(0); }); };
+  $("znova").onclick = function () { location.reload(); };
+  $("zacat").focus();
+})();
+</script>
+</body>
+</html>
