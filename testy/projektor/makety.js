@@ -47,7 +47,7 @@ const manifests = {
 };
 const sosacMeta = i => { const f = film(i); return { id: 'sosac2_m' + i, type: 'movie', name: `${f.title} CZ - (${f.original_title}) - CZ - (${f.release_date.slice(0, 4)})`, poster: `https://image.tmdb.org/t/p/w342/p${i}.jpg`, imdbRating: '78' }; };
 const stream = (name, title, file, more = {}) => ({ name, title, url: VID + file, behaviorHints: { filename: title.split('\n')[0], ...more } });
-const state = { broken: false };
+const state = { broken: false, dead: null };
 function web(u) {
   if (u.pathname === '/manifest.json') return [200, manifests.web];
   const m = /^\/stream\/(movie|series)\/tt[78](\d+)(?::(\d+):(\d+))?\.json$/.exec(decodeURIComponent(u.pathname));
@@ -81,6 +81,7 @@ exports.route = async ctx => ctx.route(u => u.hostname !== '127.0.0.1', async r 
   const u = new URL(r.request().url()), send = ([status, body]) => r.fulfill({ status, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(body) });
   const pic = (w, h) => r.fulfill({ contentType: 'image/svg+xml', headers: { 'Access-Control-Allow-Origin': '*' }, body: svg(w, h, u.pathname.split('/').pop() + u.pathname.split('/')[4]) });
   if (state.slow) await new Promise(f => setTimeout(f, state.slow));
+  if (state.dead?.test(u.pathname)) return r.abort();
   switch (u.hostname) {
     case 'api.themoviedb.org': return send(tmdb(u));
     case 'v3-cinemeta.strem.io': return send(cinemeta(u));

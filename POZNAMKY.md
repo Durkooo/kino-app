@@ -42,6 +42,10 @@ Schválené používateľom: „Celé Kino na projektore“, addony raz prenies�
   Host PC IP = Mac, úplný reštart, Apps2Samsung (`-macos-arm64.dmg`, GPL, len ako nástroj). Certifikát platí asi rok.
 - Skúšky: `testy/projektor` → `webtest/`, `webrules` → `tc/webrules`; `vsetko.sh` spustí deväť prechodov naraz (asi pol minúty). Treba `web/` vedľa,
   esbuild 0.25 v `webtest/stavba` a vlastné umelé videá v `webtest/kratke` (`film.mp4`, `film.mkv`, `kratky.mkv` cez ffmpeg testsrc, `chyba.mkv` = odpad).
+- Skutočné služby: `nazivo.js` (stránka, addony, Domov, detail; `nahrate` = to, čo je na internete) a `titulky.mjs` (treba `NODE_USE_ENV_PROXY=1`).
+  Overené 26. 12. 2026: všetky odpovedajú stránke (CORS `*`), Sosáč dá zdroj, titulky SK a CZ majú správnu diakritiku. V prostredí nie sú
+  povolené `cinemeta-catalogs.strem.io` a `kodi-api.sosac.to` (plagáty), preto tu obrázky Sosáča chýbajú. S TMDB kľúčom neskúšané.
+- iPhone časť: commit `8e23655`, oba archívy v poriadku.
 - NEOVERENÉ na skutočnom zariadení: inštalácia balíka, prenos medzi iPhonom a projektorom, prehrávanie v appke.
 - Balík je pre Tizen 8 a novší (`required_version`, esbuild `chrome108`).
 
