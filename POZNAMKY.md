@@ -41,7 +41,14 @@ Swifte sa nepoužije nič); bez výslovného súhlasu nezačínať. Zistené:
 - Bežná cesta na Samsung je webová aplikácia (`.wgt`) s prehrávačom AVPlay; tak je spravený aj otvorený klient doplnkov StremioK.
 - Formáty Samsungu: MKV a AVI áno, HEVC len v MKV/MP4/TS, zvuk AC3 a DD+ áno, DTS nie, TrueHD a FLAC v zoznamoch nie sú.
 - Inštalácia: vývojársky režim a certifikát Samsung pre konkrétne zariadenie, z počítača v tej istej sieti. TestFlight ani iCloud tam nie sú.
-- Keby to používateľ chcel: najprv malá skúška, či zariadenie prehrá MKV a odkaz s cookie, až potom appka.
+- Doplnené po otázke „ako ju dostať do tv“ (používateľ chce priamo Kino, nie Stremio): odporúčaná cesta je webová aplikácia (`.wgt`) + AVPlay.
+  Nainštaluje ju Apps2Samsung (Windows, macOS, Linux, Android; vývojársky režim, prihlásenie do účtu Samsung, certifikát si vyrobí sám,
+  vlastný zdroj = repozitár na GitHube, aktualizácia jedným klikom) alebo oficiálne Tizen Studio. TizenBrew nie: nemá prehrávač televízora.
+- DTS nie je konečná prekážka: StremioK ho prevádza vlastnou službou priamo v televízore (len čítať, kód nepreberať).
+- Hneď a bez práce: zrkadlenie iPhonu cez AirPlay 2 (Freestyle 2 ho podľa Samsungu má). Kino nemá vlastnú obrazovku pre pripojený displej,
+  takže sa zrkadlí celé; film 16:9 bude menší, lebo displej iPhonu je širší. Neskúšané. Vlastný obraz na televízore (scéna pre externý displej)
+  je možné vylepšenie, vo fórach sa však uvádzajú ťažkosti a od iOS 27 zmena rozhrania.
+- Prvý krok, ak používateľ súhlasí: skúšobná appka pre Samsung (inštalácia, ovládač, MKV, titulky, výber zvuku, DTS, cookie, plynulosť).
 
 ### Ako funguje Javisko (build D)
 
