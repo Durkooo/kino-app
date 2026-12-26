@@ -39,6 +39,8 @@ struct ResourceDecl: Codable, Hashable {
         var idPrefixes: [String]?
     }
 
+    init(name: String) { self.name = name }
+
     init(from decoder: Decoder) throws {
         let c = try decoder.singleValueContainer()
         if let s = try? c.decode(String.self) {
@@ -162,6 +164,15 @@ struct StreamItem: Codable, Hashable {
     var infoHash: String?
     var externalUrl: String?
     var behaviorHints: Hints?
+    // Údaje zo samotného videa, má ich len vstavaný FastShare. Addony ich neposielajú, tam platí to, čo je v texte.
+    /// `VideoQuality`
+    var quality: Int?
+    /// V sekundách.
+    var duration: Double?
+
+    private enum CodingKeys: String, CodingKey {
+        case name, title, description, url, ytId, infoHash, externalUrl, behaviorHints
+    }
 
     struct Hints: Codable, Hashable {
         var notWebReady: Bool?
@@ -191,6 +202,8 @@ struct StreamItem: Codable, Hashable {
 /// Číslo, ktoré addony posielajú raz ako číslo, raz ako text. Nečakaná hodnota nesmie zahodiť celý zdroj.
 struct FlexibleNumber: Codable, Hashable {
     let value: Double?
+
+    init(_ value: Double) { self.value = value }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.singleValueContainer()

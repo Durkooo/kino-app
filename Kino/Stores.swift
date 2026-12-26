@@ -7,6 +7,7 @@ final class AddonStore: ObservableObject {
     static let defaultManifest = "https://v3-cinemeta.strem.io/manifest.json"
 
     @Published private(set) var addons: [InstalledAddon] = []
+    @Published private(set) var fastShare = FastShare.savedAccount
     private let key = "installedAddons.v1"
     private let cloudKey = "addonURLs.v1"
     private let kvs = NSUbiquitousKeyValueStore.default
@@ -21,9 +22,13 @@ final class AddonStore: ObservableObject {
         observer = NotificationCenter.default.addObserver(
             forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification, object: kvs, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in await self?.reconcileFromCloud() }
+            Task { @MainActor in
+                self?.pullFastShare()
+                await self?.reconcileFromCloud()
+            }
         }
         kvs.synchronize()
+        pullFastShare()
 
         if kvs.array(forKey: cloudKey) != nil {
             Task { await reconcileFromCloud() }
@@ -84,6 +89,50 @@ final class AddonStore: ObservableObject {
         saveLocal()
     }
 
+    // MARK: FastShare
+
+    func setFastShare(_ account: FastShareAccount?) {
+        apply(account)
+        pushFastShare()
+    }
+
+    private func pushFastShare() {
+        kvs.set(fastShare.flatMap { try? JSONEncoder().encode($0) } ?? FastShare.signedOut, forKey: FastShare.accountKey)
+        kvs.synchronize()
+    }
+
+    private func pullFastShare() {
+        guard let data = kvs.data(forKey: FastShare.accountKey) else {
+            // Prihlásenie sa do iCloudu nedostalo, napr. hneď po inštalácii.
+            if fastShare != nil { pushFastShare() }
+            return
+        }
+        let remote: FastShareAccount? = FastShare.decode(data)
+        if remote != fastShare, remote != nil || data == FastShare.signedOut { apply(remote) }
+    }
+
+    private func apply(_ account: FastShareAccount?) {
+        FastShare.save(account)
+        fastShare = account
+    }
+
+    /// Overí účet znova. Kredit si pritom zapíše FastShare sám, obrazovky sa o ňom dozvedia odtiaľto.
+    func checkFastShare() async -> AddonStatus {
+        let s = await FastShare.status()
+        objectWillChange.send()
+        return s
+    }
+
+    /// Odkiaľ sa hľadajú zdroje: addony a prihlásený FastShare. Medzi `addons` nepatrí, neinštaluje sa ani nemá katalógy.
+    var sources: [InstalledAddon] {
+        addons.filter { $0.manifest.resources.contains { $0.name == "stream" } } + (fastShare == nil ? [] : [FastShare.addon])
+    }
+
+    /// Pre strážcu dabingu: účet bez predplatného by vyzeral ako pokazený addon a „bez dabingu“ by sa už nikdy nezistilo.
+    var workingSources: [InstalledAddon] {
+        sources.filter { $0.id != FastShare.addon.id || FastShare.savedCredit?.isEmpty != true }
+    }
+
     // MARK: Načítanie dát zo všetkých addonov
 
     /// Všetky katalógy, ktoré sa dajú ukázať na Domove.
@@ -141,7 +190,7 @@ final class AddonStore: ObservableObject {
             case title(TitleMatcher?)
             case late
         }
-        let candidates = addons.filter { $0.manifest.resources.contains { $0.name == "stream" } }
+        let candidates = sources
         // Kým neodpovie TMDB, súbory sa porovnávajú len s názvom z addonu.
         let compares = !candidates.isEmpty && ["movie", "series"].contains(target.type)
         var title = compares ? TitleMatcher(target) : nil
@@ -201,6 +250,7 @@ final class AddonStore: ObservableObject {
     }
 
     nonisolated static func streams(from addon: InstalledAddon, for target: PlaybackTarget) async -> SourceBridge.Result {
+        if addon.id == FastShare.addon.id { return await FastShare.streams(for: target) }
         let type = target.type, id = target.videoId
         var failed = false
         if addon.manifest.supports(resource: "stream", type: type, id: id) {

@@ -35,13 +35,14 @@ struct SuggestionsView: View {
         let showsSeries = films.isEmpty || wantsSeries && !series.isEmpty
         let seeds = showsSeries ? series : films
         let key = RefreshKey(titles: seeds.map(\.id).sorted(), credential: tmdb.credential, active: phase == .active, attempt: attempt)
+        let sources = addons.workingSources
 
         NavigationStack {
             page(seeds, showsSeries: showsSeries, both: !films.isEmpty && !series.isEmpty)
                 .tvPage("Pretože ste pozerali", isCovered: opened != nil)
                 // Patrí na stránku, nie na celú záložku: počas pozerania filmu sa nič zisťovať nemá.
-                .task(id: HintsKey(addons: addons.addons.map(\.id), active: phase == .active)) {
-                    if phase == .active { await hints.run(addons: addons.addons) }
+                .task(id: HintsKey(addons: sources.map(\.id), active: phase == .active)) {
+                    if phase == .active { await hints.run(addons: sources) }
                 }
                 #if !os(tvOS)
                 .navigationTitle("Pretože ste pozerali")

@@ -38,7 +38,7 @@ struct AddonsView: View {
                                 Text([addon.manifest.version.map { "v\($0)" }, addon.manifest.description]
                                     .compactMap { $0 }.joined(separator: " · "))
                                     .font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                                statusLine(status[addon.id])
+                                StatusLine(status[addon.id])
                             }
                             Spacer()
                             Image(systemName: "trash").foregroundStyle(.red)
@@ -48,7 +48,7 @@ struct AddonsView: View {
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Titulky (OpenSubtitles, vstavané)").font(.headline)
-                    statusLine(subtitles)
+                    StatusLine(subtitles)
                 }
                 Button(checking ? "Zisťujem stav…" : "Zistiť stav znova") { Task { await check() } }
                     .disabled(checking)
@@ -78,32 +78,6 @@ struct AddonsView: View {
         }
     }
 
-    private func statusLine(_ s: AddonStatus?) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: icon(s?.level)).foregroundStyle(color(s?.level))
-            Text(s?.text ?? "Zisťujem…")
-        }
-        .font(.caption)
-    }
-
-    private func icon(_ level: AddonStatus.Level?) -> String {
-        switch level {
-        case .ok: return "checkmark.circle.fill"
-        case .warning: return "exclamationmark.triangle.fill"
-        case .problem: return "xmark.octagon.fill"
-        case nil: return "circle.dotted"
-        }
-    }
-
-    private func color(_ level: AddonStatus.Level?) -> Color {
-        switch level {
-        case .ok: return .green
-        case .warning: return .orange
-        case .problem: return .red
-        case nil: return .gray
-        }
-    }
-
     private func check() async {
         checking = true
         status = [:]
@@ -130,6 +104,39 @@ struct AddonsView: View {
                 message = "Nepodarilo sa pridať addon: \(error.localizedDescription)"
             }
             busy = false
+        }
+    }
+}
+
+/// Stav addonu alebo účtu; nil = ešte sa zisťuje.
+struct StatusLine: View {
+    private let status: AddonStatus?
+
+    init(_ status: AddonStatus?) { self.status = status }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: icon).foregroundStyle(color)
+            Text(status?.text ?? "Zisťujem…")
+        }
+        .font(.caption)
+    }
+
+    private var icon: String {
+        switch status?.level {
+        case .ok: return "checkmark.circle.fill"
+        case .warning: return "exclamationmark.triangle.fill"
+        case .problem: return "xmark.octagon.fill"
+        case nil: return "circle.dotted"
+        }
+    }
+
+    private var color: Color {
+        switch status?.level {
+        case .ok: return .green
+        case .warning: return .orange
+        case .problem: return .red
+        case nil: return .gray
         }
     }
 }

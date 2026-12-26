@@ -45,7 +45,11 @@ enum TitleText {
     /// - Parameter segments: časti názvu oddelené dvojbodkou, pomlčkou a pod.; súbor má jedinú.
     static func words(_ segments: [[String]]) -> [[TitleWord]] {
         segments.map { segment in
-            let kept = segment.filter { !articles.contains($0.lowercased()) }
+            // „A“ v „M*A*S*H“ nie je člen.
+            func isInitial(_ i: Int) -> Bool { segment.indices.contains(i) && segment[i].count == 1 && segment[i].allSatisfy(\.isLetter) }
+            let kept = segment.indices.filter { i in
+                !articles.contains(segment[i].lowercased()) || isInitial(i) && (isInitial(i - 1) || isInitial(i + 1))
+            }.map { segment[$0] }
             let tokens = kept.isEmpty ? segment : kept
             let low = tokens.map { $0.lowercased() }
             let values = low.map { t in
@@ -87,7 +91,7 @@ enum TitleText {
     // MARK: Koniec názvu v súbore
 
     private static let technical = try! NSRegularExpression(pattern:
-        #"^(?:\d{3,4}[pi]\w*|[xh]26[45]\w*|\d{1,2}(?:bit|ch|fps)|\d+(?:[gm]i?b|[km]bps)|e?ac3\w*|dts\w*|aac\w*|ddp?\d*|truehd|atmos|flac|mp[34]|avc|av1|hevc|xvid|divx|(?:web|hd|dvd|bd|br|tv|sat|vhs|vod|cam|ts|kino|blu|bluray)(?:rip|dl|tv|scr|cam|ts)?|(?:bd)?remux|uhd|hdr\d*|sdr|dv|[23]d|h?sbs|hou|cd\d|dvd\d|v\d|\d?x(?:cz|sk|en)\w*)$"#)
+        #"^(?:\d{3,4}[pi]\w*|[xh]26[45]\w*|\d{1,2}(?:bit|ch|fps)|\d+(?:[gm]i?b|[km]bps)|e?ac3\w*|dts\w*|aac\w*|ddp?\d*|truehd|atmos|flac|mp[34]|avc|av1|hevc|xvid|divx|(?:web|hd|dvd|bd|br|tv|sat|vhs|vod|cam|ts|kino|blu|bluray)(?:rip|dl|tv|scr|cam|ts)?|(?:bd)?remux|brip|uhd|hdr\d*|sdr|dv|[23]d|h?sbs|hou|cd\d|dvd\d|v\d|\d?x(?:cz|sk|en)\w*)$"#)
 
     static func isStop(_ token: String) -> Bool {
         let low = token.lowercased()
@@ -233,7 +237,7 @@ struct FileTitle {
         edicia edition extended uncut unrated theatrical directors director cut remastered remaster rezisersky reziserska rozsirena rozsireny \
         prodlouzena prodlouzeny predlzena predlzeny necenzurovana necenzurovany special specialni imax open matte proper repack limited internal \
         original orig vision dolby walt disney disneys pixar marvel marvels dreamworks netflix hbo max amazon amzn nf dsnp paramount universal \
-        sony warner lucasfilm illumination animovany animovana animovane animak rodinny rodinna pohadka rozpravka komedie komedia akcni akcny akcna \
+        sony warner lucasfilm illumination nejlepsi najlepsia najlepsi animovany animovana animovane animak rodinny rodinna pohadka rozpravka komedie komedia akcni akcny akcna \
         horor horror thriller triler scifi sci fi fantasy drama dobrodruzny dobrodruzna romanticky romanticka valecny vojnovy historicky western \
         krimi zivotopisny muzikal dokument detsky detska detske rok vyroba by od www com
         """.split(whereSeparator: \.isWhitespace).map { Array($0.utf8) })
@@ -324,6 +328,12 @@ struct FileTitle {
          words[(r.upperBound + 1)...].prefix { !$0.stop }.contains { Self.isStranger($0, known) })
     }
 
+    /// To isté kdekoľvek v názve súboru, aj za rokom.
+    fileprivate func hasStrangers(_ known: Set<[UInt8]>) -> Bool { words.contains { !$0.stop && Self.isStranger($0, known) } }
+
+    /// Počet písmen na mieste, kde sa názov našiel.
+    fileprivate func length(_ r: ClosedRange<Int>?) -> Int { r.map { words[$0].reduce(0) { $0 + $1.text.count } } ?? 0 }
+
     fileprivate static func isStranger(_ w: TitleWord, _ known: Set<[UInt8]>) -> Bool {
         !w.sure && w.text.count > 1 && !known.contains(w.text) && !neutral.contains(w.text) && !w.text.allSatisfy { (48...57).contains($0) }
     }
@@ -346,6 +356,8 @@ struct TitleMatcher {
     var isSeries = false
     var season: Int?
     var episode: Int?
+    /// Dĺžka filmu v minútach.
+    var runtime: Int?
 
     /// Od najslabšej zhody po najsilnejšiu. `missing` a `conflict` znamenajú iný diel tej istej série,
     /// `unnumbered` je celý názov aj s podnázvom, len bez čísla: „Sám doma: Ztracen v New Yorku“.
@@ -358,14 +370,37 @@ struct TitleMatcher {
         var numbered = false
     }
 
-    func judge(_ fileName: String, size: Double? = nil) -> TitleMatch {
+    /// - Parameter duration: skutočná dĺžka videa v sekundách, ak ju zdroj uvádza.
+    func judge(_ fileName: String, size: Double? = nil, duration: Double? = nil) -> TitleMatch {
         let file = FileTitle(fileName)
         // „2012 CZ.avi“: aj samotný rok môže byť názvom filmu.
         guard file.words.contains(where: { !$0.stop }) || wanted.names.contains(where: { file.find($0.full) != nil }) else { return .unsure }
         if isSeries { return judgeEpisode(file) }
         // Do 100 MB sa zmestí ukážka, celý film nie.
-        return max(judgeFilm(file, size: size), size.map { $0 < 100e6 } ?? false ? .unsure : .right)
+        let match = max(judgeFilm(file, size: size), size.map { $0 < 100e6 } ?? false ? .unsure : .right)
+        guard let duration, let runtime, runtime > 0 else { return match }
+        let part = duration / Double(runtime * 60)
+        // Kratší býva jeden z dvoch diskov alebo iný film, dlhší viac filmov spolu. Predĺžené verzie majú do 1,4 násobku.
+        if part < 0.8 || part > 1.6 { return .other }
+        // Čo sa nedá poznať z názvu, rozhodne presná dĺžka: „Duna SK dabing“ je film z roku 2021, nie z 1984.
+        return match == .unsure && abs(part - 1) <= 0.02 && mentions(file) ? .right : match
     }
+
+    /// Týka sa súbor hľadaného titulu? Voľné hľadanie (FastShare) vráti aj také, ktoré majú s názvom spoločné len jedno slovo.
+    func mentions(_ fileName: String) -> Bool { mentions(FileTitle(fileName)) }
+
+    private func mentions(_ f: FileTitle) -> Bool {
+        let a = best(f, wanted)
+        guard a.fit != .none, !isSeries || f.episodes != nil else { return false }
+        // „To“ je v kadejakom názve a „F1 2025“ v každom zázname pretekov.
+        if f.length(a.at) < 4 { return a.fit != .partial && !f.hasStrangers(wanted.vocabulary) }
+        guard a.fit == .partial else { return true }
+        // „LEGO Friends“ nie sú Priatelia, ale „Hra o trůny - Rod draka“ je Rod draka. Pri filme ostatné rozhodne rok a dĺžka.
+        return isSeries ? (a.at?.count ?? 0) > 1 : isTelling(f, a)
+    }
+
+    /// Krátke slovo v dlhšom názve o filme nič nehovorí.
+    private func isTelling(_ f: FileTitle, _ a: Found) -> Bool { f.length(a.at) >= 5 }
 
     private func judgeEpisode(_ f: FileTitle) -> TitleMatch {
         if let s = f.season, let season, s != season { return .other }
@@ -417,7 +452,7 @@ struct TitleMatcher {
             return sameYear ? .right : .other
         case .partial:
             if wrongYear || isOther(.part) { return .other }
-            return sameYear ? .right : .unsure
+            return sameYear && isTelling(f, a) ? .right : .unsure
         case .none:
             return wrongYear || isOther(.part) ? .other : .unsure
         }

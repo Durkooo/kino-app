@@ -47,6 +47,14 @@ struct PlayerRouter: View {
     @State private var notice: String?
     @StateObject private var sleep = SleepTimer()
 
+    // FastShare: pred každým spustením treba prihlásenie.
+    @State private var ticket: (session: UUID, fastShare: FastShare.Ticket)?
+    @State private var signInIsSlow = false
+    /// Súbor zlyhal, relácia už možno neplatí.
+    @State private var needsFreshLogin = false
+    /// Prečo sa z FastShare neprehralo nič. Ukáže sa pri náhradnom zdroji, alebo keď sa žiadny nenájde.
+    @State private var problem: FastShare.Problem?
+
     @State private var stillWatching = StillWatching()
     /// Otázka „Stále pozeráte?“ namiesto ďalšej časti.
     @State private var asking = false
@@ -106,11 +114,13 @@ struct PlayerRouter: View {
 
     @ViewBuilder private var player: some View {
         let s = active
-        if let str = s.stream.url, let url = URL(string: str) {
+        if FastShare.owns(s.sourceId), ticket(for: s) == nil {
+            signInScreen(s).exitCommand { dismiss() }
+        } else if let str = s.stream.url, let url = URL(string: str) {
             VLCPlayerView(url: url, target: s.target, lang: s.lang, subtitleAddons: addons.addons,
                           filename: s.stream.behaviorHints?.filename,
-                          headers: s.stream.behaviorHints?.proxyHeaders?.request ?? [:],
-                          startAt: resumeAt ?? (fromStart && changed == nil ? 0 : library.resumePosition(for: s.target.videoId)),
+                          headers: ticket(for: s)?.headers ?? s.stream.behaviorHints?.proxyHeaders?.request ?? [:],
+                          startAt: startPosition(of: s),
                           notice: notice,
                           sleep: sleep,
                           next: next,
@@ -132,6 +142,10 @@ struct PlayerRouter: View {
         } else {
             message("Neplatná adresa streamu.")
         }
+    }
+
+    private func startPosition(of s: PlayerSession) -> Double {
+        resumeAt ?? (fromStart && changed == nil ? 0 : library.resumePosition(for: s.target.videoId))
     }
 
     private func ended(autoNext: Bool) {
@@ -159,16 +173,70 @@ struct PlayerRouter: View {
         showPostWatch = true
     }
 
+    // MARK: Prihlásenie do FastShare
+
+    private func ticket(for s: PlayerSession) -> FastShare.Ticket? { ticket?.session == s.id ? ticket?.fastShare : nil }
+
+    private func signInScreen(_ s: PlayerSession) -> some View {
+        ZStack {
+            if signInIsSlow {
+                waiting("Prihlasujem sa do FastShare…", s.target.fullTitle)
+            } else {
+                // Býva to otázka okamihu, preto len to isté blikanie ako pri načítavaní videa.
+                VStack {
+                    HStack {
+                        Spacer()
+                        BlinkDot()
+                    }
+                    Spacer()
+                }
+                .padding(28)
+            }
+        }
+        .task(id: s.id) { await signIn(s) }
+    }
+
+    private func signIn(_ s: PlayerSession) async {
+        let slow = Task { @MainActor in
+            try await Task.sleep(nanoseconds: 800_000_000)
+            signInIsSlow = true
+        }
+        defer {
+            slow.cancel()
+            signInIsSlow = false
+        }
+        let size = s.stream.behaviorHints?.videoSize?.value
+        do {
+            let t = try await FastShare.ticket(size: size, fresh: needsFreshLogin)
+            guard !Task.isCancelled else { return }
+            needsFreshLogin = false
+            ticket = (s.id, t)
+        } catch {
+            guard !Task.isCancelled, active.id == s.id else { return }
+            let p = error as? FastShare.Problem ?? .unavailable("neodpovedá")
+            problem = p
+            // Rovnako by dopadli aj ostatné súbory z FastShare, pri nízkom kredite tie rovnako veľké a väčšie.
+            for o in s.pool where FastShare.owns(o.id) && (p != .noCredit || (o.size ?? 0) >= (size ?? 0)) { failover.skip(id: o.id) }
+            sourceFailed(at: startPosition(of: s), played: 0)
+        }
+    }
+
     // MARK: Náhrada zdroja
 
     private func sourceFailed(at position: Double, played: Double) {
         guard !switching, !gaveUp else { return }
         let s = active
+        if FastShare.owns(s.sourceId) { needsFreshLogin = true }
         resumeAt = position > 5 ? position : 0
         if played >= 60 {
             // Vypadlo to počas pozerania, takže zdroj je dobrý: skús ho najprv znova.
             failover.played()
             notice = "Spojenie vypadlo, pokračujem"
+            changed = PlayerSession(restarting: s)
+            return
+        }
+        if ticket(for: s)?.isOld == true {
+            // Súbor za to možno nemôže: ešte raz ten istý s novým prihlásením.
             changed = PlayerSession(restarting: s)
             return
         }
@@ -192,6 +260,7 @@ struct PlayerRouter: View {
     private func retry() {
         let s = active
         failover = SourceFailover()
+        problem = nil
         refreshedSources = true
         gaveUp = false
         switching = true
@@ -212,7 +281,9 @@ struct PlayerRouter: View {
             onFailureChange(true)
             return
         }
-        notice = "Náhradný zdroj: " + [found.lang.badge, found.details, found.addonName].compactMap { $0 }.joined(separator: " · ")
+        let replacement = "Náhradný zdroj: " + [found.lang.badge, found.details, found.addonName].compactMap { $0 }.joined(separator: " · ")
+        notice = [problem.map { "FastShare: " + $0.note }, replacement].compactMap { $0 }.joined(separator: "\n")
+        problem = nil
         changed = PlayerSession(found, target: target, pool: pool)
     }
 
@@ -240,7 +311,7 @@ struct PlayerRouter: View {
     private var failedScreen: some View {
         VStack(spacing: 18) {
             Text("Skúšané zdroje sa nedajú prehrať").font(.title3.bold())
-            Text("Skontroluj internet a skús to znova, alebo vyber iný zdroj zo zoznamu.")
+            Text(problem.map { "FastShare: \($0.note)." } ?? "Skontroluj internet a skús to znova, alebo vyber iný zdroj zo zoznamu.")
                 .font(.callout).foregroundStyle(.white.opacity(0.7))
             Button("Skúsiť znova") { retry() }
             Button("Zoznam zdrojov") { dismiss() }

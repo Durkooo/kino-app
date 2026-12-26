@@ -74,6 +74,7 @@ struct VLCPlayerView: View {
                 VStack {
                     Text(st)
                         .font(.callout.weight(.semibold))
+                        .multilineTextAlignment(.center)
                         .padding(.horizontal, 16).padding(.vertical, 8)
                         .background(.black.opacity(0.65), in: Capsule())
                     Spacer()

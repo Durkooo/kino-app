@@ -352,9 +352,10 @@ private struct DubbingRefresh: ViewModifier {
     func body(content: Content) -> some View {
         let watched = library.watchedIDs
         let films = library.watchlist.filter { $0.type == "movie" && !watched.contains($0.id) }
-        content.task(id: Key(films: films.map(\.id).sorted(), addons: addons.addons.map(\.id), active: phase == .active)) {
+        let sources = addons.workingSources
+        content.task(id: Key(films: films.map(\.id).sorted(), addons: sources.map(\.id), active: phase == .active)) {
             guard phase == .active else { return }
-            await watch.refresh(films: films, addons: addons.addons)
+            await watch.refresh(films: films, addons: sources)
         }
     }
 }

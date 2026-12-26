@@ -64,6 +64,8 @@ enum OSHash {
 
     static func compute(url: URL, headers: [String: String]) async -> (hash: String, size: Int64)? {
         guard url.scheme?.hasPrefix("http") == true else { return nil }
+        // Nie je známe, či si FastShare z kreditu neodráta pri každej požiadavke celý súbor.
+        if FastShare.site(of: url.host) != nil, FastShare.savedCredit?.unlimited != true { return nil }
         guard let head = await chunk(url, headers, range: "bytes=0-\(chunkSize - 1)"),
               let size = head.size, size >= Int64(chunkSize * 2),
               let tail = await chunk(url, headers, range: "bytes=\(size - Int64(chunkSize))-\(size - 1)")
@@ -85,6 +87,8 @@ enum OSHash {
     private static func chunk(_ url: URL, _ headers: [String: String], range: String) async -> (data: Data, size: Int64?)? {
         var req = URLRequest(url: url)
         for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+        // Inak by systém hlavičku Cookie nahradil svojimi.
+        req.httpShouldHandleCookies = headers[FastShare.cookieHeader] == nil
         req.setValue(range, forHTTPHeaderField: "Range")
         req.timeoutInterval = 15
         do {

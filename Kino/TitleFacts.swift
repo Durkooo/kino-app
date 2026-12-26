@@ -46,7 +46,7 @@ extension TitleMatcher {
         self.init(wanted: KnownTitle(names: own.names + [t.localName].compactMap { $0 } + (info?.names ?? []), aliases: info?.aliases ?? [],
                                      years: Set([t.year, own.year, info?.year].compactMap { $0 }), votes: info?.votes ?? 0,
                                      parts: relatives?.parts ?? [], season: t.season),
-                  others: relatives?.others ?? [], isSeries: t.type != "movie", season: t.season, episode: t.episode)
+                  others: relatives?.others ?? [], isSeries: t.type != "movie", season: t.season, episode: t.episode, runtime: info?.runtime)
     }
 }
 

@@ -28,7 +28,8 @@ enum LangDetector {
         let word = #"(?:titulk\w*|titl|tit|subs?|subtitles?)"#
         let gap = #"[\s.:+-]*"#
         let ours = #"(?:cz|sk|cs|czech|slovak|cesk\w*|slovensk\w*)"#
-        let list = ours + #"(?:\s*[/,+&]\s*(?:cz|sk|cs)\b)*"#
+        // Aj „SK a CZ titulky“.
+        let list = ours + #"(?:(?:\s*[/,+&]\s*|[\s.]+(?:a|i|and)[\s.]+)"# + ours + #"\b)*"#
         let english = #"(?:en|eng|english|anglick\w*)"#
         let parts = [
             word + gap + list,
@@ -299,11 +300,11 @@ struct RankedStreams {
                 let parts = [s.name, s.title, s.description, fileName]
                 let lang = LangDetector.classify(parts, addonName: g.addon.manifest.name)
                 let size = s.behaviorHints?.videoSize?.value ?? VideoQuality.size(in: parts)
-                let match = title.flatMap { t in s.fileName.map { t.judge($0, size: size) } } ?? .right
+                let match = title.flatMap { t in s.fileName.map { t.judge($0, size: size, duration: s.duration) } } ?? .right
                 // Koľko je skrytých, zaujíma len pri zdrojoch, ktoré k titulu patria.
                 let counts = match == .other ? 0 : 1
                 if lang == .other { out.hiddenOtherLanguage += counts; continue }
-                let stated = VideoQuality.detect(parts)
+                let stated = s.quality ?? VideoQuality.detect(parts)
                 if stated > VideoQuality.fullHD || VideoQuality.isTooBig(size: size, parts: parts) {
                     out.hiddenTooBig += counts
                     continue

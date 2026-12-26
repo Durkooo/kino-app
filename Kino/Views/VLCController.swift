@@ -71,11 +71,13 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         setSubtitleSize(subtitleSize)
         if streamLang.wantsSubtitles { subtitleSearch = startSubtitleSearch() }
         let media = VLCMedia(url: url)
-        // VLC vie len User-Agent a Referer (iné hlavičky z `proxyHeaders` nepodporuje).
+        // VLC vie len User-Agent, Referer a cookies (iné hlavičky z `proxyHeaders` nepodporuje).
         for (k, v) in headers {
             switch k.lowercased() {
             case "user-agent": media.addOption(":http-user-agent=\(v)")
             case "referer", "referrer": media.addOption(":http-referrer=\(v)")
+            case "cookie":
+                for cookie in FastShare.jar(v, for: url) { _ = media.storeCookie(cookie, forHost: url.host ?? "", path: "/") }
             default: break
             }
         }

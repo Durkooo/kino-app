@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct SettingsView: View {
-    private enum Page: Hashable { case addons }
+    private enum Page: Hashable { case addons, fastShare }
 
     @EnvironmentObject var addons: AddonStore
     @EnvironmentObject var tmdb: TMDBStore
@@ -18,6 +18,13 @@ struct SettingsView: View {
                             Label("Addony", systemImage: "puzzlepiece.extension")
                             Spacer()
                             Text("\(addons.addons.count)").foregroundStyle(.secondary)
+                        }
+                    }
+                    NavigationLink(value: Page.fastShare) {
+                        HStack {
+                            Label("FastShare", systemImage: "externaldrive")
+                            Spacer()
+                            Text(fastShareState).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -60,12 +67,22 @@ struct SettingsView: View {
             #if !os(tvOS)
             .navigationTitle("Nastavenia")
             #endif
-            .navigationDestination(for: Page.self) { _ in AddonsView() }
+            .navigationDestination(for: Page.self) { page in
+                switch page {
+                case .addons: AddonsView()
+                case .fastShare: FastShareView()
+                }
+            }
         }
         #if !os(tvOS)
         // Inde sú ovládacie prvky biele, tu by nebolo poznať, čo je tlačidlo.
         .tint(.blue)
         #endif
+    }
+
+    private var fastShareState: String {
+        guard addons.fastShare != nil else { return "neprihlásené" }
+        return FastShare.savedCredit?.isEmpty == true ? "nedá sa prehrávať" : "prihlásené"
     }
 }
 
