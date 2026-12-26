@@ -48,7 +48,13 @@ Swifte sa nepoužije nič); bez výslovného súhlasu nezačínať. Zistené:
 - Hneď a bez práce: zrkadlenie iPhonu cez AirPlay 2 (Freestyle 2 ho podľa Samsungu má). Kino nemá vlastnú obrazovku pre pripojený displej,
   takže sa zrkadlí celé; film 16:9 bude menší, lebo displej iPhonu je širší. Neskúšané. Vlastný obraz na televízore (scéna pre externý displej)
   je možné vylepšenie, vo fórach sa však uvádzajú ťažkosti a od iOS 27 zmena rozhrania.
-- Prvý krok, ak používateľ súhlasí: skúšobná appka pre Samsung (inštalácia, ovládač, MKV, titulky, výber zvuku, DTS, cookie, plynulosť).
+- Používateľ nemá počítač ani Android, takže inštalácia do televízora odpadá: „musí to ísť z prehliadača“. Vetva `web` = skúšobná stránka
+  (`index.html` + šesť umelých videí), ktorá v prehliadači televízora zistí formáty, zvuk, prepnutie dabingu, titulky, ovládač, celú
+  obrazovku, plynulosť a pamäť. Stránku musí zapnúť používateľ: Settings → Pages → Deploy from a branch → `web` / root (cez API to odtiaľto
+  nejde, účet Vercel nie je sprístupnený). Adresa potom `https://durkooo.github.io/kino-app/`. Čaká sa na fotku výsledku.
+- Posledný riadok výsledku: `číslo:canPlayType/ms do štartu/ms pretočenia/počet zvukových stôp/chyba`.
+- Webová verzia podľa výsledku: doplnky majú CORS `*` (Sosáč overený, odkazy https MP4); FastShare CORS nemá a súbory chcú cookie, z čistej
+  stránky teda nepôjde. Iná možnosť: Kino na iPhone ako ovládač a zdroj pre stránku v televízore (domáca sieť, FastShare by išiel cez iPhone).
 
 ### Ako funguje Javisko (build D)
 
