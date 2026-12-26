@@ -134,6 +134,25 @@ Na zariadení sa odtiaľto nedá overiť: vzhľad, fokus a dlhé podržanie na A
 - ID: `sosac2_…:movies`, `sosac2_…:serials` (časti `sosac2_141:1:1`), katalógy epizód majú záznam na každú časť `sosac2_…:episodes`,
   ich `meta` sa volá „… - (2005) - 23x5“ a nemá `videos`. Streamy dáva len podľa vlastných ID, na `tt…` vráti prázdno.
 
+### FastShare – prieskum (nič nie je v appke, čaká sa na súhlas)
+
+Otázka používateľa (26. 12. 2026): „Vieme spravit addon s fastshare?“ Odpoveď: áno, odporúčané je zabudovať ho priamo do Kina.
+Bez výslovného súhlasu nezačínať. Stránky `fastshare.*` sú z cloudu blokované, preto je všetko nižšie len z verejných projektov, naživo neoverené.
+
+- Adresa `https://fastshare.cz/api/api_kodi.php` (GET, odpoveď JSON), rozhranie pre doplnok do Kodi. FastShare ho môže zmeniť.
+- Prihlásenie: `process=login&login=…&password=…` → `user.hash` (relácia), `user.unlimited`, `user.data.value` (kredit). Heslo je v adrese, nelogovať.
+  Existujúci addon reláciu používa 55 minút, potom sa prihlási znova.
+- Hľadanie ide aj bez prihlásenia: `process=search&pagination=200&term=…&adult=false` → `search.file` (zoznam, pri jednom výsledku možno objekt):
+  `id`, `filename`, `download_url`, `data.value` a `data.unit` (veľkosť), `duration.value` (sekundy), `duration_f`, `resolution` (niekedy s `coded_`), `thumbnail`.
+- Prehrávanie: `download_url` (server `data<číslo>.fastshare.cloud/download.php?id=…`) + `stream=1`, `session` = relácia, prípadne `filename`;
+  alebo cookie `FASTSHARE`. Pretáčanie cez hlavičku `Range` tie projekty používajú.
+- Účet: kredit v GB alebo neobmedzený. Kredit môže čerpať prehrávanie aj načítanie dopredu, hľadanie nie. Bez účtu len jedno sťahovanie cez formulár, občas CAPTCHA.
+- Chyby: 401 a 403 = účet alebo kredit, 429 a 503 = zaneprázdnené, stránka HTML namiesto videa = kredit alebo limit.
+- Návrh pre Kino: účet v Nastaveniach (iCloud ako kľúč TMDB), v `AddonStore.ranked` ďalší zdroj popri addonoch, dopyty bez diakritiky podľa slovenského,
+  českého a pôvodného názvu s rokom alebo `SxxExx` (`LocalTitles`, `TitleMatch` už máme). Adresu s reláciou neukladať do histórie, pri pokračovaní ju zložiť nanovo.
+- Projekty (len ako opis rozhrania, kód nekopírovať): `petomalik6-duda/fastshare-stremio-addon-v5.0-smart-ranking-engine` (addon pre Stremio, treba vlastný server,
+  prihlásenie má v adrese a video ide cez server), `alluderko/fastshare-direct-test` (priečinok `v11`), `Marnyk69/FileHarmonic`, `Jirkas-prog/home-assistant-addons`.
+
 ### Skúšky
 
 `all.sh` spustí všetko (štyri naraz, asi minúta). `t18` = katalógy, prepojenie, presun histórie, samočistenie; `t19` = značky, ukladanie,
