@@ -77,7 +77,8 @@ Odtiaľto sa nedá overiť: skutočný vzhľad, pohyb výberu a podržanie na Ap
 - **Build B** `5ffbf3f`: ostatných deväť návrhov. Oba archívy úspešné, bez chýb a varovaní.
 - **Build C** `15f92dd`: platformy úplne hore na Domove a medzi nimi prvá dlaždica „Všetky“. Oba archívy úspešné.
 - **Build D** `233cbdc`: Javisko na Apple TV aj iPhone. Oba archívy úspešné, bez chýb a varovaní. Na zariadeniach zatiaľ nevyskúšané.
-- **Build E** `8c40353`: FastShare. Výsledok archívov sa ešte čaká.
+- **Build E** `8c40353`: FastShare. Oba archívy úspešné. Hľadanie a odmietnutie vymysleného účtu overené naživo kódom appky (`testy/zivyfs`),
+  prihlásenie skutočným účtom a prehrávanie nie.
 
 ### Grafické návrhy vzhľadu
 
