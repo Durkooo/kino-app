@@ -143,13 +143,17 @@ define('home', (el, _, screen) => {
       return;
     }
     el.append(row.head = h('h2', {}, row.title, row.noteEl = h('small')));
-    if (row.kind === 'note') { el.append(h('div.note', {}, row.note)); return; }
+    if (row.kind === 'note') { el.append(h('div.note', {}, h('p', {}, row.note), h('p', {}, btn('Otvoriť nastavenia', 'gear', () => go('settings'))))); return; }
     if (row.items) { el.append(shelf(row.items.map(t => card(t, row)))); return; }
-    const wait = h('div.note', {}, spinner('Načítavam…'));
-    el.append(wait);
+    load(row, first);
+  }
+  function load(row, first) {
+    // Aj na načítavanom riadku musí byť výber, inak by šípky nemali odkiaľ pokračovať.
+    const wait = h('div.note', { tabIndex: 0 }, spinner('Načítavam…'));
+    row.el.append(wait);
     catalog(row.catalog).then(items => {
       if (!rows.includes(row)) return;
-      if (!items) { wait.replaceChildren('Katalóg neodpovedal.'); return; }
+      if (!items) { wait.replaceWith(h('div.note', {}, h('p', {}, 'Katalóg neodpovedal.'), h('p', {}, btn('Skúsiť znova', 'again', e => { e.target.closest('.note').remove(); load(row, first); })))); return; }
       if (!items.length) { pages.set(row.id, { empty: true }); refresh(); return; }
       row.items = items.map(tmdb.fromMeta);
       wait.replaceWith(shelf([...row.items.map(t => card(t, row)), h('div.card.wide', {}, h('button', { onclick: () => go('catalog', { id: row.id, title: row.title }) }, h('div.none', {}, 'Celý zoznam')))]));
@@ -157,8 +161,8 @@ define('home', (el, _, screen) => {
     });
   }
   // Šípkami: hore a dole sa prechádza po riadkoch, z prvého na žánre.
-  const focusRow = () => { const r = rows[at], b = r?.last?.isConnected && r.last || r?.el.querySelector('.card button') || r?.el.querySelector('button'); if (b) focus(b); else document.activeElement?.blur(); };
-  screen.first = () => isList() ? listBox.querySelector('.card button') : rows[at]?.el.querySelector('.card button, .btn');
+  const focusRow = () => { const r = rows[at], b = r?.last?.isConnected && r.last || r?.el.querySelector('.card button') || r?.el.querySelector('button, .note[tabindex]'); if (b) focus(b); else document.activeElement?.blur(); };
+  screen.first = () => isList() ? listBox.querySelector('.card button') : rows[at]?.el.querySelector('.card button, .btn, .note[tabindex]');
   screen.onmove = ([dx, dy]) => {
     const row = rows[at], a = document.activeElement;
     if (isList() || !dy || !row) return false;
@@ -226,10 +230,13 @@ define('home', (el, _, screen) => {
     const i = rows.findIndex(r => r.id === keep);
     if (i >= 0) select(i);
     if (!hasKey() && !store.addons().length) start();
-    else if (!shown) { const r = rows.find(x => x.items?.length); if (r) show(r.items[0], r); }
+    else if (!shown) { const r = rows.find(x => x.items?.length); if (r) show(r.items[0], r); else if (!hasKey()) welcome(); }
   }
   function start() {
     welcome();
+    // Pripravené riadky tu nie sú na obrazovke, výber na nich nesmie skončiť.
+    rows = [];
+    at = 0;
     rowsBox.replaceChildren(h('div.row', {}, h('h2', {}, 'Začnite prenosom z iPhonu'), h('div.track', {}, btn('Preniesť z iPhonu', 'phone', () => go('transfer'), 'main'), btn('Zadať ručne', 'gear', () => go('settings')))));
     pager.hidden = true;
   }

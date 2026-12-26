@@ -102,8 +102,8 @@ svg { width: 1em; height: 1em; fill: currentColor; flex: none; display: block; }
 .row { height: 3.06rem; }
 .row h2, .part h2 { font-size: .32rem; font-weight: 700; line-height: .78rem; padding: 0 var(--edge); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row h2 small, .part h2 small { font-size: .27rem; font-weight: 500; color: rgb(255 255 255 / .84); margin-left: .21rem; }
-.row .track { padding-block: .05rem .2rem; margin-top: -.05rem; }
-.row .arrow { top: .05rem; bottom: .2rem; }
+.row .track { padding-block: .16rem .2rem; margin-top: -.16rem; }
+.row .arrow { top: .16rem; bottom: .2rem; }
 .row .note { padding: .1rem var(--edge); color: rgb(255 255 255 / .8); }
 .row .chips { padding: .09rem var(--edge) 0; height: .78rem; }
 .listrow { position: absolute; left: 0; right: 0; top: 6.12rem; }
@@ -228,3 +228,4 @@ button.line:hover .badge, .keys button.line:focus .badge { background: rgb(18 13
 .panel .inline .opt { width: auto; flex: 1; justify-content: center; }
 .nextcard { position: absolute; z-index: 6; right: var(--edge); bottom: 3.1rem; padding: .36rem; border-radius: .3rem; background: rgb(28 23 21 / .94); display: grid; gap: .22rem; }
 .nextcard b { font-size: .34rem; }
+.note:focus { outline: none; color: #fff; }
