@@ -93,7 +93,7 @@ public struct Font: Hashable, Sendable { public static let largeTitle = Font(), 
   public enum Weight { case regular, medium, semibold, bold, heavy }; public static func system(size: CGFloat, weight: Weight? = nil) -> Font { Font() }; public func weight(_ w: Weight) -> Font { self }; public func bold() -> Font { self }; public func monospaced() -> Font { self }; public func monospacedDigit() -> Font { self } }
 public struct Text: Prim { nonisolated public init<T: StringProtocol>(_ s: T) {} }
 public struct Image: Prim { nonisolated public init(systemName: String) {}; nonisolated public init(uiImage: UIImage) {}; nonisolated public func resizable() -> Image { self } }
-public struct Label<T: View, I: View>: Prim {}
+public struct Label<T: View, I: View>: Prim { nonisolated public init(@ViewBuilder title: () -> T, @ViewBuilder icon: () -> I) {} }
 extension Label where T == Text, I == Image { nonisolated public init<X: StringProtocol>(_ s: X, systemImage: String) {} }
 public struct ButtonRole: Equatable, Sendable { public static let destructive = Self(), cancel = Self() }
 public struct Button<L: View>: Prim { nonisolated public init(action: @escaping @MainActor () -> Void, @ViewBuilder label: () -> L) {}
@@ -103,6 +103,10 @@ extension Button where L == Text { nonisolated public init<X: StringProtocol>(_ 
 public struct ButtonStyleConfiguration { public struct Label: Prim {}; public let label: Label; public let isPressed: Bool }
 @MainActor @preconcurrency public protocol PrimitiveButtonStyle {}
 public struct PlainButtonStyle: PrimitiveButtonStyle {}; public struct BorderlessButtonStyle: PrimitiveButtonStyle {}
+public struct BorderedButtonStyle: PrimitiveButtonStyle {}; public struct BorderedProminentButtonStyle: PrimitiveButtonStyle {}
+extension PrimitiveButtonStyle where Self == BorderedButtonStyle { public static var bordered: Self { Self() } }
+extension PrimitiveButtonStyle where Self == BorderedProminentButtonStyle { public static var borderedProminent: Self { Self() } }
+public enum ControlSize { case mini, small, regular, large, extraLarge }
 extension PrimitiveButtonStyle where Self == PlainButtonStyle { public static var plain: Self { Self() } }
 extension PrimitiveButtonStyle where Self == BorderlessButtonStyle { public static var borderless: Self { Self() } }
 public struct VStack<C: View>: Prim { nonisolated public init(alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil, @ViewBuilder content: () -> C) {} }

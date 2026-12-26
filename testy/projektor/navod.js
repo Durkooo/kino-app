@@ -1,0 +1,4 @@
+const { chromium } = require('playwright');
+(async () => { const b = await chromium.launch(), bad = [];
+  for (const [n, w, h, s] of [['mac', 1280, 800, 'light'], ['iphone', 390, 844, 'dark']]) { const p = await (await b.newContext({ viewport: { width: w, height: h }, colorScheme: s })).newPage(); p.on('console', m => m.type() === 'error' && bad.push(m.text())); p.on('response', r => r.status() >= 400 && bad.push(r.url())); await p.goto('http://127.0.0.1:8123/navod/index.html'); bad.push(...await p.evaluate(() => document.documentElement.scrollWidth > innerWidth ? ['pretečenie'] : [])); await p.screenshot({ path: `navod-${n}.png`, fullPage: true }); }
+  const p = await b.newPage(); await p.goto('http://127.0.0.1:8123/test/index.html'); const r = await p.request.get('http://127.0.0.1:8123/test/video/1.mp4', { headers: { Range: 'bytes=0-9' } }); console.log('navod', bad, 'skúška', await p.title(), r.status()); await b.close(); })();

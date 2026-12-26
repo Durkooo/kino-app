@@ -4,10 +4,14 @@ set -e
 S=$(dirname $(readlink -f $0)); P=$S/pomocne; R=/home/user/kino-app
 rm -rf $P/testy; mkdir -p $P/testy
 (cd $S/tc && find . -type f \( -name '*.swift' -o -name '*.py' -o -name '*.sh' -o -name '*.txt' \) \
-  -not -path './out/*' -not -path './log/*' -not -path '*/src/*' -not -regex '\./\(t\|t2\|t7\|t8\|t10\|t12\|t13\|t15\)/.*' \
+  -not -path './out/*' -not -path './webrules/*' -not -path './log/*' -not -path '*/src/*' -not -regex '\./\(t\|t2\|t7\|t8\|t10\|t12\|t13\|t15\)/.*' \
   -not -regex '\./t[0-9]+/\(AddonClient\|AddonHealth\|Failover\|Language\|Models\|NewEpisodes\|People\|Recommendations\|Similar\|SleepTimer\|SourceBridge\|Stores\|Subtitles\|TMDB\|VideoQuality\)\.swift' \
   -print0 | tar cf - --null -T -) | tar xf - -C $P/testy
 cp $S/uloz.sh $S/priprava.sh $P/testy/
+# Skúšky Kina pre projektor (vetva web): bez videí, obrázkov a stiahnutých balíkov.
+mkdir -p $P/testy/projektor/webrules
+cp $S/webtest/{vsetko.sh,zaklad.js,makety.js,srv.py,zapecat.py,mriezka.py,ikona.js,navod.js,cisla.mjs,import.mjs} $S/webtest/beh_*.js $P/testy/projektor/
+cp $S/tc/webrules/{main.swift,porovnaj.mjs,priprav.py} $P/testy/projektor/webrules/
 cd $R; git add -A -N; git diff --binary HEAD > $P/rozpracovane.patch; git rev-parse HEAD > $P/rozpracovane.zaklad; git reset -q
 cd $P
 if grep -rnEi "api_key=[0-9a-f]{8}|userId=[0-9A-Za-z]{4}|pass=[0-9A-Za-z]{4}|wst=[0-9A-Za-z]{4}|[^0-9a-f][0-9a-f]{32}[^0-9a-f]|@gmail|eyJhbG" --exclude-dir=.git . | grep -vE "uloz.sh" | head -5 | grep .; then echo "POZOR: možný kľúč, nenahrávam"; exit 1; fi

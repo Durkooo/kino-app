@@ -1,0 +1,54 @@
+import Foundation
+import FoundationNetworking
+// Vypíše výsledky pravidiel appky pre všetky zaznamenané názvy, aby sa s nimi dal porovnať web.
+let dir = CommandLine.arguments[1]
+struct File: Codable { let name: String; let size: Double?; let duration: Double? }
+struct Other: Encodable { let names: [String]; let year: Int; let votes: Int; init(_ n: [String], _ y: Int, _ v: Int) { names = n; year = y; votes = v } }
+struct SE: Encodable { let s: Int; let e: Int; init(_ a: Int, _ b: Int) { s = a; e = b } }
+struct Film: Encodable { let names: [String]; let year: Int; let runtime: Int?; var series: [[String]] = []; var at = 0; var others: [Other] = []; var se: SE? }
+let films: [String: Film] = [
+ "Matrix": Film(names: ["Matrix", "The Matrix"], year: 1999, runtime: 136, series: [["Matrix", "Matrix Reloaded", "Matrix Revolutions", "Matrix Resurrections"], ["The Matrix", "The Matrix Reloaded", "The Matrix Revolutions", "The Matrix Resurrections"]], others: [Other(["Matrix Reloaded", "The Matrix Reloaded"], 2003, 11000), Other(["Matrix Revolutions", "The Matrix Revolutions"], 2003, 10000), Other(["Matrix Resurrections", "The Matrix Resurrections"], 2021, 6000), Other(["Animatrix", "The Animatrix"], 2003, 1500)]),
+ "Dve veze": Film(names: ["Pán prstenů: Dvě věže", "Pán prsteňov: Dve veže", "The Lord of the Rings: The Two Towers"], year: 2002, runtime: 179, series: [["Pán prstenů: Společenstvo Prstenu", "Pán prstenů: Dvě věže", "Pán prstenů: Návrat krále"], ["The Lord of the Rings: The Fellowship of the Ring", "The Lord of the Rings: The Two Towers", "The Lord of the Rings: The Return of the King"]], at: 1, others: [Other(["Pán prstenů: Společenstvo Prstenu", "Pán prsteňov: Spoločenstvo prsteňa", "The Lord of the Rings: The Fellowship of the Ring"], 2001, 20000), Other(["Pán prstenů: Návrat krále", "Pán prsteňov: Návrat kráľa", "The Lord of the Rings: The Return of the King"], 2003, 20000), Other(["Pán prstenů", "The Lord of the Rings"], 1978, 700)]),
+ "Duna": Film(names: ["Duna", "Dune"], year: 2021, runtime: 155, series: [["Duna", "Duna: Část druhá"], ["Dune", "Dune: Part Two"]], others: [Other(["Duna", "Dune"], 1984, 3000), Other(["Duna: Část druhá", "Duna: Časť druhá", "Dune: Part Two"], 2024, 6000), Other(["Jodorowsky's Dune"], 2013, 500)]),
+ "Kolja": Film(names: ["Kolja", "Kolya"], year: 1996, runtime: 105),
+ "Spider-Man Bez domova": Film(names: ["Spider-Man: Bez domova", "Spider-Man: No Way Home"], year: 2021, runtime: 148, series: [["Spider-Man: Homecoming", "Spider-Man: Daleko od domova", "Spider-Man: Bez domova"], ["Spider-Man: Homecoming", "Spider-Man: Far From Home", "Spider-Man: No Way Home"]], at: 2, others: [Other(["Spider-Man: Homecoming", "Spider-Man: Návrat domov"], 2017, 20000), Other(["Spider-Man: Daleko od domova", "Spider-Man: Ďaleko od domova", "Spider-Man: Far From Home"], 2019, 15000), Other(["Spider-Man"], 2002, 18000), Other(["Spider-Man 2"], 2004, 14000), Other(["Spider-Man 3"], 2007, 13000), Other(["Spider-Man: Paralelní světy", "Spider-Man: Into the Spider-Verse"], 2018, 15000), Other(["Spider-Man: Napříč paralelními světy", "Spider-Man: Across the Spider-Verse"], 2023, 7000), Other(["Amazing Spider-Man", "The Amazing Spider-Man"], 2012, 16000)]),
+ "Dannyho partaci": Film(names: ["Dannyho parťáci", "Dannyho jedenástka", "Ocean's Eleven"], year: 2001, runtime: 116, series: [["Dannyho parťáci", "Dannyho parťáci 2", "Dannyho parťáci 3"], ["Ocean's Eleven", "Ocean's Twelve", "Ocean's Thirteen"]], others: [Other(["Dannyho parťáci 2", "Dannyho dvanástka", "Ocean's Twelve"], 2004, 7000), Other(["Dannyho parťáci 3", "Dannyho trinástka", "Ocean's Thirteen"], 2007, 6000), Other(["Dannyho jedenáctka", "Ocean's Eleven"], 1960, 300)]),
+ "Vzhuru do oblak": Film(names: ["Vzhůru do oblak", "Hore", "Up"], year: 2009, runtime: 96, others: [Other(["Lítám v tom", "Lietam v tom", "Up in the Air"], 2009, 3500)]),
+ "To": Film(names: ["To", "It"], year: 2017, runtime: 135, series: [["To", "To Kapitola 2"], ["It", "It Chapter Two"]], others: [Other(["To Kapitola 2", "To: Kapitola 2", "It Chapter Two"], 2019, 8000), Other(["To", "It"], 1990, 1500), Other(["Neutečeš", "It Follows"], 2014, 6000)]),
+ "Toy Story 5": Film(names: ["Toy Story 5: Příběh hraček", "Toy Story 5: Príbeh hračiek", "Toy Story 5"], year: 2026, runtime: 102, series: [["Toy Story: Příběh hraček", "Toy Story 2: Příběh hraček", "Toy Story 3: Příběh hraček", "Toy Story 4: Příběh hraček", "Toy Story 5: Příběh hraček"], ["Toy Story", "Toy Story 2", "Toy Story 3", "Toy Story 4", "Toy Story 5"]], at: 4, others: [Other(["Toy Story: Příběh hraček", "Toy Story"], 1995, 18000), Other(["Toy Story 2: Příběh hraček", "Toy Story 2"], 1999, 13000), Other(["Toy Story 3: Příběh hraček", "Toy Story 3"], 2010, 14000), Other(["Toy Story 4: Příběh hraček", "Toy Story 4"], 2019, 9000)]),
+ "Perinbaba": Film(names: ["Paní Zima", "Perinbaba"], year: 1985, runtime: 93, others: [Other(["Perinbaba a dva svety", "Peřinbaba a dva světy"], 2023, 12)]),
+ "Joker": Film(names: ["Joker"], year: 2019, runtime: 122, series: [["Joker", "Joker: Folie à Deux"]], others: [Other(["Joker: Folie à Deux"], 2024, 3000)]),
+ "300": Film(names: ["300: Bitva u Thermopyl", "300"], year: 2006, runtime: 117, series: [["300: Bitva u Thermopyl", "300: Vzestup říše"], ["300", "300: Rise of an Empire"]], others: [Other(["300: Vzestup říše", "300: Vzostup impéria", "300: Rise of an Empire"], 2014, 6000), Other(["Bitva u Thermopyl", "The 300 Spartans"], 1962, 120)]),
+ "Sam doma": Film(names: ["Sám doma", "Home Alone"], year: 1990, runtime: 103, series: [["Sám doma", "Sám doma 2: Ztracen v New Yorku", "Sám doma 3", "Sám doma 4", "Sám doma 5"], ["Home Alone", "Home Alone 2: Lost in New York", "Home Alone 3", "Home Alone 4", "Home Alone: The Holiday Heist"]], others: [Other(["Sám doma 2: Ztracen v New Yorku", "Sám doma 2: Stratený v New Yorku", "Home Alone 2: Lost in New York"], 1992, 9000), Other(["Sám doma 3", "Home Alone 3"], 1997, 2000), Other(["Sám doma 4", "Home Alone 4"], 2002, 1100), Other(["Sám doma 5", "Home Alone: The Holiday Heist"], 2012, 600)]),
+ "F1": Film(names: ["F1"], year: 2025, runtime: 155),
+ "Avatar 2": Film(names: ["Avatar: Cesta vody", "Avatar: The Way of Water"], year: 2022, runtime: 192, series: [["Avatar", "Avatar: Cesta vody", "Avatar: Oheň a popel"], ["Avatar", "Avatar: The Way of Water", "Avatar: Fire and Ash"]], at: 1, others: [Other(["Avatar"], 2009, 30000), Other(["Avatar: Oheň a popel", "Avatar: Oheň a popol", "Avatar: Fire and Ash"], 2025, 2000)]),
+ "Oppenheimer": Film(names: ["Oppenheimer"], year: 2023, runtime: 181, others: [Other(["Oppenheimer: The Real Story"], 2023, 30)]),
+ "S Rod draka": Film(names: ["Rod draka", "House of the Dragon"], year: 2022, runtime: nil, se: SE(1, 2)),
+ "S Hra o truny": Film(names: ["Hra o trůny", "Hra o tróny", "Game of Thrones"], year: 2011, runtime: nil, se: SE(1, 2)),
+ "S Pratele": Film(names: ["Přátelé", "Priatelia", "Friends"], year: 1994, runtime: nil, se: SE(2, 5)),
+ "S Chirurgove": Film(names: ["Chirurgové", "Klinika Grace", "Grey's Anatomy"], year: 2005, runtime: nil, se: SE(20, 3)),
+ "S Simpsonovi": Film(names: ["Simpsonovi", "Simpsonovci", "The Simpsons"], year: 1989, runtime: nil, se: SE(5, 3)),
+ "S Wednesday": Film(names: ["Wednesday"], year: 2022, runtime: nil, se: SE(2, 1)),
+ "S Last of Us": Film(names: ["The Last of Us"], year: 2023, runtime: nil, se: SE(1, 3)),
+]
+let files = try! JSONDecoder().decode([File].self, from: Data(contentsOf: URL(fileURLWithPath: dir + "/subory.json")))
+var out: [[Any]] = []
+for f in files {
+  let p = [f.name]
+  let q = VideoQuality.detect(p)
+  out.append([LangDetector.classify(p, addonName: "x").rawValue, LangDetector.classify(p, addonName: "Sosáč").rawValue, LangDetector.subtitleLanguages(p).map(\.rawValue),
+              LangDetector.classifyTrack(f.name)?.rawValue ?? -1, q, VideoQuality.estimate(p, size: f.size, isEpisode: false), VideoQuality.estimate(p, size: f.size, isEpisode: true),
+              VideoQuality.size(in: p).map { Int($0) } ?? -1, VideoQuality.isTooBig(size: nil, parts: p), CinemaRecording.detect(p), AudioFormat.detect(p) ?? ""])
+}
+var judged: [String: [[Int]]] = [:]
+for (key, f) in films {
+  let parts = Array(Set(f.series.flatMap { TitleSeries.parts(of: f.at, in: $0.map(TitleName.init)) }))
+  let m = TitleMatcher(wanted: KnownTitle(names: f.names, years: [f.year], votes: 10000, parts: parts, season: f.se?.s),
+                       others: f.others.map { KnownTitle(names: $0.names, years: [$0.year], votes: $0.votes) }, isSeries: f.se != nil, season: f.se?.s, episode: f.se?.e, runtime: f.runtime)
+  judged[key] = files.map { [m.judge($0.name, size: $0.size).rawValue, m.judge($0.name, size: $0.size, duration: $0.duration).rawValue, m.mentions($0.name) ? 1 : 0] }
+}
+let d = try! JSONSerialization.data(withJSONObject: ["files": out, "judged": judged])
+try! d.write(to: URL(fileURLWithPath: dir + "/swift.json"))
+print("ok", files.count, films.count)
+
+try! JSONEncoder().encode(films).write(to: URL(fileURLWithPath: dir + "/filmy.json"))

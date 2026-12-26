@@ -22,14 +22,34 @@ a ten ide do TestFlightu. Text `[ci skip]` v správe commitu build nespustí.
 - Do repozitára (je verejný) nikdy kľúče, tokeny, adresy addonov s osobnými parametrami ani odkazy na videá.
 - Robiť len to, čo bolo odsúhlasené; ďalšie nápady najprv ponúknuť.
 
-## Stav: FastShare je v appke (build E, commit `8c40353`)
+## Stav: Kino pre projektor Samsung (26. 12. 2026)
+
+Schválené používateľom: „Celé Kino na projektore“, addony raz preniesť z iPhonu, bez FastShare a bez spoločnej histórie s iCloudom. Neskôr:
+„Bude sa to dať stiahnuť ako appka?“ a „Mám MacBook Air s M1“ → appka sa inštaluje z Macu. Projektor: Freestyle 2, Tizen 9.0 (Chrome 120).
+
+- Vetva `web` = verejná stránka `https://durkooo.github.io/kino-app/` (GitHub Pages, vyrovnávacia pamäť asi 10 minút). `zdroj/` moduly,
+  `zostav.sh <esbuild>` zloží `kino.js`, `verzia.json`, `kino.wgt`; nahrávať vždy spolu. `navod/` = návod pre Mac, `test/` = pôvodná skúšobná stránka.
+- `kino.wgt` obsahuje `start.js`: hneď spustí poslednú stiahnutú verziu (localStorage `kino-verzia`) alebo tú z balíka, novšiu stiahne na pozadí
+  (kontrola SHA-256) a použije pri ďalšom otvorení. Verzia, ktorá nič nenakreslí, sa zahodí. Balík netreba inštalovať znova, len po zmene v `appka/`.
+- Appku spozná `globalThis.tizen` → `body.app` (`isApp()`): šípky od začiatku, klávesnica až po OK, pauza na pozadí, šetrič vypnutý pri filme.
+- Pravidlá (jazyk, kvalita, zhoda názvu) sú prepísané zo Swiftu do `rules.js` a `match.js`. Zmena pravidiel v appke = zmeniť aj tam a spustiť
+  `webrules` (Swift `main.swift` vyrobí výsledky, `porovnaj.mjs` ich porovná; naposledy 236 160 zhodných).
+- iPhone (`ProjectorLink.swift`, `ProjectorView.swift`, Nastavenia → Kino na televízore): server na porte 8099, len kým je obrazovka otvorená.
+  Číslo = posledné dve časti adresy (192.168.x.y → x·256+y, 172.16–31 od 1 000 000, 10.x od 100 000 000). `/?k=` stránka, `/data?k=` stav.
+  Šifrovanie: P-256 ECDH, HKDF-SHA256 (info `kino-prenos-1`), AES-GCM; kontrolné číslo = SHA-256 kľúča, prvé 4 bajty mod 10 000.
+- Na stránke sa prenos vracia cez `#prenos=`, v appke sa pýta priamo cez `fetch`.
+- Inštalácia: SmartThings na iPhone má číselník 123 (na Freestyle ho potvrdzuje projekt freestyle-launcher), v Apps napísať 12345, Developer mode,
+  Host PC IP = Mac, úplný reštart, Apps2Samsung (`-macos-arm64.dmg`, GPL, len ako nástroj). Certifikát platí asi rok.
+- Skúšky: `testy/projektor` → `webtest/`, `webrules` → `tc/webrules`; `vsetko.sh` spustí deväť prechodov naraz (asi pol minúty). Treba `web/` vedľa,
+  esbuild 0.25 v `webtest/stavba` a vlastné umelé videá v `webtest/kratke` (`film.mp4`, `film.mkv`, `kratky.mkv` cez ffmpeg testsrc, `chyba.mkv` = odpad).
+- NEOVERENÉ na skutočnom zariadení: inštalácia balíka, prenos medzi iPhonom a projektorom, prehrávanie v appke.
+- Balík je pre Tizen 8 a novší (`required_version`, esbuild `chrome108`).
+
+## Predtým: FastShare je v appke (build E, commit `8c40353`)
 
 Vstavaný zdroj FastShare je na výslovnú žiadosť používateľa hotový a nahraný (časť „FastShare“ nižšie). Čaká sa, či sa so skutočným účtom
 naozaj prehráva a pretáča. Predtým: návrh 1 Javisko schválený slovami „Nasad to“ (build D). Výsledky buildov sú v „Buildy“.
 Rozpracované nie je nič.
-
-Otázka používateľa (25. 12. 2026): dať appku aj na Android a Tizen (má projektor Samsung Freestyle 2). Odpoveď: ide to len ako nové samostatné
-appky; bez výslovného súhlasu nezačínať.
 
 Otázka používateľa (26. 12. 2026): postaviť appku na Expo pre televízory Samsung. Odpoveď: dá sa, ale neodporúčam (nová appka, z kódu vo
 Swifte sa nepoužije nič); bez výslovného súhlasu nezačínať. Zistené:
@@ -48,8 +68,8 @@ Swifte sa nepoužije nič); bez výslovného súhlasu nezačínať. Zistené:
 - Hneď a bez práce: zrkadlenie iPhonu cez AirPlay 2 (Freestyle 2 ho podľa Samsungu má). Kino nemá vlastnú obrazovku pre pripojený displej,
   takže sa zrkadlí celé; film 16:9 bude menší, lebo displej iPhonu je širší. Neskúšané. Vlastný obraz na televízore (scéna pre externý displej)
   je možné vylepšenie, vo fórach sa však uvádzajú ťažkosti a od iOS 27 zmena rozhrania.
-- Používateľ nemá počítač ani Android, takže inštalácia do televízora odpadá: „musí to ísť z prehliadača“. Vetva `web` = skúšobná stránka
-  (`index.html` + šesť umelých videí), ktorá v prehliadači televízora zistí formáty, zvuk, prepnutie dabingu, titulky, ovládač, celú
+- Pôvodne bez počítača („musí to ísť z prehliadača“), neskôr sa ukázal MacBook Air M1. Skúšobná stránka vo vetve `web`
+  (`test/index.html` + šesť umelých videí), ktorá v prehliadači televízora zistí formáty, zvuk, prepnutie dabingu, titulky, ovládač, celú
   obrazovku, plynulosť a pamäť. Stránku musí zapnúť používateľ: Settings → Pages → Deploy from a branch → `web` / root (cez API to odtiaľto
   nejde, účet Vercel nie je sprístupnený). Adresa potom `https://durkooo.github.io/kino-app/`.
 - Posledný riadok výsledku: `číslo:canPlayType/ms do štartu/ms pretočenia/počet zvukových stôp/chyba`.
