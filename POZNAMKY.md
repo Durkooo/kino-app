@@ -31,6 +31,18 @@ Rozpracované nie je nič.
 Otázka používateľa (25. 12. 2026): dať appku aj na Android a Tizen (má projektor Samsung Freestyle 2). Odpoveď: ide to len ako nové samostatné
 appky; bez výslovného súhlasu nezačínať.
 
+Otázka používateľa (26. 12. 2026): postaviť appku na Expo pre televízory Samsung. Odpoveď: dá sa, ale neodporúčam (nová appka, z kódu vo
+Swifte sa nepoužije nič); bez výslovného súhlasu nezačínať. Zistené:
+
+- Expo oficiálne: len Android TV a Apple TV (`docs.expo.dev/guides/building-for-tv`), Tizen sa tam nespomína.
+- Neoficiálne `@kromatv/react-native-tizen` (alfa, prvé vydanie 4. 11. 2026): Tizen 6.0–10.0, na skutočnom televízore overené len s Tizenom 9.0;
+  zostavenie overené len na Macu s čipom Apple. `expo-video` tam hrá cez prehrávač televízora; k videu prejdú len hlavičky Cookie a User-Agent
+  (FastShare teda áno), titulky len zo súboru stiahnutého do zariadenia (SRT, SAMI, MicroDVD).
+- Bežná cesta na Samsung je webová aplikácia (`.wgt`) s prehrávačom AVPlay; tak je spravený aj otvorený klient doplnkov StremioK.
+- Formáty Samsungu: MKV a AVI áno, HEVC len v MKV/MP4/TS, zvuk AC3 a DD+ áno, DTS nie, TrueHD a FLAC v zoznamoch nie sú.
+- Inštalácia: vývojársky režim a certifikát Samsung pre konkrétne zariadenie, z počítača v tej istej sieti. TestFlight ani iCloud tam nie sú.
+- Keby to používateľ chcel: najprv malá skúška, či zariadenie prehrá MKV a odkaz s cookie, až potom appka.
+
 ### Ako funguje Javisko (build D)
 
 **Údaje**
