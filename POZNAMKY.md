@@ -51,8 +51,11 @@ Swifte sa nepoužije nič); bez výslovného súhlasu nezačínať. Zistené:
 - Používateľ nemá počítač ani Android, takže inštalácia do televízora odpadá: „musí to ísť z prehliadača“. Vetva `web` = skúšobná stránka
   (`index.html` + šesť umelých videí), ktorá v prehliadači televízora zistí formáty, zvuk, prepnutie dabingu, titulky, ovládač, celú
   obrazovku, plynulosť a pamäť. Stránku musí zapnúť používateľ: Settings → Pages → Deploy from a branch → `web` / root (cez API to odtiaľto
-  nejde, účet Vercel nie je sprístupnený). Adresa potom `https://durkooo.github.io/kino-app/`. Čaká sa na fotku výsledku.
+  nejde, účet Vercel nie je sprístupnený). Adresa potom `https://durkooo.github.io/kino-app/`.
 - Posledný riadok výsledku: `číslo:canPlayType/ms do štartu/ms pretočenia/počet zvukových stôp/chyba`.
+- VÝSLEDOK (26. 12. 2026, Tizen 9.0, prehliadač Samsung 8.0 = Chrome 120): hrá MP4 H.264+AAC, MKV H.264+AC3 aj MKV HEVC 10 bit+E-AC3 vrátane
+  pretáčania (štart okolo 1 s, `canPlayType` pri MKV pritom hlási „nie“, nespoliehať sa naň). Nehrá DTS a AVI (chyba 4). `audioTracks` má dĺžku 0,
+  dabing sa v súbore prepnúť nedá. Text cez video vidno, celá obrazovka ide, 58 snímok/s, localStorage drží. Šípky na stránku nechodia, len kurzor.
 - Webová verzia podľa výsledku: doplnky majú CORS `*` (Sosáč overený, odkazy https MP4); FastShare CORS nemá a súbory chcú cookie, z čistej
   stránky teda nepôjde. Iná možnosť: Kino na iPhone ako ovládač a zdroj pre stránku v televízore (domáca sieť, FastShare by išiel cez iPhone).
 
