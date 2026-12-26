@@ -1,0 +1,266 @@
+// Domov: film na celej obrazovke, hore platformy a žánre, dole riadky. Prenesené z TVHome.swift.
+import { h, btn, round, icon, shelf, stage as makeStage, wideCard, posterCard, define, go, spinner, toast, nameSize, facts, enterFull, leaveFull, isFull, move, focus, pushSub, isSub, back } from './ui.js';
+import * as store from './store.js';
+import * as addons from './addons.js';
+import * as tmdb from './tmdb.js';
+import { newEpisodes } from './sources.js';
+
+/** Zvolená platforma, žáner a poradie; pamätá sa, kým je stránka otvorená. */
+const chosen = { isMovie: true, provider: null, genre: null, sort: 'popular', byLanguage: false };
+const lists = new Map();
+export function discover(o) {
+  const key = JSON.stringify([o.isMovie, o.provider, o.genre, o.sort, o.byLanguage]);
+  // Zoznam s chybou sa pri ďalšom otvorení načíta znova.
+  if (!lists.has(key) || lists.get(key).error && !lists.get(key).items.length) lists.set(key, new tmdb.Discover(o));
+  if (lists.size > 12) lists.delete(lists.keys().next().value);
+  return lists.get(key);
+}
+store.onChange(what => { if (what === 'tmdb' || what === 'all') lists.clear(); });
+
+export const errorText = e => e?.status === 401 ? 'TMDB kľúč neprijalo. Skontrolujte ho v nastaveniach.' : 'Nepodarilo sa načítať. Skontrolujte internet.';
+export const open = (title, more = {}) => go('detail', { title, ...more });
+
+const minutesLeft = s => s == null ? null : s < 60 ? 'ostáva menej než minúta' : `ostáva ${tmdb.timeText(Math.round(s / 60))}`;
+const partOf = t => t.season != null && t.episode != null ? `S${t.season}E${t.episode}` : null;
+
+/** Karty do pásu, ktoré pribúdajú pri posúvaní. */
+export function growingShelf(list, card, opt = {}) {
+  let shown = 0;
+  const el = shelf([], { ...opt, more: () => list.more().then(fill) });
+  const fill = () => {
+    if (list.items.length > shown) { el.track.append(...list.items.slice(shown).map(card)); shown = list.items.length; el.update(); }
+    if (!shown && list.page) opt.empty?.(list.error);
+    else if (!shown && list.error) opt.empty?.(list.error);
+  };
+    el.start = () => { fill(); if (!shown) list.more().then(fill); else el.update(); };
+  el.start();
+  return el;
+}
+
+define('home', (el, _, screen) => {
+  const pic = makeStage(el), text = h('div.herotext'), rowsBox = h('div'), clip = h('div.rows', {}, rowsBox), listBox = h('div.listrow');
+  const platforms = h('nav'), genres = h('div.genres'), pager = h('div.pager');
+  const up = round('up', 'Predchádzajúci riadok', () => select(at - 1)), down = round('down', 'Ďalší riadok', () => select(at + 1));
+  pager.append(up, down);
+  const full = round('full', 'Celá obrazovka', () => isFull() ? leaveFull() : enterFull(), 'full');
+  el.append(text, clip, listBox, genres,
+    h('div.topbar', {}, platforms, h('nav', {}, round('search', 'Hľadať', () => go('search')), round('list', 'Môj zoznam', () => go('saved')),
+      round('sparkle', 'Pretože ste pozerali', () => go('suggestions')), round('gear', 'Nastavenia', () => go('settings')), full)), pager);
+
+  let rows = [], at = 0, kept = null, wantsCatalogs = false, news = [], shown = null, dirty = false;
+  const hasKey = () => !!store.tmdbKey(), isList = () => hasKey() && (chosen.provider != null || chosen.genre != null);
+
+  // MARK: Veľký obrázok
+
+  let turn = 0;
+  async function show(t, row) {
+    const key = tmdb.keyOf(t) + (row?.id ?? '');
+    rows.forEach(r => { if (r.noteEl) r.noteEl.textContent = r === row ? t.note ?? '' : ''; });
+    if (shown === key) return;
+    shown = key;
+    const mine = ++turn, draw = f => {
+      const isNamed = !!f.name;
+      text.replaceChildren(h('div.name', { style: `font-size:${nameSize(f.name, 1.05)}` }, isNamed ? f.name : ''), facts(f, { chosen: isList() ? chosen.genre : null }), f.overview ? h('div.about', {}, f.overview) : '');
+    };
+    let f = tmdb.filled(t, tmdb.knownInfo(t));
+    draw(f);
+    pic.show(f);
+    if (tmdb.knownInfo(t)) return;
+    const i = await tmdb.info(t);
+    if (mine !== turn || !i) return;
+    const wide = f.wide;
+    f = tmdb.filled(t, i);
+    draw(f);
+    if (f.wide !== wide) pic.show(f);
+  }
+  function welcome() {
+    shown = 'welcome'; turn++;
+    text.replaceChildren(h('div.name', { style: 'font-size:1.05rem' }, 'Kino'), h('div.about', {}, 'Addony, TMDB kľúč aj rozpozerané filmy sa sem prenesú z Kina na iPhone. Stačí to raz.'));
+  }
+
+  // MARK: Platformy, žánre a poradie
+
+  const chip = (name, on, f) => h('button.chip', { class: on ? 'on' : '', onclick: f }, name);
+  function change(patch) {
+    const was = isList(), will = { ...chosen, ...patch }, isPlain = will.provider == null && will.genre == null;
+    // Zrušenie platformy alebo žánru je krok späť, aby ho tlačidlo Späť nemuselo robiť druhý raz.
+    if (was && isPlain && isSub()) { back(); return; }
+    Object.assign(chosen, patch);
+    if (!was && isList()) pushSub();
+    shown = null;
+    draw();
+  }
+  screen.onstate = s => { if (!s?.sub && isList()) { Object.assign(chosen, { provider: null, genre: null }); shown = null; draw(); } };
+  function bars() {
+    pager.hidden = isList();
+    platforms.hidden = genres.hidden = !hasKey();
+    if (!hasKey()) return;
+    // Druhé kliknutie na zvolenú platformu alebo žáner ju zruší.
+    const pick = (k, id) => () => change({ [k]: id === chosen[k] ? null : id });
+    platforms.replaceChildren(chip('Všetky', chosen.provider == null, pick('provider', null)), ...tmdb.PLATFORMS.map(([id, name]) => chip(name, chosen.provider === id, pick('provider', id))));
+    const old = genres.querySelector('.track')?.scrollLeft ?? 0;
+    const s = shelf([chip('Všetky žánre', chosen.genre == null, pick('genre', null)), ...tmdb.genres(chosen.isMovie).map(([id, name]) => chip(name, chosen.genre === id, pick('genre', id)))], { cls: 'chipshelf' });
+    genres.replaceChildren(s);
+    s.track.scrollLeft = old;
+  }
+  const sorts = () => h('div.chips', {},
+    chip('Filmy', chosen.isMovie, () => chosen.isMovie || change({ isMovie: true, genre: chosen.genre && tmdb.counterpart(chosen.genre, true) })),
+    chip('Seriály', !chosen.isMovie, () => chosen.isMovie && change({ isMovie: false, genre: chosen.genre && tmdb.counterpart(chosen.genre, false) })), h('div.gap'),
+    tmdb.SORTS.map(([id, name]) => chip(name, chosen.sort === id, () => change({ sort: id }))), h('div.gap'),
+    chip('SK › CZ › EN', chosen.byLanguage, () => change({ byLanguage: !chosen.byLanguage })));
+
+  // MARK: Riadky
+
+  function makeRows() {
+    const out = [], resume = store.resumeItems().slice(0, 20);
+    if (resume.length) out.push({ id: 'resume', title: 'Pokračovať v pozeraní', items: resume.map(r => {
+      const t = tmdb.fromTarget(r.target);
+      return { ...t, note: [partOf(r.target), r.fraction == null ? 'ďalšia časť' : minutesLeft(r.remaining)].filter(Boolean).join(' · '), progress: r.fraction, target: r.target };
+    }) });
+    if (news.length) out.push({ id: 'episodes', title: 'Nové časti', items: news.map(n => ({ ...n.title, note: n.note, part: n })) });
+    if (hasKey()) out.push({ id: 'discover', kind: 'discover' });
+    else out.push({ id: 'key', kind: 'note', title: 'Na objavovanie treba TMDB kľúč.', note: 'Prenesie sa z iPhonu spolu s addonmi, alebo ho zadajte v nastaveniach.' });
+    if (!wantsCatalogs && hasKey()) return out;
+    const found = addons.homeCatalogs().filter(c => pages.get(c.id)?.empty !== true);
+    return [...out, ...found.map(c => ({ id: c.id, title: c.title, catalog: c }))];
+  }
+  function card(t, row) {
+    const onover = () => show(t, row);
+    if (t.target) return wideCard(t, { onover, progress: t.progress, onopen: () => go('player', { target: { ...t.target, localName: t.target.localName ?? tmdb.knownInfo(t)?.name ?? null } }),
+      tools: [['info', 'Otvoriť detail', () => open(t)], ['close', 'Odstrániť z rozpozeraných', () => { store.dismiss(t.target.metaId); toast('Odstránené. Miesto, kde sa pozeranie skončilo, si Kino pamätá.'); }]] });
+    if (t.part) return wideCard(t, { onover, onopen: () => open(t, { season: t.part.season, episode: t.part.episode }),
+      tools: [['close', 'Skryť', () => { store.write('hiddenNews', [...store.read('hiddenNews', []), ...t.part.videoIds].slice(-400)); news = news.filter(n => n !== t.part); draw(); }]] });
+    return wideCard(t, { onover, onopen: () => open(t) });
+  }
+  function fillRow(row) {
+    const el = row.el, first = () => { if (rows[at] === row && row.items?.[0]) show(row.items[0], row); };
+    if (row.kind === 'discover') {
+      const list = discover(chosen);
+      row.items = list.items;
+      const body = growingShelf(list, t => card(t, row), { empty: e => body.replaceWith(retry(e)) });
+      list.more && Promise.resolve(list.loading).then(first);
+      el.append(sorts(), body);
+      return;
+    }
+    el.append(row.head = h('h2', {}, row.title, row.noteEl = h('small')));
+    if (row.kind === 'note') { el.append(h('div.note', {}, row.note)); return; }
+    if (row.items) { el.append(shelf(row.items.map(t => card(t, row)))); return; }
+    const wait = h('div.note', {}, spinner('Načítavam…'));
+    el.append(wait);
+    catalog(row.catalog).then(items => {
+      if (!rows.includes(row)) return;
+      if (!items) { wait.replaceChildren('Katalóg neodpovedal.'); return; }
+      if (!items.length) { pages.set(row.id, { empty: true }); refresh(); return; }
+      row.items = items.map(tmdb.fromMeta);
+      wait.replaceWith(shelf([...row.items.map(t => card(t, row)), h('div.card.wide', {}, h('button', { onclick: () => go('catalog', { id: row.id, title: row.title }) }, h('div.none', {}, 'Celý zoznam')))]));
+      first();
+    });
+  }
+  // Šípkami: hore a dole sa prechádza po riadkoch, z prvého na žánre.
+  const focusRow = () => { const r = rows[at], b = r?.last?.isConnected && r.last || r?.el.querySelector('.card button') || r?.el.querySelector('button'); if (b) focus(b); else document.activeElement?.blur(); };
+  screen.first = () => isList() ? listBox.querySelector('.card button') : rows[at]?.el.querySelector('.card button, .btn');
+  screen.onmove = ([dx, dy]) => {
+    const row = rows[at], a = document.activeElement;
+    if (isList() || !dy || !row) return false;
+    if (!row.el.contains(a)) { if (dy > 0 && genres.contains(a) || dy > 0 && !genres.offsetParent) { focusRow(); return true; } return false; }
+    if (a.closest('.card')) row.last = a;
+    if (move([dx, dy], row.el)) return true;
+    if (dy > 0) { if (at < rows.length - 1) { select(at + 1); focusRow(); } } else if (at) { select(at - 1); focusRow(); } else { const g = genres.querySelector('.on') ?? el.querySelector('.topbar button'); if (g) focus(g); }
+    return true;
+  };
+  const retry = e => h('div.note', {}, h('p', {}, e ? errorText(e) : 'Nič sa nenašlo. Skúste zmeniť filtre.'), e && h('p', {}, btn('Skúsiť znova', 'again', () => { lists.clear(); shown = null; draw(); })));
+
+  function select(i) {
+    at = Math.max(0, Math.min(i, rows.length - 1));
+    up.disabled = at === 0;
+    rowsBox.style.transform = `translateY(${-3.06 * at}rem)`;
+    rows.forEach((r, k) => {
+      // Vzdialené riadky sú len prázdne miesto.
+      if (Math.abs(k - at) <= 1 && !r.isFilled) { r.isFilled = true; fillRow(r); }
+      r.el.inert = k !== at;
+    });
+    const row = rows[at];
+    if (row?.items?.[0]) show(row.items[0], row);
+    if (!wantsCatalogs && (row?.id === 'discover' || !hasKey())) { wantsCatalogs = true; refresh(); }
+    down.disabled = at >= rows.length - 1;
+  }
+  /** Riadky, ktoré ostali rovnaké, sa neprekresľujú a zvolený ostane na mieste. */
+  function refresh() {
+    const now = rows[at]?.id, sign = r => r.id + '|' + (r.items && !r.catalog && r.kind !== 'discover' ? r.items.map(t => [t.id, t.note, t.progress]).join() : '');
+    const old = new Map(rows.map(r => [r.sign, r]));
+    rows = makeRows().map(r => {
+      r.sign = sign(r);
+      const same = old.get(r.sign);
+      if (same) return same;
+      r.el = h('div.row');
+      return r;
+    });
+    // Klik na kúsok ďalšieho riadka naň prejde.
+    rowsBox.replaceChildren(...rows.map((r, i) => h('div', { onclick: () => i !== at && select(i) }, r.el)));
+    rowsBox.style.transition = 'none';
+    select(Math.max(0, now ? rows.findIndex(r => r.id === now) : 0));
+    requestAnimationFrame(() => requestAnimationFrame(() => { rowsBox.style.transition = ''; }));
+  }
+
+  function draw() {
+    dirty = false;
+    bars();
+    el.classList.toggle('list', isList());
+    clip.hidden = isList(); listBox.hidden = !isList();
+    if (isList()) {
+      kept ??= rows[at]?.id;
+      rows = []; rowsBox.replaceChildren();
+      const list = discover(chosen);
+      const body = growingShelf(list, t => posterCard(t, { under: false, onover: () => show(t), onopen: () => open(t) }), { empty: e => body.replaceWith(retry(e)) });
+      listBox.replaceChildren(sorts(), body);
+      const first = () => { if (isList() && discover(chosen) === list && list.items[0]) show(list.items[0]); };
+      if (list.items.length) first(); else { text.replaceChildren(); list.more().then(first); }
+      return;
+    }
+    listBox.replaceChildren();
+    // Ostatné riadky ostanú, objavovanie sa zmenilo.
+    const keep = kept ?? rows[at]?.id;
+    kept = null;
+    rows = rows.filter(r => r.id !== 'discover');
+    refresh();
+    const i = rows.findIndex(r => r.id === keep);
+    if (i >= 0) select(i);
+    if (!hasKey() && !store.addons().length) start();
+    else if (!shown) { const r = rows.find(x => x.items?.length); if (r) show(r.items[0], r); }
+  }
+  function start() {
+    welcome();
+    rowsBox.replaceChildren(h('div.row', {}, h('h2', {}, 'Začnite prenosom z iPhonu'), h('div.track', {}, btn('Preniesť z iPhonu', 'phone', () => go('transfer'), 'main'), btn('Zadať ručne', 'gear', () => go('settings')))));
+    pager.hidden = true;
+  }
+
+  screen.cleanup(store.onChange(what => {
+    if (what === 'settings') return;
+    if (what === 'addons') pages.clear();
+    dirty = true;
+    if (!el.inert) setTimeout(() => dirty && draw());
+  }));
+  const loadNews = () => newEpisodes().then(n => { if (JSON.stringify(n) !== JSON.stringify(news)) { news = n; if (!isList()) refresh(); } });
+  screen.onshow = () => {
+    full.hidden = !document.documentElement.requestFullscreen && !document.documentElement.webkitRequestFullscreen;
+    if (dirty) { draw(); loadNews(); }
+  };
+  draw();
+  loadNews();
+  el.addEventListener('wheel', e => { if (!isList() && Math.abs(e.deltaY) > 20 && Date.now() - wheeled > 350) { wheeled = Date.now(); select(at + Math.sign(e.deltaY)); } }, { passive: true });
+  let wheeled = 0;
+});
+
+// MARK: Katalógy addonov
+
+const pages = new Map();
+/** Prvá strana katalógu; null, keď addon neodpovedal. */
+async function catalog(c) {
+  const known = pages.get(c.id);
+  if (known?.items && Date.now() - known.t < 30 * 60_000) return known.items;
+  const r = await addons.catalogPage(c.addon, c.cat).catch(() => null);
+  if (!r) return null;
+  const items = r.items.slice(0, 30);
+  if (items.length) pages.set(c.id, { t: Date.now(), items });
+  return items;
+}

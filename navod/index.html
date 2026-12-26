@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<title>Kino na projektor – návod</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="../ikona.svg" type="image/svg+xml">
+<style>
+:root{color-scheme:light dark;--bg:#fbfaf8;--fg:#1c1a22;--dim:#66626f;--line:#dedae4;--key:#5b1fae;--on:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#121217;--fg:#f4f2f7;--dim:#a9a4b4;--line:#33303c;--key:#b99bf0;--on:#17101f}}
+body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.55 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
+main{max-width:42rem;margin:0 auto;padding:3rem 1.25rem 5rem}
+h1{font-size:2.1rem;line-height:1.15;margin:0 0 .6rem;text-wrap:balance}
+h2{font-size:1.2rem;margin:0 0 .35rem}
+p{margin:.35rem 0}.dim{color:var(--dim)}
+ol.steps{list-style:none;margin:2.2rem 0 0;padding:0;counter-reset:s}
+ol.steps>li{counter-increment:s;position:relative;padding:1.4rem 0 1.4rem 3.2rem;border-top:1px solid var(--line)}
+ol.steps>li::before{content:counter(s);position:absolute;left:0;top:1.25rem;font-size:1.6rem;font-weight:750;color:var(--key);font-variant-numeric:tabular-nums}
+ul{margin:.4rem 0;padding-left:1.15rem}li{margin:.25rem 0}
+a{color:var(--key)}a.get{display:inline-block;margin:.5rem .5rem .2rem 0;padding:.6rem 1.1rem;border-radius:.7rem;background:var(--key);color:var(--on);font-weight:650;text-decoration:none}
+b{font-weight:650}code{font:.86em ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+section{border-top:1px solid var(--line);padding-top:1.4rem;margin-top:.4rem}details{margin:.6rem 0}summary{cursor:pointer;font-weight:650}
+</style>
+</head>
+<body>
+<main>
+<h1>Kino ako appka na Samsung projektore</h1>
+<p class="dim">Stačí to spraviť raz. Mac, iPhone aj projektor musia byť v tej istej Wi-Fi.</p>
+<ol class="steps">
+<li><h2>Na Macu stiahnite dve veci</h2>
+<p><a class="get" href="../kino.wgt" download="kino.wgt">Stiahnuť Kino</a></p>
+<p>A inštalátor Apps2Samsung: na <a href="https://github.com/Apps2Samsung/Apps2Samsung/releases/tag/v3.3.1" rel="noreferrer">jeho stránke</a> dole v časti Assets vyberte súbor, ktorý končí <b>-macos-arm64.dmg</b>. Je to bezplatná appka od iných autorov, nie od Samsungu.</p></li>
+<li><h2>Otvorte Apps2Samsung</h2>
+<p>Presuňte ho do Aplikácií a spustite. Ak ho Mac odmietne otvoriť, choďte do Systémové nastavenia → Súkromie a bezpečnosť, dole zvoľte <b>Otvoriť aj tak</b>. Povoľte mu aj lokálnu sieť.</p>
+<p>Appka v návode na pripojenie ukazuje <b>adresu vášho Macu</b> (napríklad 192.168.1.20). O chvíľu ju budete potrebovať.</p></li>
+<li><h2>Na projektore zapnite režim pre vývojárov</h2>
+<ul>
+<li>Na projektore otvorte <b>Apps</b>.</li>
+<li>Na iPhone otvorte <b>SmartThings</b>, vyberte projektor a v jeho ovládači ťuknite na <b>123</b>. Napíšte <b>12345</b>.</li>
+<li>Na projektore sa otvorí okno Developer mode. Prepnite ho na <b>On</b>.</li>
+<li>Do <b>Host PC IP</b> napíšte adresu Macu z kroku 2 a potvrďte OK.</li>
+</ul></li>
+<li><h2>Projektor úplne reštartujte</h2>
+<p>Podržte tlačidlo zapnutia, kým sa nezapne odznova, alebo ho na 30 sekúnd odpojte zo zásuvky. Obyčajné vypnutie ovládačom nestačí.</p></li>
+<li><h2>Nainštalujte Kino</h2>
+<p>V Apps2Samsung vyberte projektor, zvoľte inštaláciu <b>vlastného súboru</b> (Install a file…) a vyberte stiahnuté <b>kino.wgt</b>. Prvý raz sa otvorí prihlásenie do účtu Samsung. Samsung podľa neho vydá povolenie na inštaláciu do vášho projektora.</p></li>
+<li><h2>Preneste si addony z iPhonu</h2>
+<ul>
+<li>Na projektore otvorte <b>Kino</b> a zvoľte <b>Preniesť z iPhonu</b>.</li>
+<li>Na iPhone v Kine otvorte Nastavenia → <b>Kino na televízore</b>.</li>
+<li>Číslo z iPhonu naťukajte na projektore a na iPhone prenos povoľte.</li>
+</ul></li>
+</ol>
+<section>
+<h2>Keď niečo nejde</h2>
+<details><summary>Po napísaní 12345 sa nič neotvorí</summary><p>Číslo treba písať, keď je na projektore otvorená obrazovka Apps. Namiesto SmartThings funguje aj Bluetooth klávesnica pripojená k projektoru.</p></details>
+<details><summary>Mac projektor nenájde</summary><p>Skontrolujte, či je v Host PC IP súčasná adresa Macu. Po reštarte Macu alebo routera sa mohla zmeniť. Potom projektor znova úplne reštartujte.</p></details>
+<details><summary>Mac píše, že Apps2Samsung je poškodený</summary><p>Zvyčajne to znamená len to, že appku neoveril Apple. Ak jej dôverujete, spustite v Termináli tento príkaz a otvorte ju znova:</p><p><code>xattr -dr com.apple.quarantine /Applications/Apps2Samsung.app</code></p></details>
+<details><summary>Kino sa po čase prestane otvárať</summary><p>Povolenie od Samsungu platí približne rok. Potom stačí zopakovať krok 5.</p></details>
+<p class="dim">Nové verzie si Kino sťahuje samo, inštalovať ich netreba. Bez inštalácie sa dá Kino otvoriť aj v prehliadači projektora na adrese <a href="../">durkooo.github.io/kino-app</a>.</p>
+</section>
+</main>
+</body>
+</html>
