@@ -25,6 +25,11 @@ let names: [(String, String)] = [
  ("Friends.S01E02.sk.mkv", "SK"), ("Matrix.1999.1080p.en.mkv", "EN"), ("Matrix 1999 CZ + SK dabing", "SK"),
  ("Kolja 1996 cz film.avi", "CZ"), ("Matrix [CZ] 1080p.mkv", "CZ"), ("Matrix (cz-sk) 1080p.mkv", "SK"),
  ("Matrix 1999 5.1 CZ, 5.1 EN.mkv", "CZ"), ("Matrix 1999 Czech dub.mkv", "CZ"), ("Matrix 1999 dub 1080p.mkv", "?"),
+ // viac jazykov titulkov naraz (skutočné názvy)
+ ("The.Last.of.Us.S01E03.720p.WEBRip.x265-MiNX SK a CZ Titulky.mkv", "?"), ("House.of.the.Dragon.S01E02.1080p.WEB.H264-CAKES - vlozene cz a sk titulky - malasorte.mkv", "?"),
+ ("Joker (2019) CZ + SK titulky ,BluRay,1080p,5.1,.mkv", "?"), ("Film 2020 EN slovenské a české titulky.mkv", "EN"), ("Film.2020.EN.SK.a.CZ.titulky.mkv", "EN"),
+ ("Film 2020 titulky SK a CZ 1080p.mkv", "?"), ("Film 2020 SK dabing a CZ titulky.mkv", "SK"), ("Film 2020 CZ dabing i SK titulky.mkv", "CZ"),
+ ("300 Bitva u Thermopyl - 2006 - CZ,ENG a CZ tit.mkv", "CZ"), ("Film 2020 CZ a SK 1080p.mkv", "SK"), ("Pán Prsteňov Dve Veže Rozšírená verzia SK SK titulky.mkv", "SK"),
 ]
 for (n, want) in names { let got = lang([n]); check("\(n) → \(got), cakane \(want)", got == want) }
 
@@ -47,7 +52,7 @@ for (t, want) in sos { let got = lang([nil, t], "SosacTV2"); check("sosac \(t) �
 // 4) titulky v zdroji a názvy stôp
 func subs(_ s: String) -> String { LangDetector.subtitleLanguages([s]).map(\.badge).joined(separator: ",") }
 for (t, want) in [("EN - HD - subtitles : CZ","CZ"),("Matrix EN cz titulky","CZ"),("Matrix EN titulky CZ/SK","SK,CZ"),("Matrix cztit","CZ"),("Matrix cz dabing",""),
-                  ("titulky.cz Matrix EN",""),("Matrix CZ forced","CZ")] { let g = subs(t); check("titulky \(t) → \(g), cakane \(want)", g == want) }
+                  ("titulky.cz Matrix EN",""),("Matrix CZ forced","CZ"),("Matrix SK a CZ Titulky","SK,CZ"),("Matrix české a slovenské titulky","SK,CZ"),("Matrix SK dabing a CZ titulky","CZ")] { let g = subs(t); check("titulky \(t) → \(g), cakane \(want)", g == want) }
 func track(_ s: String) -> String { LangDetector.classifyTrack(s)?.badge ?? "-" }
 for (t, want) in [("Track 1 - [Czech]","CZ"),("Czech titulky - [Czech]","CZ"),("Slovak","SK"),("CZ 5.1 - [Czech]","CZ"),("Stopa 2 - [Angličtina]","-"),("English","EN"),("cz forced","CZ"),("sk","SK"),("Slovenčina","SK"),("Titulky","-"),
                   ("dabing","CZ"),("Disable","-")] { let g = track(t); check("stopa \(t) → \(g), cakane \(want)", g == want) }

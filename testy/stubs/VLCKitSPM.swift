@@ -1,6 +1,6 @@
 import UIKit
 public class VLCTime: NSObject { public init!(int: Int32) {}; public var intValue: Int32 { 0 } }
-public class VLCMedia: NSObject { public init(url: URL) {}; public func addOption(_ o: String) {}; public var length: VLCTime { VLCTime(int: 0) }; public var tracksInformation: [Any] { [] } }
+public class VLCMedia: NSObject { public init(url: URL) {}; public func addOption(_ o: String) {}; public func storeCookie(_ cookie: String, forHost host: String, path: String) -> Int32 { 0 }; public var length: VLCTime { VLCTime(int: 0) }; public var tracksInformation: [Any] { [] } }
 public let VLCMediaTracksInformationType: String = "VLCMediaTracksInformationType"
 public let VLCMediaTracksInformationTypeVideo: String = "VLCMediaTracksInformationTypeVideo"
 public let VLCMediaTracksInformationFrameRate: String = "VLCMediaTracksInformationFrameRate"

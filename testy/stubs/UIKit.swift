@@ -54,3 +54,5 @@ public enum CGInterpolationQuality { case `default`, none, low, medium, high }
 public class CGContext { public init?(data: UnsafeMutableRawPointer?, width: Int, height: Int, bitsPerComponent: Int, bytesPerRow: Int, space: CGColorSpace, bitmapInfo: UInt32) {}
   public var interpolationQuality: CGInterpolationQuality = .default; public func draw(_ i: CGImage, in r: CGRect) {} }
 extension URLCache { public convenience init(memoryCapacity: Int, diskCapacity: Int, directory: URL? = nil) { self.init(memoryCapacity: memoryCapacity, diskCapacity: diskCapacity, diskPath: nil) } }
+
+public struct UITextContentType: Hashable, Sendable { public static let username = Self(), password = Self(), emailAddress = Self() }

@@ -43,12 +43,13 @@ for (key, f) in films.sorted(by: { $0.key < $1.key }) where only == nil || key =
   }
   let all = FastShare.merge(answers)
   let t = Date()
-  let ok = all.filter { FastShare.accepts($0, m) }
+  let accepted = all.filter { FastShare.accepts($0, m) }
+  let ok = ProcessInfo.processInfo.environment["ALL"] != nil ? accepted : FastShare.pick(accepted, m)
   judged += all.count; t0 = t0.addingTimeInterval(0)
   let ms = Date().timeIntervalSince(t) * 1000
   let right = ok.filter { m.judge($0.name, size: $0.size, duration: $0.duration) == .right }, rid = Set(right.map(\.id))
   let ranked = RankedStreams.build(from: [StreamGroup(addon: FastShare.addon, streams: ok.map(\.stream))], for: m)
-  print("== \(key): suborov \(all.count), prijate \(ok.count), spravne \(right.count) (\(Int(ms)) ms) | v zozname \(ranked.items.count), neiste \(ranked.unsure.count), 4K/20GB \(ranked.hiddenTooBig), ine jazyky \(ranked.hiddenOtherLanguage), SD \(ranked.hiddenSD.count)")
+  print("== \(key): suborov \(all.count), prijate \(accepted.count), vybrane \(ok.count), spravne \(right.count) (\(Int(ms)) ms) | v zozname \(ranked.items.count), neiste \(ranked.unsure.count), 4K/20GB \(ranked.hiddenTooBig), ine jazyky \(ranked.hiddenOtherLanguage), SD \(ranked.hiddenSD.count)")
   let classes = Dictionary(grouping: ranked.items, by: { $0.lang.badge + " " + (VideoQuality.label($0.quality) ?? "?") }).mapValues(\.count)
   print("   triedy:", classes.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))
   let sets = answers.map { Set($0.map(\.id)).intersection(rid) }

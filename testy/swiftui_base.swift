@@ -146,6 +146,8 @@ public struct ToolbarPlacement { public static var navigationBar: Self { Self() 
 public struct DefaultFocusEvaluationPriority: Sendable { public static let automatic = Self(), userInitiated = Self() }
 public struct AccessibilityChildBehavior: Hashable { public static let ignore = Self(), contain = Self(), combine = Self() }
 public struct GeometryReader<C: View>: Prim { nonisolated public init(@ViewBuilder content: @escaping (GeometryProxy) -> C) {} }
+public struct SubmitTriggers { public static let text = Self(), search = Self() }
+public struct SecureField: Prim { nonisolated public init<X: StringProtocol>(_ s: X, text: Binding<String>) {} }
 public struct TextField: Prim { nonisolated public init<X: StringProtocol>(_ s: X, text: Binding<String>) {} }
 public enum AsyncImagePhase { case empty, success(Image), failure(any Error) }
 public struct AsyncImage<C: View>: Prim { nonisolated public init(url: URL?, scale: CGFloat = 1, @ViewBuilder content: @escaping (AsyncImagePhase) -> C) {} }

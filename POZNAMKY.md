@@ -22,10 +22,11 @@ a ten ide do TestFlightu. Text `[ci skip]` v správe commitu build nespustí.
 - Do repozitára (je verejný) nikdy kľúče, tokeny, adresy addonov s osobnými parametrami ani odkazy na videá.
 - Robiť len to, čo bolo odsúhlasené; ďalšie nápady najprv ponúknuť.
 
-## Stav: Javisko je v appke (build D, commit `233cbdc`)
+## Stav: FastShare je v appke (build E, commit `8c40353`)
 
-Používateľ návrh 1 Javisko schválil slovami „Nasad to“ (Apple TV aj iPhone, v podobe z plátna: Domov, žánre, filmy v žánri, detail).
-Výsledok buildu je nižšie v „Predchádzajúce buildy“. Rozpracované nie je nič.
+Vstavaný zdroj FastShare je na výslovnú žiadosť používateľa hotový a nahraný (časť „FastShare“ nižšie). Čaká sa, či sa so skutočným účtom
+naozaj prehráva a pretáča. Predtým: návrh 1 Javisko schválený slovami „Nasad to“ (build D). Výsledky buildov sú v „Buildy“.
+Rozpracované nie je nič.
 
 Otázka používateľa (25. 12. 2026): dať appku aj na Android a Tizen (má projektor Samsung Freestyle 2). Odpoveď: ide to len ako nové samostatné
 appky; bez výslovného súhlasu nezačínať.
@@ -70,12 +71,13 @@ appky; bez výslovného súhlasu nezačínať.
 
 Odtiaľto sa nedá overiť: skutočný vzhľad, pohyb výberu a podržanie na Apple TV, listovanie na iPhone.
 
-### Predchádzajúce buildy
+### Buildy
 
 - **Build A** `df3f984`: triedenie zdrojov a odhad kvality. Oba archívy (iOS, tvOS) úspešné.
 - **Build B** `5ffbf3f`: ostatných deväť návrhov. Oba archívy úspešné, bez chýb a varovaní.
 - **Build C** `15f92dd`: platformy úplne hore na Domove a medzi nimi prvá dlaždica „Všetky“. Oba archívy úspešné.
 - **Build D** `233cbdc`: Javisko na Apple TV aj iPhone. Oba archívy úspešné, bez chýb a varovaní. Na zariadeniach zatiaľ nevyskúšané.
+- **Build E** `8c40353`: FastShare. Výsledok archívov sa ešte čaká.
 
 ### Grafické návrhy vzhľadu
 
@@ -134,30 +136,51 @@ Na zariadení sa odtiaľto nedá overiť: vzhľad, fokus a dlhé podržanie na A
 - ID: `sosac2_…:movies`, `sosac2_…:serials` (časti `sosac2_141:1:1`), katalógy epizód majú záznam na každú časť `sosac2_…:episodes`,
   ich `meta` sa volá „… - (2005) - 23x5“ a nemá `videos`. Streamy dáva len podľa vlastných ID, na `tt…` vráti prázdno.
 
-### FastShare – prieskum (nič nie je v appke, čaká sa na súhlas)
+### FastShare – vstavaný zdroj (build E)
 
-Otázka používateľa (26. 12. 2026): „Vieme spravit addon s fastshare?“ Odpoveď: áno, odporúčané je zabudovať ho priamo do Kina.
-Bez výslovného súhlasu nezačínať. Stránky `fastshare.*` sú z cloudu blokované, preto je všetko nižšie len z verejných projektov, naživo neoverené.
+Používateľ 26. 12. 2026: „Vieme spravit addon s fastshare?“ → odporúčané zabudovať priamo → „Ano, zabuduj fastshare priamo do kina“.
 
-- Adresa `https://fastshare.cz/api/api_kodi.php` (GET, odpoveď JSON), rozhranie pre doplnok do Kodi. FastShare ho môže zmeniť.
-- Prihlásenie: `process=login&login=…&password=…` → `user.hash` (relácia), `user.unlimited`, `user.data.value` (kredit). Heslo je v adrese, nelogovať.
-  Existujúci addon reláciu používa 55 minút, potom sa prihlási znova.
-- Hľadanie ide aj bez prihlásenia: `process=search&pagination=200&term=…&adult=false` → `search.file` (zoznam, pri jednom výsledku možno objekt):
-  `id`, `filename`, `download_url`, `data.value` a `data.unit` (veľkosť), `duration.value` (sekundy), `duration_f`, `resolution` (niekedy s `coded_`), `thumbnail`.
-- Prehrávanie: `download_url` (server `data<číslo>.fastshare.cloud/download.php?id=…`) + `stream=1`, `session` = relácia, prípadne `filename`;
-  alebo cookie `FASTSHARE`. Pretáčanie cez hlavičku `Range` tie projekty používajú.
-- Účet: kredit v GB alebo neobmedzený. Kredit môže čerpať prehrávanie aj načítanie dopredu, hľadanie nie. Bez účtu len jedno sťahovanie cez formulár, občas CAPTCHA.
-- Chyby: 401 a 403 = účet alebo kredit, 429 a 503 = zaneprázdnené, stránka HTML namiesto videa = kredit alebo limit.
-- Návrh pre Kino: účet v Nastaveniach (iCloud ako kľúč TMDB), v `AddonStore.ranked` ďalší zdroj popri addonoch, dopyty bez diakritiky podľa slovenského,
-  českého a pôvodného názvu s rokom alebo `SxxExx` (`LocalTitles`, `TitleMatch` už máme). Adresu s reláciou neukladať do histórie, pri pokračovaní ju zložiť nanovo.
-- Projekty (len ako opis rozhrania, kód nekopírovať): `petomalik6-duda/fastshare-stremio-addon-v5.0-smart-ranking-engine` (addon pre Stremio, treba vlastný server,
-  prihlásenie má v adrese a video ide cez server), `alluderko/fastshare-direct-test` (priečinok `v11`), `Marnyk69/FileHarmonic`, `Jirkas-prog/home-assistant-addons`.
+**Rozhranie, overené naživo** (`https://fastshare.cz/api/api_kodi.php`, GET, JSON; je to rozhranie oficiálneho doplnku do Kodi, môže sa zmeniť)
+
+- Hľadanie bez prihlásenia: `process=search&pagination=200&term=…&adult=false` → `search.file`. Všetky hodnoty sú texty, pri jedinom výsledku
+  môže prísť objekt namiesto zoznamu. 0,3 až 1,6 s. V odpovedi býva poškodené UTF-8 (číta sa zhovievavo) a v názvoch `&#39;`, `&amp;`.
+- S diakritikou alebo apostrofom nenájde nič. Člen na začiatku ani pomlčka nič nemenia. Rok spresní, no niekedy výsledky celkom zruší,
+  preto sa krátke názvy (1 a 2 slová) hľadajú s rokom aj bez neho, dlhšie len bez roka. Časti: `Názov S02E05`.
+- `resolution` platí len v tvare `1080p` alebo `1920x800`. Dĺžka na celé hodiny znamená, že ju server nepozná.
+- `download_url` je vždy `https://data<číslo>.fastshare.cloud/download.php?id=…` alebo `s<číslo>…`. Tieto servery sú z cloudu blokované,
+  **skutočné prehrávanie sa preto dá overiť len v TestFlighte s účtom používateľa**.
+- Prihlásenie len cez GET `process=login&login=…&password=…`: zlé údaje 401, bez hesla 400. Úspech: `user.hash`, `user.unlimited`, `user.data.value` (MB).
+  Heslo je v adrese → nikde nevypisovať ani adresu, ani chybu, ktorá ju obsahuje.
+- Prehrávanie: `download_url` s cookie `FASTSHARE=<hash>`. Ako sa odráta kredit pri pretáčaní, nie je nikde opísané.
+- Cena: neobmedzené 149 Kč mesačne, 7 dní na skúšku; účet sa nesmie požičiavať, ďalší tester potrebuje vlastný.
+
+**Ako to funguje v appke**
+
+- `FastShare.swift`: `FastShare.addon` sa správa ako addon, ale medzi `AddonStore.addons` nepatrí; hľadá sa cez `AddonStore.sources`.
+  `workingSources` (strážca dabingu, Návrhy) ho vynechá, keď účet nemá predplatné ani kredit, inak by „bez dabingu“ nikdy nezistil.
+- `FastShareSession`: prihlásenie platí 5 minút, súbežné otázky zdieľajú jedno, odmietnuté heslo sa neskúša dookola, prázdny účet sa nepamätá.
+- Účet je v `UserDefaults` a v iCloude (`fastshare.account.v1`) rovnako ako kľúč TMDB. Po odhlásení je tam záznam „-“ (`FastShare.signedOut`),
+  chýbajúci záznam znamená, že sa prihlásenie ešte neodoslalo, a pošle sa znova.
+- Výber: `accepts` (názov sa v súbore naozaj spomína a nie je to iný film), potom `pick` (z každého jazyka, kvality a zhody najviac 8 rôzne veľkých).
+  Porovnáva sa aj dĺžka s dĺžkou filmu z TMDB: pod 0,8 a nad 1,6 násobku je to iný súbor, presná dĺžka (do 2 %) potvrdí neistý názov.
+  Na 1109 súboroch mali správne 0,87 až 1,10, predĺžené verzie 1,31.
+- Názvy kratšie než 4 písmená („To“, „F1“) nesmú mať v súbore žiadne cudzie slovo. Pri seriáli jedno spoločné slovo nestačí („LEGO Friends“).
+- Prehrávač: pred spustením si `PlayerRouter` vypýta `FastShare.ticket`, VLC dostane cookie cez `VLCMedia.storeCookie`
+  („…; domain=fastshare.cloud; path=/; secure“). Keď súbor zlyhá so starším prihlásením, skúsi sa raz znova ten istý s novým.
+  Overené s VLC 3.0.20 proti vlastnému serveru: cookie ide aj po presmerovaní a pri každom pretočení, odmietnutie aj stránka HTML skončia ako chyba.
+- Odtlačok súboru na hľadanie titulkov (`OSHash`) sa číta len pri neobmedzenom účte, aby sa zbytočne nemíňal kredit.
+- `FastShareView` (Nastavenia → FastShare): prihlásenie sa pred uložením overí, „Vyskúšať prehrávanie“ prejde celú cestu a povie, kde to viazne.
+- „SK a CZ titulky“ sú titulky v oboch jazykoch, nie slovenský dabing (`LangDetector.subtitlePhrase`); platí pre všetky addony.
+
+**Neoverené:** prehrávanie, pretáčanie a prihlásenie so skutočným účtom, prevzatie účtu na Apple TV, míňanie kreditu.
+Keď sa to používateľovi neprehrá, prvý krok je opýtať sa, čo píše „Vyskúšať prehrávanie“.
 
 ### Skúšky
 
 `all.sh` spustí všetko (štyri naraz, asi minúta). `t18` = katalógy, prepojenie, presun histórie, samočistenie; `t19` = značky, ukladanie,
 ďalší diel, dabing, „Stále pozeráte?“, platformy; obe používajú umelý svet `t18/srv.py`. `t20` = údaje Javiska (popisy, farba, strany,
-prvý zdroj), `t21` = zoznamy podľa žánrov a platforiem, populárne filmy, obrázky žánrov a spoločné hľadanie zdrojov. `opak/beh.sh <test> <port>` opakuje už skompilovanú skúšku
+prvý zdroj), `t21` = zoznamy podľa žánrov a platforiem, populárne filmy, obrázky žánrov a spoločné hľadanie zdrojov,
+`t22` = FastShare (umelý server s prihlásením, hľadaním aj súbormi). `meranie` porovnáva pravidlá na skutočných odpovediach (tie v repozitári nie sú). `opak/beh.sh <test> <port>` opakuje už skompilovanú skúšku
 (do kópie programu `opak/run<port>` sa `sed`om vpíše iný, rovnako dlhý port).
 Na Linuxe `URLSessionTask.cancel()` vie uviaznuť, keď otázka práve dobieha (chyba tamojšej knižnice, nie appky); preto `stubs/Siet.swift`.
 
