@@ -50,7 +50,7 @@ section{border-top:1px solid var(--line);padding-top:1.4rem;margin-top:.4rem}det
 <p>V okne uvidíte <b>IP adresu vášho Macu</b>, napríklad 192.168.1.20. Okno nechajte otvorené.</p></li>
 <li><h2>Na projektore zapnite režim pre vývojárov</h2>
 <ul>
-<li>Na projektore stlačte domček a otvorte <b>Apps</b>. Túto obrazovku nechajte otvorenú.</li>
+<li>Na projektore stlačte domček, otvorte <b>Apps</b>, zíďte úplne dole a otvorte nastavenia aplikácií (App Settings). Číslo funguje až tu.</li>
 <li>Na iPhone v SmartThings otvorte projektor, v jeho ovládači ťuknite na <b>123</b> a napíšte <b>1 2 3 4 5</b>.</li>
 <li>Na projektore sa otvorí okno. <b>Developer mode</b> prepnite na <b>On</b>.</li>
 <li>Do <b>Host PC IP</b> napíšte IP adresu Macu z kroku 4 a potvrďte <b>OK</b>.</li>
@@ -74,7 +74,7 @@ section{border-top:1px solid var(--line);padding-top:1.4rem;margin-top:.4rem}det
 </ol>
 <section>
 <h2>Keď niečo nejde</h2>
-<details><summary>Po napísaní 12345 sa nič neotvorí</summary><p>Číslo treba písať, keď je na projektore otvorená obrazovka Apps. Namiesto SmartThings funguje aj Bluetooth klávesnica pripojená k projektoru.</p></details>
+<details><summary>Po napísaní 12345 sa nič neotvorí</summary><p>Číslo treba písať v nastaveniach aplikácií, úplne dole na obrazovke Apps. Namiesto SmartThings ho môžete poslať aj z Macu: Apps2Samsung → Remote a tlačidlá 1 až 5. Funguje aj Bluetooth klávesnica pripojená k projektoru.</p></details>
 <details><summary>Mac projektor nenájde</summary><p>Projektor musí byť zapnutý a v tej istej Wi-Fi ako Mac. Vypnite na Macu VPN, ak ju používate. Skontrolujte aj, či je v Host PC IP súčasná adresa Macu. Po reštarte Macu alebo routera sa mohla zmeniť. Potom projektor znova úplne reštartujte.</p></details>
 <details><summary>Mac píše, že Apps2Samsung je poškodený</summary><p>Zvyčajne to znamená len to, že appku neoveril Apple. Ak jej dôverujete, spustite v Termináli tento príkaz a otvorte ju znova:</p><p><code>xattr -dr com.apple.quarantine /Applications/Apps2Samsung.app</code></p></details>
 <details><summary>Prihlásenie do účtu Samsung zlyhá</summary><p>Účet musí mať overenú e-mailovú adresu. Skontrolujete to na account.samsung.com.</p></details>
