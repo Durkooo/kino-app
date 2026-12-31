@@ -15,6 +15,7 @@ struct KinoApp: App {
 
     init() {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        ConnectionSpeed.Link.watch()
     }
 
     var body: some Scene {

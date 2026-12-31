@@ -58,6 +58,8 @@ struct PlayerRouter: View {
     @State private var stillWatching = StillWatching()
     /// Otázka „Stále pozeráte?“ namiesto ďalšej časti.
     @State private var asking = false
+    /// Časť dohrala a o pár sekúnd sa pustí ďalšia.
+    @State private var countingDown = false
 
     @State private var showPostWatch = false
     @State private var postWatchShown = false
@@ -76,6 +78,9 @@ struct PlayerRouter: View {
                 failedScreen.exitCommand { dismiss() }
             } else if asking {
                 askScreen.exitCommand { dismiss() }
+            } else if countingDown, let next {
+                NextCountdown(title: active.target.moved(to: next).fullTitle, onStart: startNext, onStop: { dismiss() })
+                    .exitCommand { dismiss() }
             } else {
                 player
             }
@@ -157,8 +162,9 @@ struct PlayerRouter: View {
             if stillWatching.asks {
                 asking = true
             } else {
-                stillWatching.continued()
-                playNext()
+                // Pri krátkej časti alebo po skoku na koniec sa zdroj ešte hľadať nemusel.
+                prepareNext(after: active.target, remaining: 0)
+                countingDown = true
             }
         } else if active.target.type == "movie" && !postWatchShown {
             movieEnded = true
@@ -166,6 +172,14 @@ struct PlayerRouter: View {
         } else {
             dismiss()
         }
+    }
+
+    /// Koniec odpočtu: dobehol sám, alebo niekto nechcel čakať.
+    private func startNext(byHand: Bool) {
+        guard countingDown else { return }
+        countingDown = false
+        if byHand { stillWatching.touched() } else { stillWatching.continued() }
+        playNext()
     }
 
     private func openPostWatch() {

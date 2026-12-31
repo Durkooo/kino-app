@@ -195,6 +195,8 @@ struct RankedStream: Identifiable {
     let subtitles: [StreamLang]
     /// Natočené v kine (CAM, TS…): zobrazí sa na konci a nikdy sa nepustí samo.
     let fromCinema: Bool
+    /// Na nameranú rýchlosť pripojenia je súbor priveľký.
+    var isHeavy = false
 
     /// Hlavný riadok v zozname: „Full HD · 8,4 GB · 5.1 · titulky CZ“
     var summary: String {
@@ -267,7 +269,8 @@ struct RankedStreams {
         if items.isEmpty, isSeries { items = unsure.filter { !$0.fromCinema } }
         guard let hint else { return items.first.map { ($0, 0) } }
         func score(_ s: RankedStream) -> Int {
-            (s.lang.rawValue == hint.lang ? 8 : 0) + (s.addonName == hint.addon ? 4 : 0) + (s.quality == hint.quality ? 2 : 0)
+            // Rovnaký jazyk je viac než plynulosť, tá zas viac než rovnaký addon a kvalita.
+            (s.lang.rawValue == hint.lang ? 8 : 0) + (s.addonName == hint.addon ? 4 : 0) + (s.quality == hint.quality ? 2 : 0) - (s.isHeavy ? 7 : 0)
         }
         // Pri rovnosti vyhráva skorší v zozname (jazyk, kvalita).
         var best: (stream: RankedStream, score: Int)?
@@ -285,8 +288,9 @@ struct RankedStreams {
     /// Spojí zdroje zo všetkých addonov do jedného zoznamu: SK, CZ, EN, potom neoznačené.
     /// Skryjú sa iné jazyky, zdroje bez priameho odkazu (torrenty), všetko nad Full HD a súbory od 20 GB.
     /// SD ostane (na konci) len vtedy, keď niet HD s dabingom alebo vôbec nič iné. Úplne posledné sú nahrávky z kina.
+    /// V rámci jazyka idú súbory, ktoré by sa na nameranom pripojení sekali, až za ostatné.
     /// - Parameter title: rozozná súbory s iným filmom; nil = všetky zdroje patria k titulu.
-    static func build(from groups: [StreamGroup], for title: TitleMatcher? = nil) -> RankedStreams {
+    static func build(from groups: [StreamGroup], for title: TitleMatcher? = nil, speed: ConnectionSpeed? = nil) -> RankedStreams {
         var out = RankedStreams()
         out.isSeries = title?.isSeries ?? false
         var tmp: [(Int, RankedStream)] = []
@@ -316,7 +320,10 @@ struct RankedStreams {
                                             isEstimate: quality != stated, match: match, size: size,
                                             audio: AudioFormat.detect(parts),
                                             subtitles: LangDetector.subtitleLanguages(parts),
-                                            fromCinema: CinemaRecording.detect(parts))))
+                                            fromCinema: CinemaRecording.detect(parts),
+                                            isHeavy: speed?.isHeavy(size: size, from: g.addon.manifest.name,
+                                                                    length: s.duration.flatMap { $0 > 300 ? $0 : nil }
+                                                                        ?? ConnectionSpeed.usualLength(isEpisode: out.isSeries)) ?? false)))
             }
         }
 
@@ -341,6 +348,9 @@ struct RankedStreams {
     private static func order(_ list: [(Int, RankedStream)]) -> [RankedStream] {
         list.sorted {
             if $0.1.lang != $1.1.lang { return $0.1.lang < $1.1.lang }
+            if $0.1.isHeavy != $1.1.isHeavy { return $1.1.isHeavy }
+            // Keď sa nestíha žiadny, najmenej sa seká ten najmenší.
+            if $0.1.isHeavy, let a = $0.1.size, let b = $1.1.size, a != b { return a < b }
             if $0.1.quality != $1.1.quality { return $0.1.quality > $1.1.quality }
             if $0.1.isEstimate != $1.1.isEstimate { return $1.1.isEstimate }
             return $0.0 < $1.0

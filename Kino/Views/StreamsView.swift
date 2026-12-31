@@ -128,7 +128,8 @@ struct StreamsView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(item.summary).font(.headline)
                         .foregroundStyle(item.fromCinema ? Color.orange : Color.primary)
-                    Text(item.addonName).font(.caption).foregroundStyle(.secondary)
+                    Text(item.addonName + (item.isHeavy ? " · na vaše pripojenie je priveľký, môže sa sekať" : ""))
+                        .font(.caption).foregroundStyle(.secondary)
                     Text(item.originalText).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
                 }
             }

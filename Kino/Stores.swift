@@ -246,7 +246,7 @@ final class AddonStore: ObservableObject {
 
     /// Mimo hlavného vlákna: pri stovkách súborov by obrazovka zatrhla.
     private nonisolated static func rank(_ groups: [StreamGroup], _ title: TitleMatcher?) async -> RankedStreams {
-        RankedStreams.build(from: groups, for: title)
+        RankedStreams.build(from: groups, for: title, speed: ConnectionSpeed.current)
     }
 
     nonisolated static func streams(from addon: InstalledAddon, for target: PlaybackTarget) async -> SourceBridge.Result {

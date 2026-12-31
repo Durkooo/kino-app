@@ -128,7 +128,7 @@ struct VLCPlayerView: View {
     // MARK: Karta na konci
 
     private enum EndCard {
-        case next(NextEpisode, secondsLeft: Int)
+        case next(NextEpisode)
         case similar
 
         var kind: Int {
@@ -144,7 +144,7 @@ struct VLCPlayerView: View {
         guard !controlsVisible, !vlc.failed else { return nil }
         if let next, !nextCancelled, sleep.choice != .endOfEpisode, vlc.duration > 60 {
             let left = vlc.duration - vlc.position
-            if left <= min(60, vlc.duration * 0.05) { return .next(next, secondsLeft: max(0, Int(left))) }
+            if left <= min(60, vlc.duration * 0.05) { return .next(next) }
         }
         return similarCard ? .similar : nil
     }
@@ -167,13 +167,13 @@ struct VLCPlayerView: View {
     private func endCardView(_ card: EndCard) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             switch card {
-            case .next(let n, let left):
+            case .next(let n):
                 Text("Ďalšia časť · S\(n.season)E\(n.episode)").font(.headline)
                 if !asksBeforeNext {
-                    Text("Spustí sa o \(left) s").font(.callout.monospacedDigit()).foregroundStyle(.white.opacity(0.75))
+                    Text("Spustí sa po skončení tejto časti").font(.callout).foregroundStyle(.white.opacity(0.75))
                 }
                 HStack(spacing: 14) {
-                    cardButton("Prehrať teraz", icon: "play.fill", id: .card) { onNext() }
+                    cardButton("Pustiť hneď", icon: "play.fill", id: .card) { onNext() }
                     cardButton("Zrušiť", id: .cardClose) { closeCard() }
                 }
             case .similar:

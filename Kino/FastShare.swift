@@ -294,15 +294,28 @@ enum FastShare {
         return first ?? problem(Problem.unavailable("skúška sa nepodarila"))
     }
 
-    /// Začiatok súboru a kúsok zo stredu, tak ako ich pýta prehrávač.
-    private static func probe(_ f: FastShareFile, _ login: Login) async -> AddonStatus {
-        guard let url = URL(string: f.url) else { return problem(Problem.unavailable("chybná adresa súboru")) }
+    /// Sťahovanie s prihlásením, ktoré platí aj po presmerovaní na server so súborom.
+    private static func downloads(_ login: Login) -> URLSessionConfiguration {
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 15
         for site in sites {
             let cookie = HTTPCookie(properties: [.name: cookieName, .value: login.session, .domain: "." + site, .path: "/", .secure: "TRUE"])
             if let cookie { config.httpCookieStorage?.setCookie(cookie) }
         }
+        return config
+    }
+
+    /// Na skúšku rýchlosti. Sťahovanie na kredit by ho míňalo, preto sa vtedy nemeria.
+    static func meterConfiguration() async throws -> URLSessionConfiguration {
+        let l = try await FastShareSession.shared.login()
+        guard l.credit.unlimited else { throw Problem.unavailable("nemeria sa, míňal by sa kredit") }
+        return downloads(l)
+    }
+
+    /// Začiatok súboru a kúsok zo stredu, tak ako ich pýta prehrávač.
+    private static func probe(_ f: FastShareFile, _ login: Login) async -> AddonStatus {
+        guard let url = URL(string: f.url) else { return problem(Problem.unavailable("chybná adresa súboru")) }
+        let config = downloads(login)
+        config.timeoutIntervalForRequest = 15
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
 

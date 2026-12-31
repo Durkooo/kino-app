@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct SettingsView: View {
-    private enum Page: Hashable { case addons, fastShare, projector }
+    private enum Page: Hashable { case addons, fastShare, speed, projector }
 
     @EnvironmentObject var addons: AddonStore
     @EnvironmentObject var tmdb: TMDBStore
@@ -28,6 +28,7 @@ struct SettingsView: View {
                             Text(fastShareState).foregroundStyle(.secondary)
                         }
                     }
+                    NavigationLink(value: Page.speed) { Label("Rýchlosť pripojenia", systemImage: "speedometer") }
                 }
                 #if os(iOS)
                 Section("Samsung televízor alebo projektor") {
@@ -77,6 +78,7 @@ struct SettingsView: View {
                 switch page {
                 case .addons: AddonsView()
                 case .fastShare: FastShareView()
+                case .speed: SpeedView()
                 case .projector:
                     #if os(iOS)
                     ProjectorView(addons: addons, tmdb: tmdb, library: library)
