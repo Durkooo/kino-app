@@ -151,6 +151,7 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0 }, scree
     position = t;
     if (!dragging) paint(t);
     if (Date.now() - lastSaved > 10_000) save();
+    prepareNext(d - t);
     offerNext(d - t);
   });
   function paint(t) {
@@ -172,7 +173,7 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0 }, scree
   }
   // Viac stlačení za sebou sa sčíta, aj keď sa predošlé ešte nestihlo načítať.
   const jump = s => seekTo((video.seeking ? position : video.currentTime) + s);
-  const toggle = () => { touched(); if (video.paused) video.play().catch(() => {}); else video.pause(); };
+  const toggle = () => { if (confirm) { confirm(); return; } touched(); if (video.paused) video.play().catch(() => {}); else video.pause(); };
   const pausedIcon = () => { play.replaceChildren(icon(video.paused ? 'play' : 'pause')); play.ariaLabel = video.paused ? 'Prehrať' : 'Pozastaviť'; if (video.paused) wake(); };
   video.addEventListener('play', pausedIcon);
   video.addEventListener('pause', () => { pausedIcon(); save(); });
@@ -186,7 +187,9 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0 }, scree
 
   // MARK: Ďalšia časť
 
-  let nextCard = null, wantsNext = true;
+  let nextCard = null, wantsNext = true, prepared = null, countdown;
+  /** Čo spraví tlačidlo Prehrať na ovládači, kým je na obrazovke otázka alebo odpočet. */
+  let confirm = null;
   /** Seriál, ktorý hrá sám, sa po troch častiach opýta, či ešte niekto pozerá. */
   let count = automatic;
   const touched = () => { count = 0; };
@@ -196,29 +199,58 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0 }, scree
     nextButton.hidden = !next;
   });
   const nextName = () => `S${next.season}E${next.episode}`;
+  const nextTarget = () => ({ ...target, videoId: next.videoId, season: next.season, episode: next.episode, next: null });
+  /** Posledné štyri minúty: nájdi zdroje ďalšej časti, aby na seba nadväzovali bez čakania. */
+  function prepareNext(rest) {
+    if (!next || !wantsNext || rest > 240 || prepared === next.videoId) return;
+    prepared = next.videoId;
+    sources.searchFor(nextTarget());
+  }
   function offerNext(rest) {
     if (!next || !wantsNext || rest > 40 || rest < 1) { if (nextCard && rest > 45) { nextCard.remove(); nextCard = null; } return; }
     if (nextCard) return;
-    nextCard = h('div.nextcard', {}, h('b', {}, `Ďalšia časť ${nextName()}`), h('div.inline', {}, btn('Pustiť teraz', 'play', () => playNext(false), 'main'), btn('Dopozerať', 'close', () => { wantsNext = false; nextCard.remove(); nextCard = null; })));
+    nextCard = h('div.nextcard', {}, h('b', {}, `Ďalšia časť ${nextName()}`), h('span.dim', {}, 'Spustí sa po skončení tejto časti'), h('div.inline', {}, btn('Pustiť hneď', 'play', () => playNext(false), 'main'), btn('Nepúšťať', 'close', () => { wantsNext = false; nextCard.remove(); nextCard = null; })));
     el.append(nextCard);
   }
   function playNext(isAutomatic) {
     if (!next) return;
-    if (isAutomatic && count >= 3) {
-      nextCard?.remove(); nextCard = null; wantsNext = false;
-      wake(); say(null);
-      wait.hidden = false; wait.classList.add('asks');
-      wait.replaceChildren(h('p', {}, 'Stále pozeráte?'), h('p.dim', {}, `${fullTitle(target)} · ďalšia časť ${nextName()}`), h('div.inline', { style: 'pointer-events:auto' }, btn('Pokračovať', 'play', () => { count = 0; playNext(false); }, 'main'), btn('Skončiť', 'close', back)));
-      return;
-    }
+    clearInterval(countdown);
     save();
-    replace('player', { target: { ...target, videoId: next.videoId, season: next.season, episode: next.episode, next: null }, automatic: isAutomatic ? count + 1 : 0 });
+    replace('player', { target: nextTarget(), automatic: isAutomatic ? count + 1 : 0 });
+  }
+  /** Koniec časti: cez obraz otázka alebo odpočet s dvoma tlačidlami. */
+  function cover(main, ...content) {
+    nextCard?.remove(); nextCard = null; wantsNext = false;
+    if (panel) closePanel();
+    wake(); say(null);
+    confirm = main;
+    wait.hidden = false; wait.classList.add('asks', 'end');
+    wait.replaceChildren(...content);
+  }
+  function askStill() {
+    cover(() => playNext(false), h('p', {}, 'Stále pozeráte?'), h('p.dim', {}, `${fullTitle(target)} · ďalšia časť ${nextName()}`),
+      h('div.inline', { style: 'pointer-events:auto' }, btn('Pokračovať', 'play', () => playNext(false), 'main'), btn('Skončiť', 'close', back)));
+  }
+  function countDown() {
+    // Pri krátkej časti alebo po skoku na koniec sa zdroje ešte hľadať nemuseli.
+    prepareNext(0);
+    let seconds = 5;
+    const ring = h('div.count', { role: 'timer' }, String(seconds));
+    cover(() => playNext(false), h('p.dim', {}, 'Ďalšia časť'), h('p', {}, fullTitle(nextTarget())), ring,
+      h('div.inline', { style: 'pointer-events:auto' }, btn('Pustiť hneď', 'play', () => playNext(false), 'main'), btn('Zastaviť', 'stop', back)));
+    countdown = setInterval(() => {
+      // V odloženej appke odpočet počká, inak by sa ďalšia časť spustila na pozadí.
+      if (document.visibilityState === 'hidden') return;
+      seconds--;
+      ring.textContent = seconds; ring.style.setProperty('--part', seconds * 20 + '%');
+      if (!seconds) playNext(true);
+    }, 1000);
   }
   video.addEventListener('ended', () => {
     if (!hasStarted) return;
     // Neúplný súbor alebo výpadok na konci: dopozeraný je len ten, ktorý naozaj dohral.
     store.record(target, length(), length(), sources.hintOf(current), next);
-    if (next && wantsNext) playNext(true); else back();
+    if (!next || !wantsNext) back(); else if (count >= 3) askStill(); else countDown();
   });
 
   // MARK: Titulky
@@ -272,7 +304,7 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0 }, scree
 
   screen.first = () => isIdle() ? null : wait.querySelector('button') ?? play;
   screen.onback = () => { if (panel) { closePanel(); return true; } if (nextCard) { wantsNext = false; nextCard.remove(); nextCard = null; return true; } return false; };
-  const keys = { MediaPlayPause: toggle, MediaPlay: () => video.play().catch(() => {}), MediaPause: () => video.pause(), MediaStop: back, MediaRewind: () => jump(-10), MediaFastForward: () => jump(10), ' ': toggle };
+  const keys = { MediaPlayPause: toggle, MediaPlay: () => confirm ? confirm() : video.play().catch(() => {}), MediaPause: () => video.pause(), MediaStop: back, MediaRewind: () => jump(-10), MediaFastForward: () => jump(10), ' ': toggle };
   // Číselné kódy pre televízory, ktoré tlačidlám nedávajú mená.
   const codes = { 415: 'MediaPlay', 19: 'MediaPause', 413: 'MediaStop', 412: 'MediaRewind', 417: 'MediaFastForward', 10252: 'MediaPlayPause' };
   const onKey = e => {
@@ -288,7 +320,7 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0 }, scree
   if ('mediaSession' in navigator) {
     try {
       navigator.mediaSession.metadata = new MediaMetadata({ title: fullTitle(target), artwork: target.poster ? [{ src: target.poster }] : [] });
-      for (const [a, f] of [['play', () => video.play()], ['pause', () => video.pause()], ['seekbackward', () => jump(-10)], ['seekforward', () => jump(10)], ['nexttrack', () => playNext(false)]]) navigator.mediaSession.setActionHandler(a, f);
+      for (const [a, f] of [['play', () => confirm ? confirm() : video.play()], ['pause', () => video.pause()], ['seekbackward', () => jump(-10)], ['seekforward', () => jump(10)], ['nexttrack', () => playNext(false)]]) navigator.mediaSession.setActionHandler(a, f);
     } catch { /* prehliadač ich nepozná */ }
   }
 
@@ -309,7 +341,7 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0 }, scree
     isGone = true;
     stop?.();
     [startTimer, stallTimer, idleTimer].forEach(clearTimeout);
-    clearInterval(ticker);
+    clearInterval(ticker); clearInterval(countdown);
     removeEventListener('keydown', onKey, true); removeEventListener('mouseup', drop); removeEventListener('pagehide', save);
     document.removeEventListener('visibilitychange', onHide);
     current = null;

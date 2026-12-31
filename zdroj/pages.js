@@ -4,6 +4,7 @@ import * as store from './store.js';
 import * as addons from './addons.js';
 import * as tmdb from './tmdb.js';
 import * as transfer from './transfer.js';
+import * as speed from './speed.js';
 import { plural } from './rules.js';
 import { open, errorText } from './home.js';
 
@@ -166,6 +167,8 @@ define('settings', (el, _, screen) => {
       heading('TMDB (objavovanie, hľadanie a slovenské popisy)'),
       store.tmdbKey() ? h('div.inline', {}, icon('check'), 'Kľúč je uložený v tomto zariadení.', btn('Odstrániť kľúč', 'close', () => store.setTmdbKey(''), 'danger'))
         : h('div.inline', {}, key, btn('Uložiť kľúč', 'check', () => { if (key.value.trim()) { store.setTmdbKey(key.value); key.value = ''; } })),
+      heading('Rýchlosť pripojenia'),
+      h('div.inline', {}, btn('Zmerať rýchlosť', 'bolt', () => go('speed')), h('span.dim', {}, store.speed() ? speed.isOld(store.speed()) ? 'Meranie je staršie ako mesiac, treba ho zopakovať.' : 'Filmy sa vyberajú podľa merania.' : 'Kino potom vyberie súbory, ktoré sa nebudú sekať.')),
       heading('Veľkosť titulkov'),
       h('div.inline', {}, SIZES.map(([name], i) => h('button.chip', { class: s.subtitles === i ? 'on' : '', onclick: () => store.setSetting('subtitles', i) }, name))),
       !isApp() && heading('Prehrávanie na celej obrazovke'),
@@ -176,6 +179,34 @@ define('settings', (el, _, screen) => {
   };
   url.addEventListener('keydown', e => e.key === 'Enter' && add());
   screen.cleanup(store.onChange(w => w !== 'progress' && draw()));
+  draw();
+});
+
+// MARK: Skúška rýchlosti
+
+define('speed', (el, _, screen) => {
+  const { body } = page(el, 'Rýchlosť pripojenia');
+  let job = null, isGone = false;
+  screen.cleanup(() => { isGone = true; job?.abort(); });
+  const date = t => { const d = new Date(t); return `Zmerané ${d.getDate()}. ${d.getMonth() + 1}.`; };
+  const line = r => h('div.line', {}, icon(r.speed ? 'check' : 'close'), h('div', {}, h('b', {}, r.name), h('span.sub', {}, r.note ?? speed.meaning(r.speed))), r.speed && h('b', {}, speed.format(r.speed)));
+  function draw(step, rows) {
+    const s = store.speed(), shown = rows ?? Object.entries(s?.sources ?? {}).map(([name, v]) => ({ name, speed: v }));
+    body.replaceChildren(...[
+      step ? h('div.inline', {}, spinner(step), btn('Zastaviť', 'close', () => job.abort())) : btn(shown.length ? 'Zmerať znova' : 'Zmerať', 'bolt', start, 'main'),
+      !step && !shown.length && h('p.dim', {}, 'Kino stiahne z každého zdroja kúsok skúšobného filmu, najviac 60 MB. Potom vyberá také veľké súbory, aby sa film nesekal.'),
+      shown.length > 0 && !step && !!s && heading(date(s.date)),
+      shown.length > 0 && h('div.lines', { style: step ? 'margin-top:.3rem' : '' }, shown.map(line)),
+      !step && !!s && h('p.dim.tiny', { style: 'margin-top:.3rem' }, speed.isOld(s) ? 'Meranie je staršie ako mesiac a už sa nepoužíva.' : 'Priveľké súbory ostávajú v zozname zdrojov, len sa nepúšťajú samy. Na inom internete zmerajte rýchlosť znova.'),
+      !step && !!s && h('p', { style: 'margin-top:.2rem' }, btn('Vymazať meranie', 'close', () => { store.setSpeed(null); draw(); }, 'danger')),
+    ].filter(x => x instanceof Element));
+  }
+  async function start() {
+    if (!addons.sourceAddons().length) { toast('Najprv pridajte addon so zdrojmi.'); return; }
+    job = new AbortController();
+    const rows = await speed.run((step, r) => { if (!isGone) draw(step, r); }, job.signal);
+    if (!isGone) draw(null, rows);
+  }
   draw();
 });
 

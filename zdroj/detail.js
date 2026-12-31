@@ -195,7 +195,7 @@ define('sources', (el, { target, fromStart, note }, screen) => {
   const isSeries = target.type === 'series', kind = isSeries ? 'časti a seriály' : 'filmy';
   const line = s => h('button.line', { onclick: () => go('player', { target, fromStart, source: s }) },
     h('div.badge', { class: s.lang === LANG.unknown ? 'none' : '' }, langBadge(s.lang) ?? '?'),
-    h('div', {}, h('b', { class: s.cinema || s.risk ? 'orange' : '' }, sources.summary(s) + (s.risk === 1 ? ' · možno bez zvuku' : s.risk === 2 ? ' · projektor ho asi neprehrá' : '')), h('span.sub', {}, s.text)), h('span.dim.tiny', {}, s.addon));
+    h('div', {}, h('b', { class: s.cinema || s.risk || s.isHeavy ? 'orange' : '' }, sources.summary(s) + (s.risk === 1 ? ' · možno bez zvuku' : s.risk === 2 ? ' · projektor ho asi neprehrá' : '') + (s.isHeavy ? ' · môže sa sekať' : '')), h('span.sub', {}, s.text)), h('span.dim.tiny', {}, s.addon));
   const group = (title, items, text) => items.length ? [h('h2', {}, title), text && h('p.dim', {}, text), h('div.lines', {}, items.map(line))] : [];
 
   function draw(s) {

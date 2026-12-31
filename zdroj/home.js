@@ -242,7 +242,7 @@ define('home', (el, _, screen) => {
   }
 
   screen.cleanup(store.onChange(what => {
-    if (what === 'settings') return;
+    if (what === 'settings' || what === 'speed') return;
     if (what === 'addons') pages.clear();
     dirty = true;
     if (!el.inert) setTimeout(() => dirty && draw());

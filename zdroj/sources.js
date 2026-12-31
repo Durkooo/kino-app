@@ -3,6 +3,7 @@
 import * as store from './store.js';
 import * as addons from './addons.js';
 import * as tmdb from './tmdb.js';
+import * as speed from './speed.js';
 import { MATCH } from './match.js';
 import { LANG, Q, langBadge, classify, classifyTrack, subtitleLanguages, detectQuality, estimateQuality, qualityLabel, formatSize, sizeIn, isTooBig,
          fromCinema, audioFormat, playRisk, lines, plural } from './rules.js';
@@ -16,8 +17,9 @@ const lastPart = url => { try { return decodeURIComponent(new URL(url).pathname.
 const number = x => { const n = typeof x === 'string' ? parseFloat(x) : x; return Number.isFinite(n) ? n : null; };
 
 /** groups = [{ addon, streams }]; title = TitleMatcher, alebo null, keď všetky zdroje patria k titulu.
- *  Poradie: SK, CZ, EN, neoznačené; potom istota prehratia a kvalita. Skryje sa iný jazyk, torrenty, 4K a súbory od 20 GB. */
-export function rank(groups, title = null) {
+ *  Poradie: SK, CZ, EN, neoznačené; potom istota prehratia, plynulosť na nameranom pripojení (speeds) a kvalita.
+ *  Skryje sa iný jazyk, torrenty, 4K a súbory od 20 GB. */
+export function rank(groups, title = null, speeds = null) {
   const out = { items: [], unsure: [], others: [], hiddenSD: [], cannot: [], isSeries: title?.isSeries ?? false, otherLanguage: 0, unsupported: 0, tooBig: 0 };
   const all = [];
   let n = 0;
@@ -37,11 +39,12 @@ export function rank(groups, title = null) {
     // Stránka nevie k videu pridať vlastné hlavičky.
     if (Object.keys(s.behaviorHints?.proxyHeaders?.request ?? {}).length) risk = Math.max(risk, 1);
     all.push({ n, id: `${g.addon.manifest.id}#${i}`, addon: g.addon.manifest.name, url: s.url, lang, quality, isEstimate: quality !== stated, match, size,
-               audio: audioFormat(parts), subtitles: subtitleLanguages(parts), cinema: fromCinema(parts), risk, filename: name ?? lastPart(s.url),
+               audio: audioFormat(parts), subtitles: subtitleLanguages(parts), cinema: fromCinema(parts), risk, isHeavy: speed.isHeavy(speeds, size, g.addon.manifest.name, out.isSeries), filename: name ?? lastPart(s.url),
                label: String(s.behaviorHints?.filename ?? s.title ?? s.name ?? '').slice(0, 120),
                text: lines([s.title, s.description, s.behaviorHints?.filename, s.name].find(x => typeof x === 'string' && x.trim()) ?? '').map(l => l.trim()).filter(Boolean).join(' · ') });
   });
-  const order = l => [...l].sort((a, b) => a.lang - b.lang || a.risk - b.risk || b.quality - a.quality || a.isEstimate - b.isEstimate || a.n - b.n);
+  // Keď sa nestíha žiadny, najmenej sa seká ten najmenší.
+  const order = l => [...l].sort((a, b) => a.lang - b.lang || a.risk - b.risk || a.isHeavy - b.isHeavy || a.isHeavy && a.size - b.size || b.quality - a.quality || a.isEstimate - b.isEstimate || a.n - b.n);
   out.cannot = order(all.filter(s => s.risk === 2 && s.match !== MATCH.other));
   const can = all.filter(s => s.risk < 2), better = [];
   out.others = order(can.filter(s => s.match === MATCH.other));
@@ -67,9 +70,9 @@ function best(r, hint) {
   let items = r.items.filter(s => !s.cinema);
   if (!items.length && r.isSeries) items = r.unsure.filter(s => !s.cinema);
   if (!hint) return [items[0] ?? null, 0];
-  let found = [null, -1];
+  let found = [null, -Infinity];
   for (const s of items) {
-    const n = (s.lang === hint.lang ? 8 : 0) + (s.addon === hint.addon ? 4 : 0) + (s.quality === hint.quality ? 2 : 0) - s.risk;
+    const n = (s.lang === hint.lang ? 8 : 0) + (s.addon === hint.addon ? 4 : 0) + (s.quality === hint.quality ? 2 : 0) - s.risk - (s.isHeavy ? 7 : 0);
     if (n > found[1]) found = [s, n];
   }
   return found;
@@ -132,7 +135,7 @@ class SourceSearch {
     const compares = list.length && ['movie', 'series'].includes(target.type);
     // Kým neodpovie TMDB, súbory sa porovnávajú len s názvom z addonu.
     let title = compares ? tmdb.basicMatcher(target) : null;
-    const update = () => { this.streams = rank(groups.filter(Boolean), title); this.notes = notes.filter(Boolean); this.#changed(); };
+    const update = () => { this.streams = rank(groups.filter(Boolean), title, speed.current()); this.notes = notes.filter(Boolean); this.#changed(); };
     const late = setTimeout(() => { this.isLate = true; this.#changed(); }, 6000);
     const known = tmdb.info({ id: target.metaId, type: target.type, name: target.name }), links = tmdb.linksOf(target);
     await Promise.all([
@@ -157,7 +160,7 @@ const searches = new Map();
 /** Hľadanie začne už detail a „Prehrať“ sa k nemu len pridá. */
 export function searchFor(target, fresh = false) {
   for (const [k, s] of searches) if (!s.isUsable) searches.delete(k);
-  const key = [target.videoId, target.name, target.year, ...store.addons().map(a => a.url)].join('|');
+  const key = [target.videoId, target.name, target.year, store.speed()?.date, ...store.addons().map(a => a.url)].join('|');
   if (fresh || !searches.has(key)) searches.set(key, new SourceSearch(target));
   return searches.get(key);
 }

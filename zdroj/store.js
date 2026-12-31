@@ -42,6 +42,9 @@ export const tmdbKey = () => read('tmdb', '');
 export const setTmdbKey = v => { write('tmdb', v.trim()); changed('tmdb'); };
 export const settings = () => ({ subtitles: 2, fullscreen: true, ...read('settings', {}) });
 export const setSetting = (k, v) => { write('settings', { ...settings(), [k]: v }); changed('settings'); };
+/** Nameraná rýchlosť zdrojov: { date, sources: { názov addonu: bity za sekundu } } */
+export const speed = () => read('speed', null);
+export const setSpeed = v => { if (v) write('speed', v); else forget('speed'); changed('speed'); };
 export const searches = () => read('searches', []);
 export const rememberSearch = q => write('searches', [q, ...searches().filter(x => x.toLowerCase() !== q.toLowerCase())].slice(0, 10));
 

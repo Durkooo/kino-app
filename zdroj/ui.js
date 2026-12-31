@@ -21,6 +21,7 @@ export function h(tag, props = {}, ...children) {
 }
 
 const PATHS = {
+  stop: 'M5.500 5.500h13v13h-13z', bolt: 'M13.500 2 4.500 13.500h6L9.500 22l9.500-12.500h-6.500z',
   play: 'M7 4.5v15l12.5-7.5z', pause: 'M6 4.5h4.2v15H6zm7.8 0H18v15h-4.2z', back: 'M15.6 4.4 8 12l7.6 7.6-1.8 1.8L4.4 12l9.4-9.4z', next: 'M8.4 4.4 16 12l-7.6 7.6 1.8 1.8 9.4-9.4-9.4-9.4z',
   up: 'M4.4 15.6 12 8l7.6 7.6 1.8-1.8L12 4.4l-9.4 9.4z', down: 'M4.4 8.4 12 16l7.6-7.6 1.8 1.8L12 19.6l-9.4-9.4z', star: 'm12 2.6 2.9 6.2 6.7.8-5 4.6 1.4 6.7-6-3.4-6 3.4 1.400-6.700-5-4.600 6.700-.8z',
   search: 'M10.500 3a7.500 7.500 0 0 1 5.900 12.100l5 5-1.900 1.900-5-5A7.500 7.500 0 1 1 10.500 3zm0 2.700a4.800 4.800 0 1 0 0 9.600 4.800 4.800 0 0 0 0-9.600z',
@@ -254,7 +255,7 @@ export function setKeys(v) {
 }
 addEventListener('mousemove', e => { if (isKeys && !isApp() && Math.abs(e.movementX) + Math.abs(e.movementY) > 2) setKeys(false); });
 
-const root = () => document.querySelector('.ask') ?? document.querySelector('.panel') ?? document.querySelector('.nextcard') ?? current()?.el;
+const root = () => document.querySelector('.ask') ?? document.querySelector('.panel') ?? document.querySelector('.pwait.asks') ?? document.querySelector('.nextcard') ?? current()?.el;
 const usable = el => [...el.querySelectorAll('button, input, [tabindex="0"]')].filter(b => !b.disabled && b.tabIndex >= 0 && b.offsetParent !== null && !b.closest('[inert], .tools'));
 const focused = el => { const a = document.activeElement; return a && a !== document.body && el?.contains(a) && a.offsetParent !== null ? a : null; };
 export const focus = b => { b.focus({ preventScroll: true }); reveal(b); };
