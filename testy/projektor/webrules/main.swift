@@ -51,4 +51,25 @@ let d = try! JSONSerialization.data(withJSONObject: ["files": out, "judged": jud
 try! d.write(to: URL(fileURLWithPath: dir + "/swift.json"))
 print("ok", files.count, films.count)
 
+// Poradie zdrojov s nameranou rýchlosťou aj bez nej: náhodné, ale stále rovnaké zoznamy.
+var seed: UInt64 = 7
+func random(_ n: Int) -> Int { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Int((seed >> 33) % UInt64(n)) }
+struct Case: Encodable { let groups: [[[String]]]; let speeds: [String: Double]?; let series: Bool; let hint: [String]?; let items: [String]; let sd: [String]; let pick: String; let close: Bool }
+let langs = ["SK dabing", "CZ dabing", "EN", ""], kinds = ["1080p", "720p", "480p", "", "CAM"]
+var cases: [Case] = []
+for c in 0..<400 {
+  let series = c % 4 == 3, tag = series ? "Serial S01E02" : "Film 2020"
+  let groups: [[[String]]] = (0..<3).map { g in (0..<random(7)).map { i in ["\(tag) \(langs[random(4)]) \(kinds[random(5)]) \(g)\(i).mkv", String((random(180) + 2) * (series ? 20_000_000 : 100_000_000))] } }
+  let speeds: [String: Double]? = c % 5 == 0 ? nil : Dictionary(uniqueKeysWithValues: (0..<3).filter { _ in random(4) > 0 }.map { ("A\($0)", Double(random(40) + 1) * 1e6) })
+  let list = groups.enumerated().map { g, files in StreamGroup(addon: InstalledAddon(manifestURL: URL(string: "http://x/\(g)")!, manifest: try! JSONDecoder().decode(AddonManifest.self, from: Data(#"{"id":"a\#(g)","name":"A\#(g)","version":"1","resources":["stream"],"types":["movie","series"],"catalogs":[]}"#.utf8))),
+    streams: files.map { f in try! JSONDecoder().decode(StreamItem.self, from: Data(#"{"url":"http://x/v.mkv","behaviorHints":{"filename":"\#(f[0])","videoSize":\#(f[1])}}"#.utf8)) }) }
+  let t = series ? TitleMatcher(wanted: KnownTitle(names: ["Serial"], years: [2020], votes: 1, parts: [], season: 1), others: [], isSeries: true, season: 1, episode: 2, runtime: nil) : TitleMatcher(wanted: KnownTitle(names: ["Film"], years: [2020], votes: 1, parts: [], season: nil), others: [], isSeries: false, season: nil, episode: nil, runtime: nil)
+  let r = RankedStreams.build(from: list, for: t, speed: speeds.map { ConnectionSpeed(sources: $0) })
+  let h: SourceHint? = c % 3 == 0 ? nil : SourceHint(addon: "A\(random(3))", lang: random(3), quality: [VideoQuality.fullHD, VideoQuality.hd][random(2)], label: "")
+  func name(_ s: RankedStream?) -> String { s.map { ($0.stream.behaviorHints?.filename ?? "") + ($0.isHeavy ? "!" : "") } ?? "" }
+  cases.append(Case(groups: groups, speeds: speeds, series: series, hint: h.map { [$0.addon, String($0.lang), String($0.quality)] }, items: r.items.map(name), sd: r.hiddenSD.map(name), pick: name(r.pick(like: h)), close: r.hasCloseMatch(to: h)))
+}
+try! JSONEncoder().encode(cases).write(to: URL(fileURLWithPath: dir + "/poradie.json"))
+print("poradie", cases.count, "tazkych", cases.flatMap(\.items).filter { $0.hasSuffix("!") }.count, "z", cases.flatMap(\.items).count)
+
 try! JSONEncoder().encode(films).write(to: URL(fileURLWithPath: dir + "/filmy.json"))

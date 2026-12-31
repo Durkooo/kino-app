@@ -181,5 +181,10 @@ func trial() async {
 }
 
 TestDefaults.current = UserDefaults(suiteName: "t22")!; TestDefaults.current.removePersistentDomain(forName: "t22"); TestDefaults.current.set("k", forKey: "tmdbCredential.v1")
-texts(); try await decoding(); await finding(); await accounts(); await trial(); await sync()
+func meter() async {
+  use(account("neobmedzene")); let c = try? await FastShare.meterConfiguration(); check("skuska rychlosti: prihlasenie ide so suborom", c?.httpCookieStorage?.cookies?.contains { $0.name == "FASTSHARE" && $0.value == "abc123" } == true)
+  use(account("kredit")); do { _ = try await FastShare.meterConfiguration(); check("kredit sa meranim nemina", false) } catch { let t = (error as? FastShare.Problem)?.sentence ?? "-"; check("kredit sa meranim nemina: \(t)", t.contains("míňal by sa kredit")) }
+  use(nil); do { _ = try await FastShare.meterConfiguration(); check("bez uctu", false) } catch { check("bez uctu", (error as? FastShare.Problem) == .signedOut) }
+}
+texts(); try await decoding(); await finding(); await accounts(); await meter(); await trial(); await sync()
 print(bad == 0 ? "VSETKO OK" : "CHYBY: \(bad)"); exit(bad == 0 ? 0 : 1)

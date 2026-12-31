@@ -6,7 +6,7 @@ exports.run = async (name, size, f, opt = {}) => {
   await M.route(ctx);
   const errors = [], p = await ctx.newPage(); let ok = 0;
   p.on('pageerror', e => errors.push('CHYBA ' + e.message + ' ' + (e.stack ?? '').split('\n').slice(1, 3).join(' ')));
-  p.on('console', m => m.type() === 'error' && !/404|ERR_FAILED/.test(m.text()) && errors.push('konzola ' + m.text().slice(0, 220)));
+  p.on('console', m => m.type() === 'error' && !/404|ERR_FAILED/.test(m.text()) && !opt.expected?.test(m.text()) && errors.push('konzola ' + m.text().slice(0, 220)));
   const now = Date.now(), one = (i, tv, pos, x) => ({ metaId: M.imdb(i, tv), type: tv ? 'series' : 'movie', name: M.film(i, tv).original_title ?? M.film(i, tv).original_name, poster: null, videoId: M.imdb(i, tv) + (tv ? ':1:3' : ''), season: tv ? 1 : null, episode: tv ? 3 : null, position: pos, duration: 7000, updated: now - i * 1000, ...x });
   const pr = opt.progress ?? [one(2, false, 3000), one(4, true, 2000), one(5, true, 6900, { next: { videoId: M.imdb(5, true) + ':1:4', season: 1, episode: 4 } })];
   await p.addInitScript(([a, pr, empty]) => { if (!localStorage['kino.hotovo']) { localStorage['kino.hotovo'] = '1'; if (empty) return; localStorage['kino.addons'] = JSON.stringify(a); localStorage['kino.tmdb'] = '"skusobny"'; localStorage['kino.progress'] = JSON.stringify(pr); } }, [M.ADDONS, Object.fromEntries(pr.map(x => [x.videoId, x])), !!opt.empty]);

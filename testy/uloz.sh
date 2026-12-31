@@ -10,7 +10,7 @@ rm -rf $P/testy; mkdir -p $P/testy
 cp $S/uloz.sh $S/priprava.sh $P/testy/
 # Skúšky Kina pre projektor (vetva web): bez videí, obrázkov a stiahnutých balíkov.
 mkdir -p $P/testy/projektor/webrules
-cp $S/webtest/{vsetko.sh,zaklad.js,makety.js,srv.py,zapecat.py,mriezka.py,ikona.js,navod.js,nazivo.js,titulky.mjs,cisla.mjs,import.mjs} $S/webtest/beh_*.js $P/testy/projektor/
+cp $S/webtest/{vsetko.sh,zaklad.js,makety.js,srv.py,srv_rychlost.py,zapecat.py,mriezka.py,ikona.js,navod.js,nazivo.js,titulky.mjs,cisla.mjs,import.mjs} $S/webtest/beh_*.js $P/testy/projektor/
 cp $S/tc/webrules/{main.swift,porovnaj.mjs,priprav.py} $P/testy/projektor/webrules/
 cd $R; git add -A -N; git diff --binary HEAD > $P/rozpracovane.patch; git rev-parse HEAD > $P/rozpracovane.zaklad; git reset -q
 cd $P

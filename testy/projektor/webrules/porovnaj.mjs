@@ -24,4 +24,13 @@ for (const [key, f] of Object.entries(films)) {
     judged++; got.forEach((g, k) => { n++; if (g !== want.judged[key][i][k]) miss(key + ' ' + ['zhoda', 'zhoda s dĺžkou', 'týka sa'][k], file.name, g, want.judged[key][i][k]); });
   });
 }
+// Poradie zdrojov podľa jazyka, plynulosti a kvality. Sivé zóny prehrateľnosti v názvoch nie sú, tie appka nepozná.
+globalThis.localStorage = { getItem: () => null, setItem() {} };
+const src = await import(W + 'sources.js');
+for (const c of read('poradie.json')) {
+  const groups = c.groups.map((l, g) => ({ addon: { manifest: { id: 'a' + g, name: 'A' + g } }, streams: l.map(([f, size]) => ({ url: 'http://x/v.mkv', behaviorHints: { filename: f, videoSize: +size } })) }));
+  const x = new m.TitleMatcher({ wanted: m.knownTitle({ names: [c.series ? 'Serial' : 'Film'], years: [2020], votes: 1, parts: [], season: c.series ? 1 : undefined }), others: [], isSeries: c.series, season: c.series ? 1 : null, episode: c.series ? 2 : null, runtime: null });
+  const got = src.rank(groups, x, c.speeds ?? null), name = s => s ? s.filename + (s.isHeavy ? '!' : '') : '', hint = c.hint && { addon: c.hint[0], lang: +c.hint[1], quality: +c.hint[2], label: '' };
+  for (const [what, g, w] of [['poradie', got.items.map(name), c.items], ['skryté SD', got.hiddenSD.map(name), c.sd], ['výber', name(src.pick(got, hint)), c.pick], ['zhoda s výberom', src.isCloseMatch(got, hint), c.close]]) { n++; if (JSON.stringify(g) !== JSON.stringify(w)) miss(what, c.hint, g, w); }
+}
 console.log(bad ? `CHYBY ${bad}` : 'VSETKO ok', 'z', n, 'porovnaní;', ((performance.now() - t) / judged * 1000).toFixed(0), 'µs na súbor');

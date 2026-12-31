@@ -22,6 +22,23 @@ a ten ide do TestFlightu. Text `[ci skip]` v správe commitu build nespustí.
 - Do repozitára (je verejný) nikdy kľúče, tokeny, adresy addonov s osobnými parametrami ani odkazy na videá.
 - Robiť len to, čo bolo odsúhlasené; ďalšie nápady najprv ponúknuť.
 
+## Stav: ďalšia časť bez čakania a skúška rýchlosti (31. 12. 2026)
+
+Schválené slovami „Nasad 6,7 ale na 6 daj pred pustenim odpocet 5 sekund s tym ze budu tlacidla pustit hned a zastavit“.
+
+- Commity: `main` „Countdown before the next episode and a connection speed test“, `web` „Next episode without waiting and a connection speed test“.
+  Pri dokončení nebol prístup k repozitáru na GitHube (403/404), preto najprv overiť, či sú nahraté a či prešli oba buildy.
+- Koniec časti → `NextCountdown.swift` (web: `countDown()` v `player.js`): 5 s, „Pustiť hneď“ / „Zastaviť“, Späť = zastaviť, na pozadí odpočet stojí.
+  Kartička v závere už nesľubuje čas, len „Spustí sa po skončení tejto časti“; jej tlačidlo pustí ďalšiu bez odpočtu.
+  „Stále pozeráte?“ a časovač „Po tejto časti“ majú prednosť pred odpočtom. Zdroj ďalšej sa hľadá v posledných štyroch minútach aj na projektore.
+- `ConnectionSpeed.swift`, `SpeedView.swift` (web: `speed.js`, obrazovka `speed`): meria sa každý zdroj zvlášť na skúšobnom filme Matrix, 6 s alebo 60 MB.
+  FastShare len s neobmedzeným účtom. Uložené v zariadení podľa druhu pripojenia (na projektore jedno), platí 30 dní, do iCloudu nejde.
+- Súbor je „ťažký“, keď veľkosť > rýchlosť / 8 × dĺžka / 1,5 (film 2 h, časť 45 min, ak dĺžku nepoznáme). Poradie: jazyk, ľahké pred ťažkými,
+  medzi ťažkými najmenší prvý, potom kvalita. Pri výbere podľa minulého zdroja −7 bodov: jazyk (8) váži viac, addon a kvalita menej. Ručne vybraný súbor platí.
+- Projektor najprv skúsi `fetch`; keď stránka obsah čítať nesmie (CORS), meria, ako rýchlo sa plní zásoba skrytého prehrávača (treba veľkosť z addonu).
+  NEOVERENÉ na skutočnom projektore, či `video.buffered` v Tizene rastie rozumne.
+- Skúšky: `t24` (meranie, poradie), `beh_rychlost.js`, `beh_prehravac.js odpocet`, `webrules` porovnáva aj poradie 400 zoznamov.
+
 ## Stav: Kino pre projektor Samsung (26. 12. 2026)
 
 Schválené používateľom: „Celé Kino na projektore“, addony raz preniesť z iPhonu, bez FastShare a bez spoločnej histórie s iCloudom. Neskôr:
@@ -33,14 +50,14 @@ Schválené používateľom: „Celé Kino na projektore“, addony raz prenies�
   (kontrola SHA-256) a použije pri ďalšom otvorení. Verzia, ktorá nič nenakreslí, sa zahodí. Balík netreba inštalovať znova, len po zmene v `appka/`.
 - Appku spozná `globalThis.tizen` → `body.app` (`isApp()`): šípky od začiatku, klávesnica až po OK, pauza na pozadí, šetrič vypnutý pri filme.
 - Pravidlá (jazyk, kvalita, zhoda názvu) sú prepísané zo Swiftu do `rules.js` a `match.js`. Zmena pravidiel v appke = zmeniť aj tam a spustiť
-  `webrules` (Swift `main.swift` vyrobí výsledky, `porovnaj.mjs` ich porovná; naposledy 236 160 zhodných).
+  `webrules` (Swift `main.swift` vyrobí výsledky, `porovnaj.mjs` ich porovná; naposledy 237 760 zhodných).
 - iPhone (`ProjectorLink.swift`, `ProjectorView.swift`, Nastavenia → Kino na televízore): server na porte 8099, len kým je obrazovka otvorená.
   Číslo = posledné dve časti adresy (192.168.x.y → x·256+y, 172.16–31 od 1 000 000, 10.x od 100 000 000). `/?k=` stránka, `/data?k=` stav.
   Šifrovanie: P-256 ECDH, HKDF-SHA256 (info `kino-prenos-1`), AES-GCM; kontrolné číslo = SHA-256 kľúča, prvé 4 bajty mod 10 000.
 - Na stránke sa prenos vracia cez `#prenos=`, v appke sa pýta priamo cez `fetch`.
 - Inštalácia: SmartThings na iPhone má číselník 123 (na Freestyle ho potvrdzuje projekt freestyle-launcher), v Apps napísať 12345, Developer mode,
   Host PC IP = Mac, úplný reštart, Apps2Samsung (`-macos-arm64.dmg`, GPL, len ako nástroj). Certifikát platí asi rok.
-- Skúšky: `testy/projektor` → `webtest/`, `webrules` → `tc/webrules`; `vsetko.sh` spustí deväť prechodov naraz (asi pol minúty). Treba `web/` vedľa,
+- Skúšky: `testy/projektor` → `webtest/`, `webrules` → `tc/webrules`; `vsetko.sh` spustí jedenásť prechodov naraz (asi minútu). Treba `web/` vedľa,
   esbuild 0.25 v `webtest/stavba` a vlastné umelé videá v `webtest/kratke` (`film.mp4`, `film.mkv`, `kratky.mkv` cez ffmpeg testsrc, `chyba.mkv` = odpad).
 - Skutočné služby: `nazivo.js` (stránka, addony, Domov, detail; `nahrate` = to, čo je na internete) a `titulky.mjs` (treba `NODE_USE_ENV_PROXY=1`).
   Overené 26. 12. 2026: všetky odpovedajú stránke (CORS `*`), Sosáč dá zdroj, titulky SK a CZ majú správnu diakritiku. V prostredí nie sú

@@ -71,6 +71,15 @@ public struct AnyShapeV: Prim { nonisolated init() {} }
 extension Shape { public var body: AnyShapeV { AnyShapeV() }
   nonisolated public func fill<S: ShapeStyle>(_ s: S) -> some View { AnyShapeV() } }
 public protocol InsettableShape: Shape {}
+public struct Angle: Sendable { nonisolated public static func degrees(_ d: Double) -> Angle { Angle() } }
+public struct StubTrimmed: Shape {}
+public enum StubLineCap: Sendable { case butt, round, square }
+public struct StrokeStyle: Sendable { nonisolated public init(lineWidth: CGFloat = 1, lineCap: StubLineCap = .butt) {} }
+extension Shape {
+    nonisolated public func stroke<S: ShapeStyle>(_ s: S, lineWidth: CGFloat = 1) -> some View { AnyShapeV() }
+    nonisolated public func stroke<S: ShapeStyle>(_ s: S, style: StrokeStyle) -> some View { AnyShapeV() }
+    nonisolated public func trim(from: CGFloat = 0, to: CGFloat = 1) -> some Shape { StubTrimmed() }
+}
 extension InsettableShape { nonisolated public func strokeBorder<S: ShapeStyle>(_ s: S, lineWidth: CGFloat = 1) -> some View { AnyShapeV() } }
 public struct Rectangle: InsettableShape { nonisolated public init() {} }
 public struct Circle: InsettableShape { nonisolated public init() {} }
@@ -86,7 +95,7 @@ public enum Axis { case horizontal, vertical; public struct Set: OptionSet, Send
 public enum TextAlignment { case leading, center, trailing }
 public enum ContentMode { case fill, fit }
 public struct AnyTransition { public static func move(edge: Edge) -> Self { Self() }; public static var opacity: Self { Self() } }
-public struct Animation: Equatable, Sendable { public static func easeOut(duration: Double) -> Self { Self() }; public static func easeInOut(duration: Double) -> Self { Self() }
+public struct Animation: Equatable, Sendable { public static func linear(duration: Double) -> Self { Self() }; public static func easeOut(duration: Double) -> Self { Self() }; public static func easeInOut(duration: Double) -> Self { Self() }
   public func repeatForever(autoreverses: Bool = true) -> Self { self }; public static var `default`: Self { Self() } }
 @discardableResult public func withAnimation<R>(_ a: Animation? = .default, _ b: () throws -> R) rethrows -> R { try b() }
 public struct Font: Hashable, Sendable { public static let largeTitle = Font(), title = Font(), title2 = Font(), title3 = Font(), headline = Font(), body = Font(), callout = Font(), footnote = Font(), caption = Font(), caption2 = Font(), subheadline = Font()
@@ -119,7 +128,7 @@ public struct LazyVGrid<C: View>: Prim { nonisolated public init(columns: [GridI
 public struct ScrollView<C: View>: Prim { nonisolated public init(_ a: Axis.Set = .vertical, showsIndicators: Bool = true, @ViewBuilder content: () -> C) {} }
 public struct ViewThatFits<C: View>: Prim { nonisolated public init(in a: Axis.Set = [.horizontal, .vertical], @ViewBuilder content: () -> C) {} }
 public struct Group<C: View>: Prim { nonisolated public init(@ViewBuilder content: () -> C) {} }
-public struct Section<C: View>: Prim { nonisolated public init<X: StringProtocol>(_ s: X, @ViewBuilder content: () -> C) {}; nonisolated public init(@ViewBuilder content: () -> C) {} }
+public struct Section<C: View>: Prim { nonisolated public init<X: StringProtocol>(_ s: X, @ViewBuilder content: () -> C) {}; nonisolated public init(@ViewBuilder content: () -> C) {}; nonisolated public init<F: View>(@ViewBuilder content: () -> C, @ViewBuilder footer: () -> F) {} }
 public struct List<C: View>: Prim { nonisolated public init(@ViewBuilder content: () -> C) {} }
 public struct NavigationStack<C: View>: Prim { nonisolated public init(@ViewBuilder root: () -> C) {}
   nonisolated public init<D: MutableCollection & RandomAccessCollection & RangeReplaceableCollection>(path: Binding<D>, @ViewBuilder root: () -> C) where D.Element: Hashable {} }

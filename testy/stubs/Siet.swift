@@ -11,3 +11,5 @@ extension URLSession {
         return r
     }
 }
+// Druh pripojenia v skúškach určuje skúška sama (Network na Linuxe nie je).
+extension ConnectionSpeed.Link { nonisolated(unsafe) static var test: ConnectionSpeed.Link?; static var current: ConnectionSpeed.Link? { test } }
