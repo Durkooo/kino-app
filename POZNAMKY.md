@@ -13,7 +13,7 @@ a ten ide do TestFlightu. Text `[ci skip]` v správe commitu build nespustí.
    potom `./all.sh` (všetko, asi minútu). `./check.sh` = typová kontrola iOS aj tvOS proti vlastným náhradám SwiftUI,
    `./bt.sh <test> <zdroje…>` = jeden test. Skutočný Xcode ani zariadenia tu nie sú.
 4. Priebežné uloženie: `uloz.sh "čo sa zmenilo"`.
-5. Stav buildu: `gh api repos/BimboDurko/kino-app/commits/<sha>/check-runs`. Nový push zruší bežiaci build.
+5. Stav buildu: `gh api repos/Durkooo/kino-app/commits/<sha>/check-runs`. Nový push zruší bežiaci build.
 
 ## Pravidlá
 
@@ -27,11 +27,9 @@ a ten ide do TestFlightu. Text `[ci skip]` v správe commitu build nespustí.
 Schválené slovami „Nasad 6,7 ale na 6 daj pred pustenim odpocet 5 sekund s tym ze budu tlacidla pustit hned a zastavit“.
 
 - Commity: `main` „Countdown before the next episode and a connection speed test“, `web` „Next episode without waiting and a connection speed test“.
-  Pri dokončení nebol prístup k repozitáru na GitHube (403/404), preto najprv overiť, či sú nahraté a či prešli oba buildy.
-- Repozitár je od 31. 12. 2026 na adrese `BimboDurko/kino-app` (predtým `Durkooo/kino-app`). Stránka pre projektor sa tým presunula na
-  `https://bimbodurko.github.io/kino-app/`; adresa je v `ProjectorLink.swift`, `appka/start.js` a v návode. Balík nainštalovaný skôr hľadá nové
-  verzie na starej adrese, treba ho nainštalovať znova. Účet `Durkooo` existuje ďalej, repozitár sa len presunul do iného účtu.
-  Ak sa vráti do `Durkooo`, treba vziať späť commity „Follow … to its new address“ na `main` aj `web`.
+- 31. 12. 2026 bol repozitár chvíľu presunutý do účtu `BimboDurko` a hneď sa vrátil do `Durkooo`. Kód sa pri tom nezmenil. Po návrate je
+  súkromný a bez Pages, preto stránka pre projektor, návod ani aktualizácie appky v projektore nefungujú, kým nebude znova verejný
+  (Settings → General → Change visibility, potom Settings → Pages → vetva `web`, priečinok `/`).
 - Koniec časti → `NextCountdown.swift` (web: `countDown()` v `player.js`): 5 s, „Pustiť hneď“ / „Zastaviť“, Späť = zastaviť, na pozadí odpočet stojí.
   Kartička v závere už nesľubuje čas, len „Spustí sa po skončení tejto časti“; jej tlačidlo pustí ďalšiu bez odpočtu.
   „Stále pozeráte?“ a časovač „Po tejto časti“ majú prednosť pred odpočtom. Zdroj ďalšej sa hľadá v posledných štyroch minútach aj na projektore.
@@ -48,7 +46,7 @@ Schválené slovami „Nasad 6,7 ale na 6 daj pred pustenim odpocet 5 sekund s t
 Schválené používateľom: „Celé Kino na projektore“, addony raz preniesť z iPhonu, bez FastShare a bez spoločnej histórie s iCloudom. Neskôr:
 „Bude sa to dať stiahnuť ako appka?“ a „Mám MacBook Air s M1“ → appka sa inštaluje z Macu. Projektor: Freestyle 2, Tizen 9.0 (Chrome 120).
 
-- Vetva `web` = verejná stránka `https://bimbodurko.github.io/kino-app/` (GitHub Pages, vyrovnávacia pamäť asi 10 minút). `zdroj/` moduly,
+- Vetva `web` = verejná stránka `https://durkooo.github.io/kino-app/` (GitHub Pages, vyrovnávacia pamäť asi 10 minút). `zdroj/` moduly,
   `zostav.sh <esbuild>` zloží `kino.js`, `verzia.json`, `kino.wgt`; nahrávať vždy spolu. `navod/` = návod pre Mac, `test/` = pôvodná skúšobná stránka.
 - `kino.wgt` obsahuje `start.js`: hneď spustí poslednú stiahnutú verziu (localStorage `kino-verzia`) alebo tú z balíka, novšiu stiahne na pozadí
   (kontrola SHA-256) a použije pri ďalšom otvorení. Verzia, ktorá nič nenakreslí, sa zahodí. Balík netreba inštalovať znova, len po zmene v `appka/`.
@@ -96,7 +94,7 @@ Swifte sa nepoužije nič); bez výslovného súhlasu nezačínať. Zistené:
 - Pôvodne bez počítača („musí to ísť z prehliadača“), neskôr sa ukázal MacBook Air M1. Skúšobná stránka vo vetve `web`
   (`test/index.html` + šesť umelých videí), ktorá v prehliadači televízora zistí formáty, zvuk, prepnutie dabingu, titulky, ovládač, celú
   obrazovku, plynulosť a pamäť. Stránku musí zapnúť používateľ: Settings → Pages → Deploy from a branch → `web` / root (cez API to odtiaľto
-  nejde, účet Vercel nie je sprístupnený). Adresa potom `https://bimbodurko.github.io/kino-app/`.
+  nejde, účet Vercel nie je sprístupnený). Adresa potom `https://durkooo.github.io/kino-app/`.
 - Posledný riadok výsledku: `číslo:canPlayType/ms do štartu/ms pretočenia/počet zvukových stôp/chyba`.
 - VÝSLEDOK (26. 12. 2026, Tizen 9.0, prehliadač Samsung 8.0 = Chrome 120): hrá MP4 H.264+AAC, MKV H.264+AC3 aj MKV HEVC 10 bit+E-AC3 vrátane
   pretáčania (štart okolo 1 s, `canPlayType` pri MKV pritom hlási „nie“, nespoliehať sa naň). Nehrá DTS a AVI (chyba 4). `audioTracks` má dĺžku 0,
