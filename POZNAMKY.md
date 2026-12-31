@@ -30,6 +30,7 @@ Schválené slovami „Nasad 6,7 ale na 6 daj pred pustenim odpocet 5 sekund s t
 - 31. 12. 2026 bol repozitár chvíľu presunutý do účtu `BimboDurko` a hneď sa vrátil do `Durkooo`. Kód sa pri tom nezmenil. Po návrate je
   súkromný a bez Pages, preto stránka pre projektor, návod ani aktualizácie appky v projektore nefungujú, kým nebude znova verejný
   (Settings → General → Change visibility, potom Settings → Pages → vetva `web`, priečinok `/`).
+- Nahraté 31. 12. 2026: `main` `4037feb` (oba archívy, iOS aj tvOS, v poriadku), `web` `1a5b178`.
 - Koniec časti → `NextCountdown.swift` (web: `countDown()` v `player.js`): 5 s, „Pustiť hneď“ / „Zastaviť“, Späť = zastaviť, na pozadí odpočet stojí.
   Kartička v závere už nesľubuje čas, len „Spustí sa po skončení tejto časti“; jej tlačidlo pustí ďalšiu bez odpočtu.
   „Stále pozeráte?“ a časovač „Po tejto časti“ majú prednosť pred odpočtom. Zdroj ďalšej sa hľadá v posledných štyroch minútach aj na projektore.
