@@ -13,6 +13,6 @@ const limit = setTimeout(() => { console.log('čas vypršal'); process.exit(1); 
   }
   // Vymyslený účet: odpoveď musí prísť zo skutočného Webshare priamo do appky spustenej zo súborov.
   await p.evaluate(() => { localStorage['kino.webshare'] = JSON.stringify({ login: 'vymysleny' + Date.now(), key: '0'.repeat(40) }); }); await p.goto('file://' + path.join(__dirname, 'stary/index.html')); await p.waitForTimeout(1500);
-  await p.locator('.btn:has-text("Zadať ručne")').click(); await p.waitForTimeout(4000); const text = await p.locator('.screen:not([inert])').innerText(); console.log('Webshare v Nastaveniach:', /Webshare/.test(text), '| skutočná odpoveď:', /Prihlásenie už neplatí/.test(text));
+  const manual = p.locator('.btn:has-text("Zadať ručne")'); if (await manual.count()) await manual.click(); await p.waitForTimeout(4000); const text = await p.locator('.screen:not([inert])').innerText(); console.log('Webshare v Nastaveniach:', /Webshare/.test(text), '| skutočná odpoveď:', /Prihlásenie už neplatí/.test(text));
   console.log('chyby', errors); await ctx.close(); clearTimeout(limit);
 })();
