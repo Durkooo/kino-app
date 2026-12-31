@@ -5,6 +5,8 @@ import * as addons from './addons.js';
 import * as tmdb from './tmdb.js';
 import * as transfer from './transfer.js';
 import * as speed from './speed.js';
+import * as webshare from './webshare.js';
+import * as sources from './sources.js';
 import { plural } from './rules.js';
 import { open, errorText } from './home.js';
 
@@ -154,8 +156,20 @@ define('settings', (el, _, screen) => {
     problem.textContent = 'Pridávam…';
     try { const a = await addons.install(url.value); url.value = ''; problem.textContent = ''; toast(`${a.manifest.name} je pridaný.`); } catch (e) { problem.textContent = e.message; }
   };
+  // Stav účtu sa zisťuje raz pri otvorení a po prenose, nie pri každom prekreslení.
+  let account = null, state = null;
+  const check = async () => {
+    const mine = account = store.webshare();
+    state = null;
+    if (!mine) return;
+    const r = await webshare.status();
+    if (account !== mine) return;
+    state = r;
+    draw();
+  };
   const draw = () => {
     const s = store.settings();
+    if (store.webshare() !== account) check();
     body.replaceChildren(...[
       btn('Preniesť z iPhonu', 'phone', () => go('transfer'), 'main'),
       heading('Addony'),
@@ -164,6 +178,10 @@ define('settings', (el, _, screen) => {
         btn('Odstrániť', 'close', async () => { if (await ask(`Odstrániť ${a.manifest.name}?`, null, [[true, 'Odstrániť'], [false, 'Nechať']])) store.setAddons(store.addons().filter(x => x.url !== a.url)); }, 'danger')))),
       !store.addons().length ? h('p.dim', {}, 'Zatiaľ žiadne.') : '',
       h('div.inline', { style: 'margin-top:.2rem' }, url, btn('Pridať addon', 'plus', add)), problem,
+      heading('Webshare'),
+      account ? h('div.lines', {}, h('div.line', {}, icon(state?.ok === false ? 'close' : 'check'), h('div', {}, h('b', {}, account.login), h('span.sub', {}, state?.text ?? 'Overujem účet…')),
+        btn('Odhlásiť', 'close', async () => { if (await ask('Odhlásiť Webshare?', 'Odhlási sa len v tomto zariadení.', [[true, 'Odhlásiť'], [false, 'Nechať']])) store.setWebshare(null); }, 'danger')))
+        : h('p.dim', {}, 'Prihláste sa v Kine na iPhone (Nastavenia → Webshare) a potom tu zvoľte Preniesť z iPhonu.'),
       heading('TMDB (objavovanie, hľadanie a slovenské popisy)'),
       store.tmdbKey() ? h('div.inline', {}, icon('check'), 'Kľúč je uložený v tomto zariadení.', btn('Odstrániť kľúč', 'close', () => store.setTmdbKey(''), 'danger'))
         : h('div.inline', {}, key, btn('Uložiť kľúč', 'check', () => { if (key.value.trim()) { store.setTmdbKey(key.value); key.value = ''; } })),
@@ -174,7 +192,7 @@ define('settings', (el, _, screen) => {
       !isApp() && heading('Prehrávanie na celej obrazovke'),
       !isApp() && h('div.inline', {}, [[true, 'Zapnuté'], [false, 'Vypnuté']].map(([v, name]) => h('button.chip', { class: s.fullscreen === v ? 'on' : '', onclick: () => store.setSetting('fullscreen', v) }, name))),
       heading('Údaje v tomto zariadení'),
-      btn('Vymazať všetko', 'close', async () => { if (await ask('Vymazať všetko?', 'Zmiznú addony, kľúč, zoznam aj rozpozerané filmy uložené v tomto zariadení. V iPhone a Apple TV ostanú.', [[false, 'Nechať'], [true, 'Vymazať']])) { store.eraseAll(); toast('Vymazané.'); } }, 'danger'),
+      btn('Vymazať všetko', 'close', async () => { if (await ask('Vymazať všetko?', 'Zmiznú addony, kľúč, prihlásenie, zoznam aj rozpozerané filmy uložené v tomto zariadení. V iPhone a Apple TV ostanú.', [[false, 'Nechať'], [true, 'Vymazať']])) { store.eraseAll(); toast('Vymazané.'); } }, 'danger'),
       h('p.dim.tiny', { style: 'margin-top:.5rem' }, 'FastShare funguje len v Kine na iPhone a Apple TV. Údaje poskytuje TMDB. Kino používa TMDB API, ale nie je ním podporované ani certifikované.')].filter(Boolean));
   };
   url.addEventListener('keydown', e => e.key === 'Enter' && add());
@@ -202,7 +220,7 @@ define('speed', (el, _, screen) => {
     ].filter(x => x instanceof Element));
   }
   async function start() {
-    if (!addons.sourceAddons().length) { toast('Najprv pridajte addon so zdrojmi.'); return; }
+    if (!sources.searched().length) { toast('Najprv pridajte addon so zdrojmi.'); return; }
     job = new AbortController();
     const rows = await speed.run((step, r) => { if (!isGone) draw(step, r); }, job.signal);
     if (!isGone) draw(null, rows);
@@ -216,9 +234,9 @@ define('speed', (el, _, screen) => {
 export async function receive(sent) {
   try {
     toast('Preberám údaje z iPhonu…', 20);
-    const data = await transfer.open(sent), { films, seen } = store.importData(data), r = await addons.installAll(Array.isArray(data.addons) ? data.addons.filter(u => typeof u === 'string') : []);
+    const data = await transfer.open(sent), { films, seen, hasWebshare } = store.importData(data), r = await addons.installAll(Array.isArray(data.addons) ? data.addons.filter(u => typeof u === 'string') : []);
     home();
-    toast(['Prenesené', r.ok && plural(r.ok, 'addon', 'addony', 'addonov'), films && `${plural(films, 'titul', 'tituly', 'titulov')} do zoznamu`, seen && plural(seen, 'rozpozeraný', 'rozpozerané', 'rozpozeraných')]
+    toast(['Prenesené', r.ok && plural(r.ok, 'addon', 'addony', 'addonov'), hasWebshare && 'Webshare', films && `${plural(films, 'titul', 'tituly', 'titulov')} do zoznamu`, seen && plural(seen, 'rozpozeraný', 'rozpozerané', 'rozpozeraných')]
       .filter(Boolean).join(' · ') + (r.missing ? '. Niektorý addon neodpovedal, skúsim ho pri ďalšom otvorení.' : ''), 7);
   } catch (e) { toast(e.message?.startsWith('Prenos') ? e.message : 'Prenos sa nepodaril, skúste ho znova.', 7); home(); }
 }

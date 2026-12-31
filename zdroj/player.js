@@ -3,6 +3,7 @@ import { h, btn, round, icon, define, go, back, replace, toast, enterFull, leave
 import * as store from './store.js';
 import * as addons from './addons.js';
 import * as sources from './sources.js';
+import * as webshare from './webshare.js';
 import { LANG, langBadge, wantsSubtitles } from './rules.js';
 import { fullTitle } from './detail.js';
 import { SIZES } from './pages.js';
@@ -75,29 +76,45 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0 }, scree
       if (s.isDone && !best) { chosen = true; replace('sources', { target, fromStart, note: s.streams.unsure.length || s.streams.others.length || s.streams.cannot.length ? 'Zdroj sa nedal vybrať automaticky, vyberte ho zo zoznamu.' : null }); }
     });
   }
-  let startTimer, stallTimer, retried = 0, playedFor = 0;
-  function use(s) {
+  let startTimer, stallTimer, retried = 0, playedFor = 0, reason = null, asking = null;
+  async function use(s, isFresh = false) {
     current = s;
     hasStarted = false;
     about.textContent = [langBadge(s.lang), sources.summary(s), s.addon].filter(Boolean).join(' · ');
     say(`Spúšťam ${fullTitle(target)}…`);
     clearTimeout(startTimer);
     startTimer = setTimeout(() => failed('čas'), START_LIMIT);
-    video.src = s.url;
+    // Bez vlastného hľadania by pri ručne zvolenom zdroji nebola náhrada.
+    search ??= sources.searchFor(target);
+    let url = s.url;
+    if (webshare.owns(url)) {
+      const mine = {};
+      asking = mine;
+      try { url = await webshare.linkTo(url, isFresh); } catch (e) {
+        if (asking !== mine || current !== s || isGone) return;
+        reason = `Webshare: ${e.message}.`;
+        if (!e.isFile) failover.block(s);
+        failed();
+        return;
+      }
+      // Medzitým sa mohol zvoliť iný zdroj alebo vypršal čas.
+      if (asking !== mine || current !== s || isGone) return;
+    }
+    asking = null;
+    video.src = url;
     video.load();
     video.play().catch(e => {
       // Bez kliknutia prehliadač zvuk nepustí; stačí stlačiť Prehrať.
       if (e.name === 'NotAllowedError' && current === s) { clearTimeout(startTimer); hasStarted = true; say(null); wake(); }
     });
-    // Bez vlastného hľadania by pri ručne zvolenom zdroji nebola náhrada.
-    search ??= sources.searchFor(target);
     subtitlesFor(s);
   }
   function failed() {
     if (isGone || !current) return;
     clearTimeout(startTimer); clearTimeout(stallTimer);
     // Rozohraný zdroj dostane ešte jednu šancu: často vypadlo len spojenie.
-    if (hasStarted && playedFor > 20 && retried < 2) { retried++; toast('Spojenie vypadlo, pokračujem.'); use(current); return; }
+    if (hasStarted && playedFor > 20 && retried < 2) { retried++; toast('Spojenie vypadlo, pokračujem.'); use(current, true); return; }
+    asking = null;
     failover.failed(current);
     const lang = current.lang, match = current.match;
     video.removeAttribute('src');
@@ -105,18 +122,20 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0 }, scree
     say('Zdroj nejde, hľadám náhradný…');
     stop?.();
     let done = false;
+    const why = reason;
+    reason = null;
     stop = search.watch(s => {
       if (done || isGone) return;
       const other = failover.exhausted ? null : failover.next(sources.poolOf(s.streams, match), lang);
-      if (other) { done = true; retried = 0; toast('Náhradný zdroj: ' + [langBadge(other.lang), sources.summary(other), other.addon].filter(Boolean).join(' · ')); use(other); return; }
-      if (s.isDone || failover.exhausted) { done = true; giveUp(); }
+      if (other) { done = true; retried = 0; toast((why ? why + ' ' : '') + 'Náhradný zdroj: ' + [langBadge(other.lang), sources.summary(other), other.addon].filter(Boolean).join(' · ')); use(other); return; }
+      if (s.isDone || failover.exhausted) { done = true; giveUp(why); }
     });
   }
-  function giveUp() {
+  function giveUp(why) {
     current = null;
     wake();
     wait.hidden = false; wait.classList.add('asks');
-    wait.replaceChildren(h('p', {}, 'Skúšané zdroje sa nedajú prehrať.'), h('p.dim', {}, 'Skontrolujte internet a skúste to znova, alebo vyberte iný zdroj zo zoznamu.'),
+    wait.replaceChildren(h('p', {}, 'Skúšané zdroje sa nedajú prehrať.'), h('p.dim', {}, why ?? 'Skontrolujte internet a skúste to znova, alebo vyberte iný zdroj zo zoznamu.'),
       h('div.inline', { style: 'pointer-events:auto' }, btn('Skúsiť znova', 'again', () => replace('player', { target })), btn('Zoznam zdrojov', 'lines', () => replace('sources', { target }))));
   }
   video.addEventListener('error', () => { if (current && video.getAttribute('src')) failed(); });

@@ -2,6 +2,7 @@
 import * as store from './store.js';
 import * as addons from './addons.js';
 import * as sources from './sources.js';
+import * as webshare from './webshare.js';
 import { formatSize, MAX_SIZE } from './rules.js';
 
 // MARK: Aký veľký súbor sa stihne
@@ -12,7 +13,7 @@ const RESERVE = 1.5, VALID = 30 * 86_400_000;
 const usualLength = isEpisode => isEpisode ? 45 * 60 : 2 * 3600;
 const maxSize = (speed, length) => speed / 8 * length / RESERVE;
 /** Film by sa z tohto zdroja pravdepodobne sekal. Čo sa nemeralo, to sa neobmedzuje. speeds = { názov addonu: bity za sekundu } */
-export const isHeavy = (speeds, size, addon, isEpisode) => size != null && speeds?.[addon] != null && size > maxSize(speeds[addon], usualLength(isEpisode));
+export const isHeavy = (speeds, size, addon, isEpisode, length = null) => size != null && speeds?.[addon] != null && size > maxSize(speeds[addon], length > 300 ? length : usualLength(isEpisode));
 
 export const isOld = s => Date.now() - s.date > VALID;
 /** Meranie, ktoré ešte platí. Iný internet alebo iná Wi-Fi sa tu rozoznať nedajú, preto sa dá aj vymazať. */
@@ -93,21 +94,23 @@ function watchPlayer(url, size, seconds, signal) {
 const TRIAL = { metaId: 'tt0133093', type: 'movie', name: 'The Matrix', videoId: 'tt0133093', year: 1999 };
 async function measure(name, found, seconds, signal) {
   // Z malého súboru sa nestihne stiahnuť dosť; zoznam pre prehrávače (m3u8) súborom nie je.
-  const files = [...found.items, ...found.unsure, ...found.hiddenSD, ...found.others, ...found.cannot].filter(s => s.addon === name && (s.size ?? 1e9) > 300e6 && !s.url.includes('.m3u8'));
+  const files = [...found.items, ...found.unsure, ...found.hiddenSD, ...found.others, ...found.cannot, ...found.copies].filter(s => s.addon === name && (s.size ?? 1e9) > 300e6 && !s.url.includes('.m3u8'));
   if (!files.length) return { name, note: 'Skúšobný film v ňom teraz nie je.' };
-  let isBlocked = false;
+  let isBlocked = false, note = null;
   // Jeden súbor môže byť zmazaný alebo na pokazenom serveri.
   for (const f of files.slice(0, 3)) {
     if (signal.aborted) break;
-    let speed = await download(f.url, seconds, signal);
-    if (speed === undefined) { isBlocked = true; speed = await watchPlayer(f.url, f.size, seconds, signal); }
+    let url = f.url;
+    if (webshare.owns(url)) try { url = await webshare.linkTo(url); } catch (e) { note = e.sentence ?? null; if (e.isFile) continue; break; }
+    let speed = await download(url, seconds, signal);
+    if (speed === undefined) { isBlocked = true; speed = await watchPlayer(url, f.size, seconds, signal); }
     if (speed) return { name, speed };
   }
-  return { name, note: isBlocked ? 'Rýchlosť tohto zdroja sa tu zistiť nedá.' : 'Súbor sa nepodarilo stiahnuť.' };
+  return { name, note: note ?? (isBlocked ? 'Rýchlosť tohto zdroja sa tu zistiť nedá.' : 'Súbor sa nepodarilo stiahnuť.') };
 }
 /** Zmeria zdroje po jednom, aby sa navzájom nebrzdili. onChange(čo sa robí, doterajšie výsledky). Zastavené meranie nechá predošlé. */
 export async function run(onChange, signal, seconds = 6) {
-  const rows = [], list = addons.sourceAddons().map(a => a.manifest.name);
+  const rows = [], list = [...new Set(sources.searched().map(a => a.manifest.name))];
   onChange('Hľadám skúšobný film…', rows);
   const search = sources.searchFor(TRIAL, true);
   await new Promise(done => { signal.addEventListener('abort', done, { once: true }); search.watch(s => s.isDone && done()); });

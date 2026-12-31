@@ -311,6 +311,8 @@ export class TitleMatcher {
     switch (a.fit) {
       case FIT.exact: {
         if (wrongYear) return a.numbered && !isOther() ? MATCH.unsure : MATCH.other;
+        // „Dannyho parťáci – Ocean's Thirteen“ má český názov prvého dielu, ale číslo tretieho.
+        if (!a.numbered && wanted.names.some(n => n.number != null && this.fit(f, n, wanted).fit === FIT.conflict)) return sameYear ? MATCH.unsure : MATCH.other;
         // Remake: súbor bez roka je skôr ten starší film.
         const isNamesake = !years.length && others.some(o => {
           const b = this.best(f, o);

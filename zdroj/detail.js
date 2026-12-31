@@ -74,7 +74,7 @@ define('detail', (el, { title, season, episode }, screen) => {
     drawActions();
   }
   const soundText = () => ({ unknown: '', searching: 'Hľadám zdroje…', found: best && sources.headline(best, info?.language), others: 'Nájdené zdroje nie sú isté, vyberte zo zoznamu',
-                             none: store.addons().some(a => addons.has(a.manifest, 'stream')) ? 'Zatiaľ bez zdrojov' : 'Chýba addon so zdrojmi, pridajte ho v nastaveniach' }[state]);
+                             none: sources.searched().length ? 'Zatiaľ bez zdrojov' : 'Chýba addon so zdrojmi, pridajte ho v nastaveniach' }[state]);
   function drawActions() {
     const m = main(), position = m ? store.resumeAt(m.videoId) : 0, saved = store.isSaved(id);
     const label = isSeries() ? resumeEpisode() && season == null ? `Pokračovať S${m.season}E${m.episode}` : m?.episode != null && (season != null || link?.episode != null) ? `Prehrať S${m.season}E${m.episode}` : 'Prehrať' : position > 0 ? resumeText(position) : 'Prehrať';
@@ -202,7 +202,7 @@ define('sources', (el, { target, fromStart, note }, screen) => {
     const r = s.streams, nothing = !r.items.length && !r.unsure.length;
     const empty = r.tooBig ? 'Našli sa len zdroje v 4K alebo súbory od 20 GB, tie sa nezobrazujú.' : r.others.length
       ? isSeries ? 'Túto časť zatiaľ addony nemajú. Našli sa len iné s podobným názvom.' : 'Tento film zatiaľ addony nemajú. Našli sa len iné s podobným názvom.'
-      : store.addons().some(a => addons.has(a.manifest, 'stream')) ? 'Žiadne zdroje v slovenčine, češtine ani angličtine.' : 'Chýba addon so zdrojmi. Preneste addony z iPhonu v nastaveniach.';
+      : sources.searched().length ? 'Žiadne zdroje v slovenčine, češtine ani angličtine.' : 'Chýba addon so zdrojmi. Preneste addony z iPhonu v nastaveniach.';
     listBox.replaceChildren(...[
       !s.isDone && spinner(r.items.length ? 'Hľadám ďalšie zdroje…' : 'Hľadám zdroje…'),
       ...(r.items.length ? [h('div.lines', {}, r.items.map(line))] : []),
