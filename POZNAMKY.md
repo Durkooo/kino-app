@@ -27,9 +27,11 @@ a ten ide do TestFlightu. Text `[ci skip]` v správe commitu build nespustí.
 Schválené slovami „Nasad 6,7 ale na 6 daj pred pustenim odpocet 5 sekund s tym ze budu tlacidla pustit hned a zastavit“.
 
 - Commity: `main` „Countdown before the next episode and a connection speed test“, `web` „Next episode without waiting and a connection speed test“.
-- 31. 12. 2026 bol repozitár chvíľu presunutý do účtu `BimboDurko` a hneď sa vrátil do `Durkooo`. Kód sa pri tom nezmenil. Po návrate je
-  súkromný a bez Pages, preto stránka pre projektor, návod ani aktualizácie appky v projektore nefungujú, kým nebude znova verejný
-  (Settings → General → Change visibility, potom Settings → Pages → vetva `web`, priečinok `/`).
+- 31. 12. 2026 bol repozitár chvíľu presunutý do účtu `BimboDurko` a hneď sa vrátil do `Durkooo`, kód sa pri tom nezmenil. Je znova verejný a Pages
+  beží z vetvy `web`. Prepnutie na súkromný Pages vypne. Návrh, ak má byť `kino-app` súkromný: verejný repozitár `Durkooo.github.io` s priečinkom
+  `kino-app/` len s hotovými súbormi, adresa ostane rovnaká. Neschválené.
+- Používateľ má Kino v projektore už nainštalované (balík z vetvy `web`, `79f9689`). `aktualizacia.js` overila, že sa taký balík zo skutočnej stránky
+  sám aktualizuje pri druhom otvorení; na projektore to potvrdené zatiaľ nie je.
 - Nahraté 31. 12. 2026: `main` `4037feb` (oba archívy, iOS aj tvOS, v poriadku), `web` `1a5b178`.
 - Koniec časti → `NextCountdown.swift` (web: `countDown()` v `player.js`): 5 s, „Pustiť hneď“ / „Zastaviť“, Späť = zastaviť, na pozadí odpočet stojí.
   Kartička v závere už nesľubuje čas, len „Spustí sa po skončení tejto časti“; jej tlačidlo pustí ďalšiu bez odpočtu.
