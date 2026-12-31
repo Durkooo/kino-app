@@ -72,4 +72,27 @@ for c in 0..<400 {
 try! JSONEncoder().encode(cases).write(to: URL(fileURLWithPath: dir + "/poradie.json"))
 print("poradie", cases.count, "tazkych", cases.flatMap(\.items).filter { $0.hasSuffix("!") }.count, "z", cases.flatMap(\.items).count)
 
+// Vstavaný Webshare a addon, ktorý nájde tie isté súbory: zdvojené, údaje zo samotného videa a pokračovanie rozpozeraného.
+struct Known: Encodable { let lang: Int?; let quality: Int?; let duration: Double? }
+struct Own: Encodable { let addon: [[String]]; let other: [[String]]; let own: [[String]]; let known: [Known]; let speeds: [String: Double]?; let hint: [String]?; let items: [String]; let unsure: [String]; let others: [String]; let copies: [String]; let pool: [String]; let pick: String; let close: Bool; let hidden: [Int] }
+let names3 = ["Film 2020 CZ 1080p", "Film 2020 1080p", "Film 2020", "Film 2020 EN 720p", "Film 2020 SK dabing", "Film 2 2022 CZ 1080p", "Film CZ dvd", "Film 2020 GER 1080p", "Film 2020 CZ 2160p", "film 2020 cz 1080P"]
+var owns: [Own] = []
+for c in 0..<300 {
+  func files(_ n: Int, _ tail: String) -> [[String]] { (0..<n).map { _ in ["\(names3[random(10)])\(["", " \(random(3))"][random(2)]).mkv", String((random(24) + 2) * 1_000_000_000 + random(3) * 90_000_000)] } }
+  let a = files(random(7), "a"), b = files(random(4), "b"); var o = files(random(7), "o")
+  for f in a where random(2) == 0 { o.append([random(2) == 0 ? f[0] : f[0].uppercased().replacingOccurrences(of: ".MKV", with: ".mkv"), String(Int(Double(f[1])! * [1, 1.05, 0.93, 1.4][random(4)]))]) }
+  let known = o.map { _ in Known(lang: [nil, nil, 0, 1, 2, 9][random(6)], quality: [nil, 1, 2, 3, 4][random(5)], duration: [nil, 7000, 7200, 3000, 290][random(5)]) }
+  func group(_ id: String, _ name: String, _ f: [[String]]) -> StreamGroup { StreamGroup(addon: InstalledAddon(manifestURL: URL(string: "http://x/\(id)")!, manifest: AddonManifest(id: id, name: name, resources: [], types: [])), streams: f.map { f in try! JSONDecoder().decode(StreamItem.self, from: Data(#"{"url":"http://x/v.mkv","behaviorHints":{"filename":"\#(f[0])","videoSize":\#(f[1])}}"#.utf8)) }) }
+  let mine = StreamGroup(addon: Webshare.addon, streams: zip(o, known).map { f, k in var x = StoredFile(id: f[0], name: f[0], address: "webshare:a", size: Double(f[1])!); x.lang = k.lang.flatMap(StreamLang.init(rawValue:)); x.quality = k.quality; x.duration = k.duration; return x.stream })
+  let speeds: [String: Double]? = c % 3 == 0 ? nil : ["Webshare": Double(random(40) + 1) * 1e6, "Webshare.cz": Double(random(40) + 1) * 1e6]
+  let t = TitleMatcher(wanted: KnownTitle(names: ["Film"], years: [2020], votes: 1, parts: [], season: nil), others: [KnownTitle(names: ["Film 2"], years: [2022], votes: 1)], isSeries: false, season: nil, episode: nil, runtime: 120)
+  let r = RankedStreams.build(from: [group("ws", "Webshare.cz", a), group("iny", "Iny", b), mine], for: t, speed: speeds.map { ConnectionSpeed(sources: $0) })
+  let pickFrom = a + o + b, chosen = pickFrom.isEmpty ? nil : pickFrom[random(pickFrom.count)]
+  let h: SourceHint? = c % 4 == 0 ? nil : SourceHint(addon: ["Webshare.cz", "Webshare", "Iny"][random(3)], lang: random(3), quality: [VideoQuality.fullHD, VideoQuality.hd][random(2)], label: c % 4 == 1 ? "" : chosen?[0] ?? "")
+  func name(_ s: RankedStream?) -> String { s.map { "\($0.addonName)|\($0.stream.behaviorHints?.filename ?? "")|\(Int($0.size ?? 0))|\($0.lang.rawValue)|\($0.quality)\($0.isHeavy ? "!" : "")" } ?? "" }
+  owns.append(Own(addon: a, other: b, own: o, known: known, speeds: speeds, hint: h.map { [$0.addon, String($0.lang), String($0.quality), $0.label] }, items: r.items.map(name), unsure: r.unsure.map(name), others: r.others.map(name), copies: r.copies.map(name), pool: r.pool(for: .unsure).map(name), pick: name(r.pick(like: h)), close: r.hasCloseMatch(to: h), hidden: [r.hiddenOtherLanguage, r.hiddenTooBig, r.hiddenSD.count]))
+}
+try! JSONEncoder().encode(owns).write(to: URL(fileURLWithPath: dir + "/vlastne.json"))
+print("vlastne", owns.count, "kopii", owns.flatMap(\.copies).count)
+
 try! JSONEncoder().encode(films).write(to: URL(fileURLWithPath: dir + "/filmy.json"))

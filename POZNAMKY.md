@@ -22,6 +22,31 @@ a ten ide do TestFlightu. Text `[ci skip]` v správe commitu build nespustí.
 - Do repozitára (je verejný) nikdy kľúče, tokeny, adresy addonov s osobnými parametrami ani odkazy na videá.
 - Robiť len to, čo bolo odsúhlasené; ďalšie nápady najprv ponúknuť.
 
+## Stav: Webshare zabudovaný v Kine (31. 12. 2026)
+
+Schválené slovami „Zabuduj ale zatial ponechaj aj addony“ (najprv iPhone a Apple TV, potom projektor). Addony ostávajú.
+
+- Commity: `main` „Add Webshare as a built-in source next to FastShare“, `web` „Webshare built into the projector version“.
+- Appka: `BuiltInSource.swift` (spoločný základ: účet, relácia, skúška, `FileService`), `FileSearch.swift` (otázky a výber súborov), `Webshare.swift`,
+  `FastShare.swift` (už len to, čím sa líši), `AccountView.swift`. Projektor: `zdroj/webshare.js`, prihlásenie príde prenosom z iPhonu (`webshare: { login, key }`).
+- Rozhranie `https://webshare.cz/api/<funkcia>/`, POST formulár, odpoveď XML vždy s HTTP 200, CORS `*`. Hľadanie a `file_info` idú bez prihlásenia.
+  `salt` → `login` (heslo = SHA1(MD5-crypt), `digest` = MD5(`meno:Webshare:heslo`)) → `user_data` (`vip`, `vip_days`) → `file_link`.
+  Ukladá sa len odtlačok hesla, platí do zmeny hesla. Zlá relácia sa neohlási: príde pomalý odkaz na `free.*`, vtedy sa Kino raz prihlási znova.
+- `file_info` prezradí skutočný jazyk, dĺžku, rozlíšenie a formát zvuku. Appka sa pýta len na nejasné súbory (najviac 24, do 4 s), projektor na prvých 24,
+  lebo podľa formátu vopred vie, že DTS neprehrá.
+- Čo nájde aj addon Webshare, je v zozname raz (rovnaký názov, veľkosť do 10 %), kópia z addonu ostáva ako náhrada (`copies`). Rozpozerané cez addon pokračuje tým istým súborom.
+- Oprava názvov: číslo slovom („Ocean's Thirteen“) pri zhode s českým názvom prvého dielu znamená iný film.
+- Skúšky: `t25` (umelý Webshare, 79 kontrol), `t22` a `zivyfs` prešli na nové názvy, `zivyws` hľadá naostro kódom appky, `beh_webshare.js hrac|chyby|sam`,
+  `zive_webshare.mjs` naostro kódom projektora, `webrules` porovnáva aj 300 zoznamov so zdvojenými súbormi (240 160 zhodných).
+- NEOVERENÉ: skutočné prihlásenie s VIP a prehratie (účet tu nie je a heslo sa nepýta). Predpoklad: VIP odkazy sú na `vip.*`, pomalé na `free.*`.
+- V prostredí `kino-app` je povolený aj host `webshare.cz`; `*.wsfiles.cz` (samotné súbory) nie.
+
+### Sosáč priamo v Kine: zistenia, NESCHVÁLENÉ
+
+- Nastavovacia stránka addonu chce dva účty (sosac.tv a streamuj.tv). Odtlačky hesiel jej počíta `tv.sosac.to/md5_api.php`, účet overuje `kodi-api.sosac.to`.
+  Priame napojenie na rozhranie pre Kodi teda vyzerá možné. Hosty `kodi-api.sosac.to`, `tv.sosac.to` a `streamuj.tv` treba najprv povoliť v prostredí.
+- Odkaz na nastavenie addonu obsahuje osobné ID, do repozitára nepatrí.
+
 ## Stav: ďalšia časť bez čakania a skúška rýchlosti (31. 12. 2026)
 
 Schválené slovami „Nasad 6,7 ale na 6 daj pred pustenim odpocet 5 sekund s tym ze budu tlacidla pustit hned a zastavit“.
@@ -55,14 +80,14 @@ Schválené používateľom: „Celé Kino na projektore“, addony raz prenies�
   (kontrola SHA-256) a použije pri ďalšom otvorení. Verzia, ktorá nič nenakreslí, sa zahodí. Balík netreba inštalovať znova, len po zmene v `appka/`.
 - Appku spozná `globalThis.tizen` → `body.app` (`isApp()`): šípky od začiatku, klávesnica až po OK, pauza na pozadí, šetrič vypnutý pri filme.
 - Pravidlá (jazyk, kvalita, zhoda názvu) sú prepísané zo Swiftu do `rules.js` a `match.js`. Zmena pravidiel v appke = zmeniť aj tam a spustiť
-  `webrules` (Swift `main.swift` vyrobí výsledky, `porovnaj.mjs` ich porovná; naposledy 237 760 zhodných).
+  `webrules` (Swift `main.swift` vyrobí výsledky, `porovnaj.mjs` ich porovná; naposledy 240 160 zhodných).
 - iPhone (`ProjectorLink.swift`, `ProjectorView.swift`, Nastavenia → Kino na televízore): server na porte 8099, len kým je obrazovka otvorená.
   Číslo = posledné dve časti adresy (192.168.x.y → x·256+y, 172.16–31 od 1 000 000, 10.x od 100 000 000). `/?k=` stránka, `/data?k=` stav.
   Šifrovanie: P-256 ECDH, HKDF-SHA256 (info `kino-prenos-1`), AES-GCM; kontrolné číslo = SHA-256 kľúča, prvé 4 bajty mod 10 000.
 - Na stránke sa prenos vracia cez `#prenos=`, v appke sa pýta priamo cez `fetch`.
 - Inštalácia: SmartThings na iPhone má číselník 123 (na Freestyle ho potvrdzuje projekt freestyle-launcher), v Apps napísať 12345, Developer mode,
   Host PC IP = Mac, úplný reštart, Apps2Samsung (`-macos-arm64.dmg`, GPL, len ako nástroj). Certifikát platí asi rok.
-- Skúšky: `testy/projektor` → `webtest/`, `webrules` → `tc/webrules`; `vsetko.sh` spustí jedenásť prechodov naraz (asi minútu). Treba `web/` vedľa,
+- Skúšky: `testy/projektor` → `webtest/`, `webrules` → `tc/webrules`; `vsetko.sh` spustí štrnásť prechodov naraz (asi minútu). Treba `web/` vedľa,
   esbuild 0.25 v `webtest/stavba` a vlastné umelé videá v `webtest/kratke` (`film.mp4`, `film.mkv`, `kratky.mkv` cez ffmpeg testsrc, `chyba.mkv` = odpad).
 - Skutočné služby: `nazivo.js` (stránka, addony, Domov, detail; `nahrate` = to, čo je na internete) a `titulky.mjs` (treba `NODE_USE_ENV_PROXY=1`).
   Overené 26. 12. 2026: všetky odpovedajú stránke (CORS `*`), Sosáč dá zdroj, titulky SK a CZ majú správnu diakritiku. V prostredí nie sú

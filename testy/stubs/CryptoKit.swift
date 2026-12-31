@@ -15,3 +15,9 @@ public enum AES { public enum GCM {
     public struct SealedBox { public var combined: Data? { nil } }
     public static func seal<P: DataProtocol>(_ message: P, using: SymmetricKey, nonce: Nonce? = nil) throws -> SealedBox { SealedBox() }
 } }
+public enum Insecure {
+    public struct MD5Digest: Sequence { public func makeIterator() -> AnyIterator<UInt8> { AnyIterator { nil } } }
+    public struct MD5: HashFunction { public static func hash<D: DataProtocol>(data: D) -> MD5Digest { MD5Digest() } }
+    public struct SHA1Digest: Sequence { public func makeIterator() -> AnyIterator<UInt8> { AnyIterator { nil } } }
+    public struct SHA1: HashFunction { public static func hash<D: DataProtocol>(data: D) -> SHA1Digest { SHA1Digest() } }
+}

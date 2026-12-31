@@ -33,4 +33,14 @@ for (const c of read('poradie.json')) {
   const got = src.rank(groups, x, c.speeds ?? null), name = s => s ? s.filename + (s.isHeavy ? '!' : '') : '', hint = c.hint && { addon: c.hint[0], lang: +c.hint[1], quality: +c.hint[2], label: '' };
   for (const [what, g, w] of [['poradie', got.items.map(name), c.items], ['skryté SD', got.hiddenSD.map(name), c.sd], ['výber', name(src.pick(got, hint)), c.pick], ['zhoda s výberom', src.isCloseMatch(got, hint), c.close]]) { n++; if (JSON.stringify(g) !== JSON.stringify(w)) miss(what, c.hint, g, w); }
 }
+const ws = await import(W + 'webshare.js');
+for (const c of read('vlastne.json')) {
+  const g = (id, name, l) => ({ addon: { manifest: { id, name } }, streams: l.map(([f, size]) => ({ url: 'http://x/v.mkv', behaviorHints: { filename: f, videoSize: +size } })) });
+  const mine = { addon: ws.ADDON, streams: c.own.map(([f, size], i) => ({ url: 'webshare:a', behaviorHints: { filename: f, videoSize: +size }, known: { lang: c.known[i].lang ?? null, quality: c.known[i].quality ?? null, duration: c.known[i].duration ?? null, risk: null } })) };
+  const x = new m.TitleMatcher({ wanted: m.knownTitle({ names: ['Film'], years: [2020], votes: 1 }), others: [m.knownTitle({ names: ['Film 2'], years: [2022], votes: 1 })], runtime: 120 });
+  const got = src.rank([g('ws', 'Webshare.cz', c.addon), g('iny', 'Iny', c.other), mine], x, c.speeds ?? null), name = s => s ? `${s.addon}|${s.filename}|${s.size}|${s.lang}|${s.quality}${s.isHeavy ? '!' : ''}` : '';
+  const hint = c.hint && { addon: c.hint[0], lang: +c.hint[1], quality: +c.hint[2], label: c.hint[3] };
+  for (const [what, a, w] of [['zoznam', got.items.map(name), c.items], ['neisté', got.unsure.map(name), c.unsure], ['iné', got.others.map(name), c.others], ['kópie', got.copies.map(name), c.copies], ['náhrady', src.poolOf(got, m.MATCH.unsure).map(name), c.pool],
+    ['výber', name(src.pick(got, hint)), c.pick], ['zhoda', src.isCloseMatch(got, hint), c.close], ['skryté', [got.otherLanguage, got.tooBig, got.hiddenSD.length], c.hidden]]) { n++; if (JSON.stringify(a) !== JSON.stringify(w)) miss('vlastný ' + what, hint, a, w); }
+}
 console.log(bad ? `CHYBY ${bad}` : 'VSETKO ok', 'z', n, 'porovnaní;', ((performance.now() - t) / judged * 1000).toFixed(0), 'µs na súbor');

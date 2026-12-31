@@ -15,9 +15,9 @@ run(isApp ? 'prenos-appka' : 'prenos-stranka', '1920x1080', async t => {
   t.is('bez povolenia nič', [phone.polls > 0, await p.evaluate(() => !localStorage['kino.addons'])], [true, true]);
   phone.approved = true;
   await t.until('Domov s údajmi', async () => (await t.count('.row:not([inert]) .card')) >= 1 && (await t.text('.row h2') ?? '').startsWith('Pokračovať'), 9000);
-  t.has('oznam', await p.locator('.toast').innerText(), 'Prenesené · 2 addony · 1 titul do zoznamu · 2 rozpozerané');
+  t.has('oznam', await p.locator('.toast').innerText(), 'Prenesené · 2 addony · Webshare · 1 titul do zoznamu · 2 rozpozerané');
   t.is('adresa bez údajov', await p.evaluate(() => location.hash), ''); t.is('jedna obrazovka', [await t.screens(), await t.name()], [1, 'home']); t.is('tajný kľúč zmizol', await t.store('transferKey'), null);
-  t.is('addony', (await t.store('addons')).map(a => a.manifest.id), ['web.share', 'sosac']); t.is('nastavenia addonu', (await t.store('addons'))[1].url.endsWith('?userId=x')); t.is('kľúč', await t.store('tmdb'), 'skusobny'); t.is('pozreté', (await t.store('watched')).length, 2);
+  t.is('addony', (await t.store('addons')).map(a => a.manifest.id), ['web.share', 'sosac']); t.is('nastavenia addonu', (await t.store('addons'))[1].url.endsWith('?userId=x')); t.is('kľúč', await t.store('tmdb'), 'skusobny'); t.is('účet Webshare', await t.store('webshare'), { login: 'skuska', key: M.KEY }); t.is('pozreté', (await t.store('watched')).length, 2);
   await t.until('film', async () => (await t.text('.herotext .name')) === 'Stratený vlak'); await t.shot('4');
   // Druhý prenos nič nezdvojí; zamietnutie a vypnutý iPhone sa ohlásia.
   if (isApp) {

@@ -34,17 +34,17 @@ for (key, f) in films.sorted(by: { $0.key < $1.key }) where only == nil || key =
   let target = PlaybackTarget(metaId: "tt1", type: f.se == nil ? "movie" : "series", name: f.names.last!, poster: nil, videoId: "tt1", season: f.se?.0, episode: f.se?.1, year: f.year)
   let parts = Array(Set(f.series.flatMap { TitleSeries.parts(of: f.at, in: $0.map(TitleName.init)) }))
   let m = TitleMatcher(wanted: KnownTitle(names: f.names, years: [f.year], votes: 10000, parts: parts, season: f.se?.0), others: f.others.map { KnownTitle(names: $0.0, years: [$0.1], votes: $0.2) }, isSeries: f.se != nil, season: f.se?.0, episode: f.se?.1, runtime: f.runtime)
-  let qs = FastShare.queries(f.names, year: f.year, target)
+  let qs = FileSearch.queries(f.names, year: f.year, target)
   var answers: [[FastShareFile]] = [], labels: [String] = []
   for q in qs {
     let p = dir + q.lowercased().replacingOccurrences(of: " ", with: "_") + ".json"
     guard let d = FileManager.default.contents(atPath: p) else { print("   chyba subor", q); continue }
     answers.append(try! JSONDecoder().decode(FastShareAnswer.self, from: Data(String(decoding: d, as: UTF8.self).utf8)).files); labels.append(q)
   }
-  let all = FastShare.merge(answers)
+  let all = FileSearch.merge(answers)
   let t = Date()
   let accepted = all.filter { FastShare.accepts($0, m) }
-  let ok = ProcessInfo.processInfo.environment["ALL"] != nil ? accepted : FastShare.pick(accepted, m)
+  let ok = ProcessInfo.processInfo.environment["ALL"] != nil ? accepted : FileSearch.pick(accepted, m)
   judged += all.count; t0 = t0.addingTimeInterval(0)
   let ms = Date().timeIntervalSince(t) * 1000
   let right = ok.filter { m.judge($0.name, size: $0.size, duration: $0.duration) == .right }, rid = Set(right.map(\.id))

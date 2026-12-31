@@ -73,6 +73,28 @@ function sosac(u) {
   if (p.includes('/stream/')) return [200, { streams: [{ name: 'Sosáč', title: 'CZ 1080p', url: VID + 'film.mp4' }] }];
   return [404, {}];
 }
+// Webshare: hľadanie, údaje o videu, prihlásenie a odkaz na video. ws.* mení správanie, wsLog zapisuje otázky bez relácie.
+const KEY = '0123456789abcdef0123456789abcdef01234567', crypto = require('crypto');
+const ws = { vip: 1, days: 120, refused: false, from: 0, tokens: 0, gone: new Set(), down: false }, wsLog = [];
+const plainText = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const wsFiles = () => [...Array(40).keys()].flatMap(i => [i + 1, -(i + 1)]).concat(133093).flatMap(n => {
+  if (n === 133093) return [['Matrix 1999 CZ 1080p.mkv', 5e9, 8160, 'H264', [['AC3', 'CZE']]]].map((x, k) => [`m${k}`, ...x]);
+  const tv = n < 0, i = Math.abs(n), f = film(i, tv), en = (f.original_title ?? f.original_name).replaceAll(' ', '.'), sk = (f.title ?? f.name).replaceAll(' ', '.'), part = tv ? '.S01E04' : '.' + f.release_date.slice(0, 4), id = (tv ? 's' : 'f') + i + 'x';
+  const list = [[`${sk}${part}.1080p.WEB.CZ.dabing.mkv`, 4.1e9, 7080, 'H264', [['AC3', 'CZE']]], [`${en}${part}.mkv`, 3.3e9, 7080, 'H264', [['EAC3', 'SLO'], ['AC3', 'ENG']], '1920x800'], [`${en}${part}.CZ.1080p.mkv`, 8e9, 7080, 'H264', [['DTS', 'CZE']]],
+    [`${en}${part}.CZ.1080p.kratky.mkv`, 2.2e9, 1200, 'H264', [['AC3', 'CZE']]], [`${sk}${part}.CZ.1080p.avi`, 1.5e9, 7080, 'MPEG4', [['MP3', 'CZE']]], [`${sk}${part}.CZ.1080p.zamok.mkv`, 3e9, 7080, 'H264', [], null, 1]];
+  return list.map((x, k) => [id + k, ...x]);
+});
+function webshare(name, q) {
+  const ok = b => `<?xml version="1.0"?><response><status>OK</status>${b}</response>`, no = c => `<response><status>FATAL</status><code>${c}</code><message>x</message></response>`;
+  wsLog.push([name, q.what ?? q.ident ?? q.username_or_email].filter(Boolean).join(' '));
+  if (name === 'login') { if (ws.refused || q.password !== KEY || q.digest !== crypto.createHash('md5').update(`${q.username_or_email}:Webshare:${KEY}`).digest('hex')) return no('LOGIN_FATAL_1'); return ok(`<token>T${++ws.tokens}</token>`); }
+  if (name === 'user_data') return ok(`<username>x</username><vip>${ws.vip}</vip><vip_days>${ws.days}</vip_days>`);
+  if (name === 'search') { const w = plainText(q.what).split(' '); const hit = wsFiles().map(f => [f, w.filter(x => plainText(f[1]).replaceAll('.', ' ').includes(x)).length]).filter(x => x[1]).sort((a, b) => b[1] - a[1]).slice(0, +q.limit); return ok(hit.map(([f]) => `<file><ident>${f[0]}</ident><name>${f[1]}</name><size>${f[2]}</size><password>${f[7] ?? 0}</password></file>`).join('')); }
+  if (name === 'file_info') { const f = wsFiles().find(f => f[0] === q.ident), [w, h] = (f[6] ?? '1920x1080').split('x'); return ok(`<length>${f[3]}</length><width>${w}</width><height>${h}</height><video><stream><format>${f[4]}</format><width>1</width></stream></video><audio>${f[5].map(([a, l]) => `<stream><format>${a}</format><language>${l}</language></stream>`).join('')}</audio>`); }
+  if (name === 'file_link') { if (ws.gone.has(q.ident)) return no('FILE_LINK_FATAL_1'); const good = +q.wst.slice(1) >= ws.from; return ok(`<link>${good ? 'http://127.0.0.1:8123/skuska/film.mkv?a=1&amp;b=2' : 'https://free.1.dl.webshare.test/pomaly.mkv'}</link>`); }
+  return no('NEZNAME');
+}
+exports.ws = ws; exports.wsLog = wsLog; exports.KEY = KEY;
 const SRT = '1\r\n00:00:00,200 --> 00:00:04,000\r\n<i>Prvý titulok</i>\r\ndruhý riadok\r\n\r\n2\r\n00:00:04,500 --> 00:00:09,000\r\nŽltý kôň, čučoriedky\r\n';
 const log = [];
 exports.state = state; exports.log = log; exports.imdb = imdb; exports.film = film; exports.manifests = manifests;
@@ -86,6 +108,12 @@ exports.route = async ctx => ctx.route(u => u.hostname !== '127.0.0.1', async r 
     case 'api.themoviedb.org': return send(tmdb(u));
     case 'v3-cinemeta.strem.io': return send(cinemeta(u));
     case 'web.test': return send(web(u));
+    case 'webshare.cz': {
+      const q = r.request(), h = q.headers(), body = Object.fromEntries((q.postData() ?? '').split('&').map(x => x.split('=').map(decodeURIComponent)));
+      if (q.method() !== 'POST' || !h['content-type']?.startsWith('application/x-www-form-urlencoded') || h.referer) log.push('webshare: zlá otázka ' + u.pathname);
+      if (ws.down) return r.abort();
+      return r.fulfill({ contentType: 'text/xml; charset=UTF-8', headers: { 'Access-Control-Allow-Origin': '*' }, body: webshare(u.pathname.split('/')[2], body) });
+    }
     case 'sosac.test': return u.search.includes('userId=x') ? send(sosac(u)) : (log.push('sosac bez nastavení ' + u.pathname), r.abort());
     case 'image.tmdb.org': return /\/(w342|w185|w780\/p)/.test(u.pathname) ? pic(342, 513) : pic(1280, 720);
     case 'images.metahub.space': return u.pathname.includes('poster') ? pic(342, 513) : pic(1280, 720);
