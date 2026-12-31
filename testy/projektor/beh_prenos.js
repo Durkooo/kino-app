@@ -1,6 +1,6 @@
 // Prenos z iPhonu od čísla po hotový Domov, na stránke aj v nainštalovanej appke. iPhone hrá Python a stránka, ktorú vyrobil Swift.
 const { run, M } = require('./zaklad.js'), fs = require('fs'), path = require('path'), { execFileSync } = require('child_process'), crypto = require('crypto');
-const isApp = process.argv[2] === 'appka', SITE = 'https://durkooo.github.io/kino-app/', ROOT = path.join(__dirname, '../web');
+const isApp = process.argv[2] === 'appka', SITE = 'https://bimbodurko.github.io/kino-app/', ROOT = path.join(__dirname, '../web');
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 const phone = { polls: 0, approved: false, refused: false, off: false, checks: new Set() };
 run(isApp ? 'prenos-appka' : 'prenos-stranka', '1920x1080', async t => {
@@ -28,7 +28,7 @@ run(isApp ? 'prenos-appka' : 'prenos-stranka', '1920x1080', async t => {
   }
 }, { empty: true, url: isApp ? undefined : SITE, before: async t => {
   if (isApp) await t.p.addInitScript(() => { window.klavesy = []; window.tizen = { application: { getCurrentApplication: () => ({ exit: () => { window.skoncilo = true; } }) }, tvinputdevice: { registerKey: k => window.klavesy.push(k) } }; });
-  await t.ctx.route(u => u.hostname === 'durkooo.github.io', r => { const f = new URL(r.request().url()).pathname.replace('/kino-app/', '') || 'index.html'; r.fulfill({ contentType: types[path.extname(f)], body: fs.readFileSync(path.join(ROOT, f)) }); });
+  await t.ctx.route(u => u.hostname === 'bimbodurko.github.io', r => { const f = new URL(r.request().url()).pathname.replace('/kino-app/', '') || 'index.html'; r.fulfill({ contentType: types[path.extname(f)], body: fs.readFileSync(path.join(ROOT, f)) }); });
   await t.ctx.route(u => u.hostname === '192.168.1.50', r => {
     const u = new URL(r.request().url()), k = u.searchParams.get('k'), head = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Private-Network': 'true' };
     if (phone.off || u.port !== '8099') return r.abort();

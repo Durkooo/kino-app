@@ -1,6 +1,6 @@
 // Nainštalovaný balík: rozbalí kino.wgt, otvorí ho zo súborov ako televízor a prejde uvítanie, prenos, písanie, film, novú verziu aj pokazenú verziu.
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto'), { execFileSync } = require('child_process');
-const M = require('./makety.js'), WEB = path.join(__dirname, '../web'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'balik-')), SITE = 'https://durkooo.github.io/kino-app/';
+const M = require('./makety.js'), WEB = path.join(__dirname, '../web'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'balik-')), SITE = 'https://bimbodurko.github.io/kino-app/';
 execFileSync('unzip', ['-q', path.join(WEB, 'kino.wgt'), '-d', dir]);
 const limit = setTimeout(() => { console.log('✗ balik: čas vypršal'); process.exit(1); }, 60_000), begin = Date.now();
 let n = 0, bad = 0; const is = (what, a, b = true) => { n++; if (JSON.stringify(a) !== JSON.stringify(b)) { bad++; console.log(`✗ ${what}: ${JSON.stringify(a)} ≠ ${JSON.stringify(b)}`); } };

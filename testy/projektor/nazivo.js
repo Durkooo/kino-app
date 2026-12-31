@@ -9,8 +9,8 @@ const end = setTimeout(() => { console.log('čas vypršal'); process.exit(1); },
   const t0 = Date.now(), say = (...a) => console.log(((Date.now() - t0) / 1000).toFixed(1), ...a);
   const fs = require('fs'), path = require('path');
   // Najnovšie súbory ešte pred nahratím; adresa a služby sú skutočné.
-  if (process.argv[2] !== 'nahrate') await ctx.route(u => u.hostname === 'durkooo.github.io', r => { const f = new URL(r.request().url()).pathname.replace('/kino-app/', '') || 'index.html'; r.fulfill({ path: path.join(__dirname, '../web', f) }); });
-  await p.goto('https://durkooo.github.io/kino-app/'); await p.locator('.herotext .name').waitFor(); say('otvorené');
+  if (process.argv[2] !== 'nahrate') await ctx.route(u => u.hostname === 'bimbodurko.github.io', r => { const f = new URL(r.request().url()).pathname.replace('/kino-app/', '') || 'index.html'; r.fulfill({ path: path.join(__dirname, '../web', f) }); });
+  await p.goto('https://bimbodurko.github.io/kino-app/'); await p.locator('.herotext .name').waitFor(); say('otvorené');
   await p.locator('.btn:has-text("Zadať ručne")').click();
   for (const u of ['https://v3-cinemeta.strem.io/manifest.json', 'https://opensubtitles-v3.strem.io/manifest.json', 'https://stremio.sosac.tv/cs/manifest.json']) { await p.locator('input[type=url]').fill(u); await p.locator('.btn:has-text("Pridať addon")').click(); await p.waitForTimeout(2500); }
   say('addony', await p.locator('.line b').allInnerTexts()); await p.screenshot({ path: 'zive-1.png' });
