@@ -30,7 +30,8 @@ Schválené slovami „Nasad 6,7 ale na 6 daj pred pustenim odpocet 5 sekund s t
   Pri dokončení nebol prístup k repozitáru na GitHube (403/404), preto najprv overiť, či sú nahraté a či prešli oba buildy.
 - Repozitár je od 31. 12. 2026 na adrese `BimboDurko/kino-app` (predtým `Durkooo/kino-app`). Stránka pre projektor sa tým presunula na
   `https://bimbodurko.github.io/kino-app/`; adresa je v `ProjectorLink.swift`, `appka/start.js` a v návode. Balík nainštalovaný skôr hľadá nové
-  verzie na starej adrese, treba ho nainštalovať znova. Staré meno na GitHube si môže zobrať ktokoľvek.
+  verzie na starej adrese, treba ho nainštalovať znova. Účet `Durkooo` existuje ďalej, repozitár sa len presunul do iného účtu.
+  Ak sa vráti do `Durkooo`, treba vziať späť commity „Follow … to its new address“ na `main` aj `web`.
 - Koniec časti → `NextCountdown.swift` (web: `countDown()` v `player.js`): 5 s, „Pustiť hneď“ / „Zastaviť“, Späť = zastaviť, na pozadí odpočet stojí.
   Kartička v závere už nesľubuje čas, len „Spustí sa po skončení tejto časti“; jej tlačidlo pustí ďalšiu bez odpočtu.
   „Stále pozeráte?“ a časovač „Po tejto časti“ majú prednosť pred odpočtom. Zdroj ďalšej sa hľadá v posledných štyroch minútach aj na projektore.
