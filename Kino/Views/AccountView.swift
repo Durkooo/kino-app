@@ -1,7 +1,9 @@
 import SwiftUI
 
-/// Účet FastShare: prihlásenie, stav a skúška prehrávania.
-struct FastShareView: View {
+/// Účet na zdroj zabudovaný v Kine: prihlásenie, stav a skúška prehrávania.
+struct AccountView: View {
+    let source: BuiltInSource
+
     @EnvironmentObject private var addons: AddonStore
     @State private var name = ""
     @State private var password = ""
@@ -14,22 +16,22 @@ struct FastShareView: View {
 
     var body: some View {
         List {
-            if let account = addons.fastShare {
+            if let account = addons.accounts[source] {
                 overview(account)
             } else {
                 form
             }
         }
-        .navigationTitle("FastShare")
-        .task(id: addons.fastShare) {
+        .navigationTitle(source.name)
+        .task(id: addons.accounts[source]) {
             status = nil
             trial = nil
-            guard addons.fastShare != nil else { return }
-            let s = await addons.checkFastShare()
+            guard addons.accounts[source] != nil else { return }
+            let s = await addons.check(source)
             if !Task.isCancelled { status = s }
         }
-        .alert("Odhlásiť sa z FastShare?", isPresented: $asksToSignOut) {
-            Button("Odhlásiť sa", role: .destructive) { addons.setFastShare(nil) }
+        .alert("Odhlásiť sa z \(source.name)?", isPresented: $asksToSignOut) {
+            Button("Odhlásiť sa", role: .destructive) { addons.setAccount(nil, for: source) }
             Button("Zrušiť", role: .cancel) {}
         } message: {
             Text("Odhlásia sa aj vaše ostatné zariadenia s touto appkou.")
@@ -40,7 +42,7 @@ struct FastShareView: View {
 
     @ViewBuilder private var form: some View {
         Section("Prihlásenie") {
-            TextField("Prihlasovacie meno", text: $name)
+            TextField(source == .webshare ? "Prihlasovacie meno alebo e-mail" : "Prihlasovacie meno", text: $name)
                 .textContentType(.username)
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
@@ -57,8 +59,14 @@ struct FastShareView: View {
             #if os(tvOS)
             note("Najľahšie sa prihlásite na iPhone, Apple TV si účet prevezme cez iCloud.")
             #endif
-            note("Treba vlastný účet na fastshare.cz s neobmedzeným sťahovaním alebo kreditom. Súbory z neho sa potom ukážu medzi ostatnými zdrojmi.")
-            note("Prihlásenie sa ukladá v appke a vo vašom iCloude, odkiaľ ho prevezmú vaše ostatné zariadenia. Zvoľte si heslo, ktoré nepoužívate nikde inde.")
+            switch source {
+            case .webshare:
+                note("Treba vlastný účet na webshare.cz s VIP. Kino potom hľadá na Webshare samo a nepotrebuje naň žiadny addon.")
+                note("Heslo sa neukladá. Kino si nechá len jeho odtlačok v appke a vo vašom iCloude, odkiaľ ho prevezmú vaše ostatné zariadenia. Prihlásiť sa treba znova až po zmene hesla.")
+            case .fastShare:
+                note("Treba vlastný účet na fastshare.cz s neobmedzeným sťahovaním alebo kreditom. Súbory z neho sa potom ukážu medzi ostatnými zdrojmi.")
+                note("Prihlásenie sa ukladá v appke a vo vašom iCloude, odkiaľ ho prevezmú vaše ostatné zariadenia. Zvoľte si heslo, ktoré nepoužívate nikde inde.")
+            }
         }
     }
 
@@ -69,17 +77,17 @@ struct FastShareView: View {
     private var canSignIn: Bool { !signingIn && !name.trimmingCharacters(in: .whitespaces).isEmpty && !password.isEmpty }
 
     private func signIn() {
-        let account = FastShareAccount(login: name.trimmingCharacters(in: .whitespaces), password: password)
         signingIn = true
         problem = nil
         Task {
             do {
-                _ = try await FastShare.login(account)
-                addons.setFastShare(account)
+                let account = try await source.service.account(name: name.trimmingCharacters(in: .whitespaces), password: password)
+                _ = try await source.service.login(account)
+                addons.setAccount(account, for: source)
                 name = ""
                 password = ""
             } catch {
-                problem = (error as? FastShare.Problem ?? .unavailable("neodpovedá")).sentence
+                problem = SourceProblem(error).sentence
             }
             signingIn = false
         }
@@ -87,7 +95,7 @@ struct FastShareView: View {
 
     // MARK: Prihlásený účet
 
-    @ViewBuilder private func overview(_ account: FastShareAccount) -> some View {
+    @ViewBuilder private func overview(_ account: SourceAccount) -> some View {
         Section("Účet") {
             VStack(alignment: .leading, spacing: 4) {
                 Text(account.login).font(.headline)
@@ -99,7 +107,7 @@ struct FastShareView: View {
             Button(testing ? "Skúšam…" : "Vyskúšať prehrávanie") { test() }
                 .disabled(testing)
             if let trial { StatusLine(trial) }
-            note(FastShare.savedCredit?.unlimited == false
+            note(source.savedCredit?.unlimited == false
                  ? "Stiahne kúsok filmu Matrix. Z kreditu sa pritom môže odrátať veľkosť celého súboru, vyberie sa preto malý."
                  : "Stiahne kúsok filmu Matrix, aby bolo jasné, či účet dovolí aj prehrávať.")
         }
@@ -109,7 +117,7 @@ struct FastShareView: View {
         testing = true
         trial = nil
         Task {
-            trial = await FastShare.tryPlayback()
+            trial = await source.tryPlayback()
             testing = false
         }
     }

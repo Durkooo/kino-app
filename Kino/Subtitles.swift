@@ -65,7 +65,7 @@ enum OSHash {
     static func compute(url: URL, headers: [String: String]) async -> (hash: String, size: Int64)? {
         guard url.scheme?.hasPrefix("http") == true else { return nil }
         // Nie je známe, či si FastShare z kreditu neodráta pri každej požiadavke celý súbor.
-        if FastShare.site(of: url.host) != nil, FastShare.savedCredit?.unlimited != true { return nil }
+        if FastShare.site(of: url.host) != nil, BuiltInSource.fastShare.savedCredit?.unlimited != true { return nil }
         guard let head = await chunk(url, headers, range: "bytes=0-\(chunkSize - 1)"),
               let size = head.size, size >= Int64(chunkSize * 2),
               let tail = await chunk(url, headers, range: "bytes=\(size - Int64(chunkSize))-\(size - 1)")

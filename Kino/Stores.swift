@@ -7,7 +7,8 @@ final class AddonStore: ObservableObject {
     static let defaultManifest = "https://v3-cinemeta.strem.io/manifest.json"
 
     @Published private(set) var addons: [InstalledAddon] = []
-    @Published private(set) var fastShare = FastShare.savedAccount
+    /// Účty na zdroje zabudované v appke.
+    @Published private(set) var accounts = Dictionary(uniqueKeysWithValues: BuiltInSource.allCases.compactMap { s in s.savedAccount.map { (s, $0) } })
     private let key = "installedAddons.v1"
     private let cloudKey = "addonURLs.v1"
     private let kvs = NSUbiquitousKeyValueStore.default
@@ -23,12 +24,12 @@ final class AddonStore: ObservableObject {
             forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification, object: kvs, queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                self?.pullFastShare()
+                self?.pullAccounts()
                 await self?.reconcileFromCloud()
             }
         }
         kvs.synchronize()
-        pullFastShare()
+        pullAccounts()
 
         if kvs.array(forKey: cloudKey) != nil {
             Task { await reconcileFromCloud() }
@@ -89,48 +90,50 @@ final class AddonStore: ObservableObject {
         saveLocal()
     }
 
-    // MARK: FastShare
+    // MARK: Účty vstavaných zdrojov
 
-    func setFastShare(_ account: FastShareAccount?) {
-        apply(account)
-        pushFastShare()
+    func setAccount(_ account: SourceAccount?, for source: BuiltInSource) {
+        apply(account, source)
+        push(source)
     }
 
-    private func pushFastShare() {
-        kvs.set(fastShare.flatMap { try? JSONEncoder().encode($0) } ?? FastShare.signedOut, forKey: FastShare.accountKey)
+    private func push(_ source: BuiltInSource) {
+        kvs.set(accounts[source].flatMap { try? JSONEncoder().encode($0) } ?? BuiltInSource.signedOut, forKey: source.accountKey)
         kvs.synchronize()
     }
 
-    private func pullFastShare() {
-        guard let data = kvs.data(forKey: FastShare.accountKey) else {
-            // Prihlásenie sa do iCloudu nedostalo, napr. hneď po inštalácii.
-            if fastShare != nil { pushFastShare() }
-            return
+    private func pullAccounts() {
+        for source in BuiltInSource.allCases {
+            guard let data = kvs.data(forKey: source.accountKey) else {
+                // Prihlásenie sa do iCloudu nedostalo, napr. hneď po inštalácii.
+                if accounts[source] != nil { push(source) }
+                continue
+            }
+            let remote: SourceAccount? = BuiltInSource.decode(data)
+            if remote != accounts[source], remote != nil || data == BuiltInSource.signedOut { apply(remote, source) }
         }
-        let remote: FastShareAccount? = FastShare.decode(data)
-        if remote != fastShare, remote != nil || data == FastShare.signedOut { apply(remote) }
     }
 
-    private func apply(_ account: FastShareAccount?) {
-        FastShare.save(account)
-        fastShare = account
+    private func apply(_ account: SourceAccount?, _ source: BuiltInSource) {
+        source.save(account)
+        accounts[source] = account
     }
 
-    /// Overí účet znova. Kredit si pritom zapíše FastShare sám, obrazovky sa o ňom dozvedia odtiaľto.
-    func checkFastShare() async -> AddonStatus {
-        let s = await FastShare.status()
+    /// Overí účet znova. Čo sa s ním dá prehrať, si pritom zapíše zdroj sám, obrazovky sa o tom dozvedia odtiaľto.
+    func check(_ source: BuiltInSource) async -> AddonStatus {
+        let s = await source.status()
         objectWillChange.send()
         return s
     }
 
-    /// Odkiaľ sa hľadajú zdroje: addony a prihlásený FastShare. Medzi `addons` nepatrí, neinštaluje sa ani nemá katalógy.
+    /// Odkiaľ sa hľadajú zdroje: addony a vstavané zdroje s účtom. Tie medzi `addons` nepatria, neinštalujú sa ani nemajú katalógy.
     var sources: [InstalledAddon] {
-        addons.filter { $0.manifest.resources.contains { $0.name == "stream" } } + (fastShare == nil ? [] : [FastShare.addon])
+        addons.filter { $0.manifest.resources.contains { $0.name == "stream" } } + BuiltInSource.allCases.filter { accounts[$0] != nil }.map(\.addon)
     }
 
     /// Pre strážcu dabingu: účet bez predplatného by vyzeral ako pokazený addon a „bez dabingu“ by sa už nikdy nezistilo.
     var workingSources: [InstalledAddon] {
-        sources.filter { $0.id != FastShare.addon.id || FastShare.savedCredit?.isEmpty != true }
+        sources.filter { BuiltInSource.of($0)?.savedCredit?.isEmpty != true }
     }
 
     // MARK: Načítanie dát zo všetkých addonov
@@ -250,7 +253,7 @@ final class AddonStore: ObservableObject {
     }
 
     nonisolated static func streams(from addon: InstalledAddon, for target: PlaybackTarget) async -> SourceBridge.Result {
-        if addon.id == FastShare.addon.id { return await FastShare.streams(for: target) }
+        if let own = BuiltInSource.of(addon) { return await own.streams(for: target) }
         let type = target.type, id = target.videoId
         var failed = false
         if addon.manifest.supports(resource: "stream", type: type, id: id) {

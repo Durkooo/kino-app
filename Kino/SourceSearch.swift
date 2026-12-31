@@ -56,15 +56,15 @@ final class SourceSearches {
     nonisolated static let validity: Double = 10 * 60
 
     private struct Key: Hashable {
-        let target: PlaybackTarget, sources: [String], account: FastShareAccount?, hasCredit: Bool, speed: ConnectionSpeed?
+        let target: PlaybackTarget, sources: [String], accounts: [BuiltInSource: SourceAccount], working: [String], speed: ConnectionSpeed?
     }
 
     private var searches: [Key: SourceSearch] = [:]
 
     func search(for target: PlaybackTarget, addons: AddonStore, now: Date = Date()) -> SourceSearch {
         searches = searches.filter { $0.value.isUsable(now) }
-        let key = Key(target: target, sources: addons.sources.map(\.id), account: addons.fastShare,
-                      hasCredit: FastShare.savedCredit?.isEmpty != true, speed: ConnectionSpeed.current)
+        let key = Key(target: target, sources: addons.sources.map(\.id), accounts: addons.accounts,
+                      working: addons.workingSources.map(\.id), speed: ConnectionSpeed.current)
         if let s = searches[key] { return s }
         let s = SourceSearch(target, addons: addons)
         searches[key] = s

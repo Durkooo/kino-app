@@ -164,11 +164,13 @@ struct StreamItem: Codable, Hashable {
     var infoHash: String?
     var externalUrl: String?
     var behaviorHints: Hints?
-    // Údaje zo samotného videa, má ich len vstavaný FastShare. Addony ich neposielajú, tam platí to, čo je v texte.
+    // Údaje zo samotného videa, majú ich len vstavané zdroje. Addony ich neposielajú, tam platí to, čo je v texte.
     /// `VideoQuality`
     var quality: Int?
     /// V sekundách.
     var duration: Double?
+    /// Jazyk zvuku.
+    var lang: StreamLang?
 
     private enum CodingKeys: String, CodingKey {
         case name, title, description, url, ytId, infoHash, externalUrl, behaviorHints

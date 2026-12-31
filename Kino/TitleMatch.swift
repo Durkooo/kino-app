@@ -433,6 +433,8 @@ struct TitleMatcher {
         switch a.fit {
         case .exact:
             if wrongYear { return a.numbered && !isOther() ? .unsure : .other }
+            // „Dannyho parťáci – Ocean's Thirteen“ má český názov prvého dielu, ale číslo tretieho.
+            if !a.numbered, wanted.names.contains(where: { $0.number != nil && fit(f, $0, wanted).fit == .conflict }) { return sameYear ? .unsure : .other }
             // Remake: súbor bez roka je skôr ten starší film.
             let isNamesake = years.isEmpty && others.contains { o in
                 let b = best(f, o)

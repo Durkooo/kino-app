@@ -246,19 +246,21 @@ final class SpeedCheck: ObservableObject {
         let files = (found.items + found.unsure + found.hiddenSD + found.others)
             .filter { $0.id.hasPrefix(source.id + "#") && ($0.size ?? 1e9) > 300e6 && $0.stream.url?.contains(".m3u8") == false }
         guard !files.isEmpty else { return Row(name: name, note: "Skúšobný film v ňom teraz nie je.") }
-        var configuration = URLSessionConfiguration.ephemeral
-        if source.id == FastShare.addon.id {
-            do { configuration = try await FastShare.meterConfiguration() } catch {
-                return Row(name: name, note: (error as? FastShare.Problem)?.sentence ?? "Nepodarilo sa prihlásiť.")
-            }
-        }
+        var problem: SourceProblem?
         // Jeden súbor môže byť zmazaný alebo na pokazenom serveri.
         for f in files.prefix(3) where !Task.isCancelled {
             guard let url = f.stream.url.flatMap(URL.init(string:)) else { continue }
-            var request = URLRequest(url: url)
+            var request = URLRequest(url: url), configuration = URLSessionConfiguration.ephemeral
+            if let own = BuiltInSource.of(source) {
+                do { (request, configuration) = try await own.download(of: f.stream) } catch {
+                    problem = SourceProblem(error)
+                    continue
+                }
+            }
             for (k, v) in f.stream.behaviorHints?.proxyHeaders?.request ?? [:] { request.setValue(v, forHTTPHeaderField: k) }
             if let speed = await DownloadMeter.speed(of: request, configuration: configuration) { return Row(name: name, speed: speed) }
         }
+        if let problem { return Row(name: name, note: problem.sentence) }
         return Row(name: name, note: "Súbor sa nepodarilo stiahnuť.")
     }
 }

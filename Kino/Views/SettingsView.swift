@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct SettingsView: View {
-    private enum Page: Hashable { case addons, fastShare, speed, projector }
+    private enum Page: Hashable { case addons, account(BuiltInSource), speed, projector }
 
     @EnvironmentObject var addons: AddonStore
     @EnvironmentObject var tmdb: TMDBStore
@@ -21,11 +21,13 @@ struct SettingsView: View {
                             Text("\(addons.addons.count)").foregroundStyle(.secondary)
                         }
                     }
-                    NavigationLink(value: Page.fastShare) {
-                        HStack {
-                            Label("FastShare", systemImage: "externaldrive")
-                            Spacer()
-                            Text(fastShareState).foregroundStyle(.secondary)
+                    ForEach(BuiltInSource.allCases) { source in
+                        NavigationLink(value: Page.account(source)) {
+                            HStack {
+                                Label(source.name, systemImage: "externaldrive")
+                                Spacer()
+                                Text(state(of: source)).foregroundStyle(.secondary)
+                            }
                         }
                     }
                     NavigationLink(value: Page.speed) { Label("Rýchlosť pripojenia", systemImage: "speedometer") }
@@ -77,7 +79,7 @@ struct SettingsView: View {
             .navigationDestination(for: Page.self) { page in
                 switch page {
                 case .addons: AddonsView()
-                case .fastShare: FastShareView()
+                case .account(let source): AccountView(source: source)
                 case .speed: SpeedView()
                 case .projector:
                     #if os(iOS)
@@ -94,9 +96,9 @@ struct SettingsView: View {
         #endif
     }
 
-    private var fastShareState: String {
-        guard addons.fastShare != nil else { return "neprihlásené" }
-        return FastShare.savedCredit?.isEmpty == true ? "nedá sa prehrávať" : "prihlásené"
+    private func state(of source: BuiltInSource) -> String {
+        guard addons.accounts[source] != nil else { return "neprihlásené" }
+        return source.savedCredit?.isEmpty == true ? "nedá sa prehrávať" : "prihlásené"
     }
 }
 
