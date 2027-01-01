@@ -5,15 +5,16 @@ import * as addons from './addons.js';
 import * as tmdb from './tmdb.js';
 import * as builtin from './builtin.js';
 import { newEpisodes } from './sources.js';
-import { planNotices, markRead } from './care.js';
+import { planNotices, markRead, timeChoices, hourText, isOver, finishable, endText } from './care.js';
+import * as themes from './themes.js';
 
 /** Zvolená platforma, žáner a poradie; pamätá sa, kým je stránka otvorená. */
-const chosen = { isMovie: true, provider: null, genre: null, sort: 'popular', byLanguage: false };
+const chosen = { isMovie: true, provider: null, genre: null, sort: 'popular', byLanguage: false, until: null };
 const lists = new Map();
 export function discover(o) {
-  const key = JSON.stringify([o.isMovie, o.provider, o.genre, o.sort, o.byLanguage]);
-  // Zoznam s chybou sa pri ďalšom otvorení načíta znova.
-  if (!lists.has(key) || lists.get(key).error && !lists.get(key).items.length) lists.set(key, new tmdb.Discover(o));
+  const key = JSON.stringify([o.isMovie, o.provider, o.genre, o.sort, o.byLanguage, o.until]), old = lists.get(key);
+  // Zoznam s chybou sa pri ďalšom otvorení načíta znova. Čo sa do zvoleného času stihlo pred chvíľou, už nemusí.
+  if (!old || old.error && !old.items.length || o.until && Date.now() - old.made > 15 * 60_000) lists.set(key, new tmdb.Discover(o));
   if (lists.size > 12) lists.delete(lists.keys().next().value);
   return lists.get(key);
 }
@@ -25,17 +26,23 @@ export const open = (title, more = {}) => go('detail', { title, ...more });
 const minutesLeft = s => s == null ? null : s < 60 ? 'ostáva menej než minúta' : `ostáva ${tmdb.timeText(Math.round(s / 60))}`;
 const partOf = t => t.season != null && t.episode != null ? `S${t.season}E${t.episode}` : null;
 
-/** Karty do pásu, ktoré pribúdajú pri posúvaní. */
-export function growingShelf(list, card, opt = {}) {
-  let shown = 0;
-  const el = shelf([], { ...opt, more: () => list.more().then(fill) });
-  const fill = () => {
-    if (list.items.length > shown) { el.track.append(...list.items.slice(shown).map(card)); shown = list.items.length; el.update(); }
-    if (!shown && list.page) opt.empty?.(list.error);
-    else if (!shown && list.error) opt.empty?.(list.error);
-  };
-    el.start = () => { fill(); if (!shown) list.more().then(fill); else el.update(); };
-  el.start();
+/** Karty do pásu, ktoré pribúdajú pri posúvaní. Pozreté filmy sa podľa nastavenia vynechajú; before = karty pred nimi. */
+function growingShelf(list, card, { before = [], empty }) {
+  let used = 0, count = before.length;
+  // Zoznam už môže byť načítaný, kto pás vytvára, ho ešte nemá v ruke.
+  const more = () => list.more().then(fill), none = e => queueMicrotask(() => empty(e)), el = shelf(before, { more });
+  function fill() {
+    if (list.items.length > used) {
+      const fresh = tmdb.wanted(list.items.slice(used));
+      el.track.append(...fresh.map(card));
+      used = list.items.length; count += fresh.length;
+      el.update();
+    }
+    if (list.error) { if (!count) none(list.error); return; }
+    if (count < 12 && list.hasMore) more(); else if (!count) none(null);
+  }
+  fill();
+  if (used) el.update();
   return el;
 }
 
@@ -52,20 +59,22 @@ define('home', (el, _, screen) => {
     h('div.topbar', {}, platforms, h('nav', {}, round('search', 'Hľadať', () => go('search')), round('list', 'Môj zoznam', () => go('saved')),
       round('sparkle', 'Pretože ste pozerali', () => go('suggestions')), round('gear', 'Nastavenia', () => go('settings')), full)), pager);
 
-  let rows = [], at = 0, kept = null, wantsCatalogs = false, news = [], shown = null, dirty = false;
-  const hasKey = () => !!store.tmdbKey(), isList = () => hasKey() && (chosen.provider != null || chosen.genre != null);
+  let rows = [], at = 0, kept = null, drawn = null, wantsCatalogs = false, news = [], shown = null, dirty = false;
+  const hasKey = () => !!store.tmdbKey(), isList = () => hasKey() && (chosen.provider != null || chosen.genre != null || chosen.until != null);
 
   // MARK: Veľký obrázok
 
   let turn = 0;
   async function show(t, row) {
-    const key = tmdb.keyOf(t) + (row?.id ?? '');
-    rows.forEach(r => { if (r.noteEl) r.noteEl.textContent = r === row ? t.note ?? '' : ''; });
+    const key = tmdb.keyOf(t) + (row?.id ?? '') + (t.theme?.id ?? '');
+    rows.forEach(r => { if (r.noteEl) r.noteEl.textContent = r === row && !t.theme ? t.note ?? '' : ''; });
     if (shown === key) return;
     shown = key;
-    const mine = ++turn, draw = f => {
-      const isNamed = !!f.name;
-      text.replaceChildren(h('div.name', { style: `font-size:${nameSize(f.name, 1.05)}` }, isNamed ? f.name : ''), facts(f, { chosen: isList() ? chosen.genre : null }), f.overview ? h('div.about', {}, f.overview) : '');
+    const mine = ++turn, name = s => h('div.name', { style: `font-size:${nameSize(s, 1.05)}` }, s), about = s => s ? h('div.about', {}, s) : '';
+    const draw = f => {
+      if (t.theme) { text.replaceChildren(name(t.name), h('div.facts', {}, [t.theme.note, t.note].filter(Boolean).join('  ·  ')), about(themes.names(t.theme))); return; }
+      const ends = isList() && chosen.until ? endText(t.remaining ?? f.runtime * 60) : null;
+      text.replaceChildren(name(f.name), facts(f, { chosen: isList() ? chosen.genre : null }), ends ? h('div.until', {}, icon('clock'), ends) : '', about(f.overview));
     };
     let f = tmdb.filled(t, tmdb.knownInfo(t));
     draw(f);
@@ -87,15 +96,15 @@ define('home', (el, _, screen) => {
 
   const chip = (name, on, f) => h('button.chip', { class: on ? 'on' : '', onclick: f }, name);
   function change(patch) {
-    const was = isList(), will = { ...chosen, ...patch }, isPlain = will.provider == null && will.genre == null;
-    // Zrušenie platformy alebo žánru je krok späť, aby ho tlačidlo Späť nemuselo robiť druhý raz.
-    if (was && isPlain && isSub()) { back(); return; }
+    const was = isList(), will = { ...chosen, ...patch }, isPlain = will.provider == null && will.genre == null && will.until == null;
+    // Zrušenie platformy, žánru alebo času je krok späť, aby ho tlačidlo Späť nemuselo robiť druhý raz.
+    if (was && isPlain && isSub()) { chosen.isMovie = will.isMovie; back(); return; }
     Object.assign(chosen, patch);
     if (!was && isList()) pushSub();
     shown = null;
     draw();
   }
-  screen.onstate = s => { if (!s?.sub && isList()) { Object.assign(chosen, { provider: null, genre: null }); shown = null; draw(); } };
+  screen.onstate = s => { if (!s?.sub && isList()) { Object.assign(chosen, { provider: null, genre: null, until: null }); shown = null; draw(); } };
   function bars() {
     pager.hidden = isList();
     platforms.hidden = genres.hidden = !hasKey();
@@ -108,42 +117,52 @@ define('home', (el, _, screen) => {
     genres.replaceChildren(s);
     s.track.scrollLeft = old;
   }
+  async function pickTime() {
+    const t = await ask('Dokedy má film skončiť?', null, [...timeChoices().map(d => [d, `Do ${hourText(d)}`]), ...(chosen.until ? [['all', 'Bez obmedzenia']] : []), [null, 'Zrušiť']]);
+    if (t === 'all') change({ until: null });
+    // Seriály sa podľa času hľadať nedajú.
+    else if (t) change({ until: t, isMovie: true, genre: chosen.genre && tmdb.counterpart(chosen.genre, true) });
+  }
   const sorts = () => h('div.chips', {},
     chip('Filmy', chosen.isMovie, () => chosen.isMovie || change({ isMovie: true, genre: chosen.genre && tmdb.counterpart(chosen.genre, true) })),
-    chip('Seriály', !chosen.isMovie, () => chosen.isMovie && change({ isMovie: false, genre: chosen.genre && tmdb.counterpart(chosen.genre, false) })), h('div.gap'),
+    chip('Seriály', !chosen.isMovie, () => chosen.isMovie && change({ isMovie: false, until: null, genre: chosen.genre && tmdb.counterpart(chosen.genre, false) })), h('div.gap'),
     tmdb.SORTS.map(([id, name]) => chip(name, chosen.sort === id, () => change({ sort: id }))), h('div.gap'),
-    chip('SK › CZ › EN', chosen.byLanguage, () => change({ byLanguage: !chosen.byLanguage })));
+    chip('SK › CZ › EN', chosen.byLanguage, () => change({ byLanguage: !chosen.byLanguage })), h('div.gap'),
+    chip(chosen.until ? 'Do ' + hourText(chosen.until) : 'Stihnem do…', !!chosen.until, pickTime));
 
   // MARK: Riadky
 
+  const resumed = r => ({ ...tmdb.fromTarget(r.target), note: [partOf(r.target), r.fraction == null ? 'ďalšia časť' : minutesLeft(r.remaining)].filter(Boolean).join(' · '), progress: r.fraction, target: r.target, remaining: r.remaining });
+  const resume = t => go('player', { target: { ...t.target, localName: t.target.localName ?? tmdb.knownInfo(t)?.name ?? null } });
   function makeRows() {
-    const out = [], resume = store.resumeItems().slice(0, 20);
-    if (resume.length) out.push({ id: 'resume', title: 'Pokračovať v pozeraní', items: resume.map(r => {
-      const t = tmdb.fromTarget(r.target);
-      return { ...t, note: [partOf(r.target), r.fraction == null ? 'ďalšia časť' : minutesLeft(r.remaining)].filter(Boolean).join(' · '), progress: r.fraction, target: r.target };
-    }) });
+    const out = [], started = store.resumeItems().slice(0, 20);
+    if (started.length) out.push({ id: 'resume', title: 'Pokračovať v pozeraní', items: started.map(resumed) });
     if (news.length) out.push({ id: 'episodes', title: 'Nové časti', items: news.map(n => ({ ...n.title, note: n.note, part: n })) });
     if (hasKey()) out.push({ id: 'discover', kind: 'discover' });
     else out.push({ id: 'key', kind: 'note', title: 'Na objavovanie treba TMDB kľúč.', note: 'Prenesie sa z iPhonu spolu s addonmi, alebo ho zadajte v nastaveniach.' });
+    out.push({ id: 'themes', title: 'Výbery', items: themes.cards() });
     if (!wantsCatalogs && hasKey()) return out;
     const found = addons.homeCatalogs().filter(c => pages.get(c.id)?.empty !== true);
     return [...out, ...found.map(c => ({ id: c.id, title: c.title, catalog: c }))];
   }
   function card(t, row) {
     const onover = () => show(t, row);
-    if (t.target) return wideCard(t, { onover, progress: t.progress, onopen: () => go('player', { target: { ...t.target, localName: t.target.localName ?? tmdb.knownInfo(t)?.name ?? null } }),
+    if (t.target) return wideCard(t, { onover, progress: t.progress, onopen: () => resume(t),
       tools: [['info', 'Otvoriť detail', () => open(t)], ['close', 'Odstrániť z rozpozeraných', () => { store.dismiss(t.target.metaId); toast('Odstránené. Miesto, kde sa pozeranie skončilo, si Kino pamätá.'); }]] });
     if (t.part) return wideCard(t, { onover, onopen: () => open(t, { season: t.part.season, episode: t.part.episode }),
       tools: [['close', 'Skryť', () => { store.write('hiddenNews', [...store.read('hiddenNews', []), ...t.part.videoIds].slice(-400)); news = news.filter(n => n !== t.part); draw(); }]] });
+    if (t.theme) return wideCard(t, { onover, label: t.name, onopen: () => go('theme', { id: t.theme.id }) });
     return wideCard(t, { onover, onopen: () => open(t) });
   }
+  /** Čo z riadka naozaj vidno: pozreté filmy sa dajú skryť, v rozpozeraných a vo výberoch ostávajú. */
+  const itemsOf = row => !row?.items ? [] : row.catalog || row.kind === 'discover' ? tmdb.wanted(row.items) : row.items;
   function fillRow(row) {
-    const el = row.el, first = () => { if (rows[at] === row && row.items?.[0]) show(row.items[0], row); };
+    const el = row.el, first = () => { const t = itemsOf(row)[0]; if (rows[at] === row && t) show(t, row); };
     if (row.kind === 'discover') {
       const list = discover(chosen);
       row.items = list.items;
       const body = growingShelf(list, t => card(t, row), { empty: e => body.replaceWith(retry(e)) });
-      list.more && Promise.resolve(list.loading).then(first);
+      Promise.resolve(list.loading).then(first);
       el.append(sorts(), body);
       return;
     }
@@ -161,7 +180,7 @@ define('home', (el, _, screen) => {
       if (!items) { wait.replaceWith(h('div.note', {}, h('p', {}, 'Katalóg neodpovedal.'), h('p', {}, btn('Skúsiť znova', 'again', e => { e.target.closest('.note').remove(); load(row, first); })))); return; }
       if (!items.length) { pages.set(row.id, { empty: true }); refresh(); return; }
       row.items = items.map(tmdb.fromMeta);
-      wait.replaceWith(shelf([...row.items.map(t => card(t, row)), h('div.card.wide', {}, h('button', { onclick: () => go('catalog', { id: row.id, title: row.title }) }, h('div.none', {}, 'Celý zoznam')))]));
+      wait.replaceWith(shelf([...itemsOf(row).map(t => card(t, row)), h('div.card.wide', {}, h('button', { onclick: () => go('catalog', { id: row.id, title: row.title }) }, h('div.none', {}, 'Celý zoznam')))]));
       first();
     });
   }
@@ -188,14 +207,15 @@ define('home', (el, _, screen) => {
       if (Math.abs(k - at) <= 1 && !r.isFilled) { r.isFilled = true; fillRow(r); }
       r.el.inert = k !== at;
     });
-    const row = rows[at];
-    if (row?.items?.[0]) show(row.items[0], row);
+    const row = rows[at], t = itemsOf(row)[0];
+    if (t) show(t, row);
     if (!wantsCatalogs && (row?.id === 'discover' || !hasKey())) { wantsCatalogs = true; refresh(); }
     down.disabled = at >= rows.length - 1;
   }
   /** Riadky, ktoré ostali rovnaké, sa neprekresľujú a zvolený ostane na mieste. */
   function refresh() {
-    const now = rows[at]?.id, sign = r => r.id + '|' + (r.items && !r.catalog && r.kind !== 'discover' ? r.items.map(t => [t.id, t.note, t.progress]).join() : '');
+    // Katalóg sa kreslí znova len vtedy, keď sa v ňom zmenilo, čo je skryté.
+    const now = rows[at]?.id, sign = r => r.id + '|' + (r.catalog ? store.settings().hideWatched && (pages.get(r.id)?.items ?? []).filter(m => tmdb.isSeen(tmdb.fromMeta(m))).map(m => m.id).join() : r.items ? r.items.map(t => [t.id, t.note, t.progress]).join() : '');
     const old = new Map(rows.map(r => [r.sign, r]));
     rows = makeRows().map(r => {
       r.sign = sign(r);
@@ -219,11 +239,13 @@ define('home', (el, _, screen) => {
     if (isList()) {
       kept ??= rows[at]?.id;
       rows = []; rowsBox.replaceChildren();
-      const list = discover(chosen);
-      const body = growingShelf(list, t => posterCard(t, { under: false, onover: () => show(t), onopen: () => open(t) }), { empty: e => body.replaceWith(retry(e)) });
+      const list = drawn = discover(chosen);
+      const unfinished = chosen.until ? finishable(store.resumeItems(), chosen.until).map(resumed) : [];
+      const body = growingShelf(list, t => posterCard(t, { under: false, onover: () => show(t), onopen: () => open(t) }), { empty: e => body.replaceWith(retry(e)),
+        before: unfinished.map(t => posterCard(t, { under: false, progress: t.progress, onover: () => show(t), onopen: () => resume(t) })) });
       listBox.replaceChildren(sorts(), body);
-      const first = () => { if (isList() && discover(chosen) === list && list.items[0]) show(list.items[0]); };
-      if (list.items.length) first(); else { text.replaceChildren(); list.more().then(first); }
+      const first = () => { const t = unfinished[0] ?? tmdb.wanted(list.items)[0]; if (isList() && discover(chosen) === list && t) show(t); };
+      if (list.items.length || unfinished.length) first(); else { text.replaceChildren(); list.more().then(first); }
       return;
     }
     listBox.replaceChildren();
@@ -235,7 +257,7 @@ define('home', (el, _, screen) => {
     const i = rows.findIndex(r => r.id === keep);
     if (i >= 0) select(i);
     if (!hasKey() && !store.addons().length && !builtin.ready().length) start();
-    else if (!shown) { const r = rows.find(x => x.items?.length); if (r) show(r.items[0], r); else if (!hasKey()) welcome(); }
+    else if (!shown) { const r = rows.find(x => itemsOf(x).length); if (r) show(itemsOf(r)[0], r); else if (!hasKey()) welcome(); }
   }
   function start() {
     welcome();
@@ -253,10 +275,20 @@ define('home', (el, _, screen) => {
     dirty = true;
     if (!el.inert) setTimeout(() => dirty && draw());
   }));
-  const loadNews = () => newEpisodes().then(n => { if (JSON.stringify(n) !== JSON.stringify(news)) { news = n; if (!isList()) refresh(); } });
+  const loadNews = () => {
+    newEpisodes().then(n => { if (JSON.stringify(n) !== JSON.stringify(news)) { news = n; if (!isList()) refresh(); } });
+    // Kreslí sa znova len vtedy, keď má z obrazovky niečo zmiznúť.
+    tmdb.identify().then(isNew => {
+      if (!isNew || !store.settings().hideWatched || !(isList() ? drawn.items : rows.flatMap(r => r.catalog || r.kind === 'discover' ? r.items ?? [] : [])).some(tmdb.isSeen)) return;
+      dirty = true;
+      if (!el.inert) draw();
+    });
+  };
   screen.onshow = () => {
     full.hidden = !document.documentElement.requestFullscreen && !document.documentElement.webkitRequestFullscreen;
-    if (dirty) { draw(); loadNews(); }
+    // Čas beží: čo sa pred filmom ešte stihlo, po ňom už nemusí.
+    if (chosen.until && isOver(chosen.until)) { change({ until: null }); loadNews(); return; }
+    if (dirty || isList() && discover(chosen) !== drawn) { draw(); loadNews(); }
   };
   draw();
   drawPlan();

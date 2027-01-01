@@ -30,6 +30,7 @@ const PATHS = {
   info: 'M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zm-1.400 8.400v7.200h2.800v-7.200zM12 6.200a1.600 1.600 0 1 0 0 3.200 1.600 1.600 0 0 0 0-3.200z', sound: 'M3 9v6h4l5 4.500v-15L7 9zm11.500-1.700v9.400a5 5 0 0 0 0-9.400zm0-3.600v2.100a6.500 6.500 0 0 1 0 12.400v2.100a8.500 8.500 0 0 0 0-16.600z',
   again: 'M12 4a8 8 0 1 1-7.700 10h2.700A5.400 5.400 0 1 0 7.700 9L10.500 11.800H3V4.300l2.800 2.800A8 8 0 0 1 12 4z', lines: 'M3 5h3v3H3zm5 0h13v3H8zM3 10.500h3v3H3zm5 0h13v3H8zM3 16h3v3H3zm5 0h13v3H8z',
   text: 'M3 4.500h18a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1zM5 11v2.200h4V11zm6 0v2.200h8V11zM5 15v2.200h8V15zm10 0v2.200h4V15z', skip: 'M4 4.500v15L14.500 12zM16 4.500h3.500v15H16z',
+  moon: 'M20.500 14.700A8.800 8.800 0 0 1 9.300 3.500a9 9 0 1 0 11.200 11.200z', clock: 'M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zm0 2.700a7.300 7.300 0 1 0 0 14.600 7.300 7.300 0 0 0 0-14.600zm-1.300 2.300h2.600v4.500l3.300 2-1.300 2.200-4.600-2.800z',
   flag: 'M5 2.500h2.400v1.300c3.600-1.700 6 1.400 11.600 0v10.400c-5.600 1.500-8-1.700-11.600 0v7.300H5z',
   full: 'M3 3h7v2.600H5.600V10H3zm11 0h7v7h-2.600V5.600H14zM3 14h2.600v4.400H10V21H3zm15.400 0H21v7h-7v-2.600h4.400z', phone: 'M7.500 1.500h9A1.500 1.500 0 0 1 18 3v18a1.500 1.500 0 0 1-1.500 1.500h-9A1.500 1.500 0 0 1 6 21V3a1.500 1.500 0 0 1 1.500-1.500zM8.400 4.500v14h7.200v-14z', erase: 'M8 5h13v14H8l-6-7zm3 3.500-1.500 1.500 2.500 2.500-2.500 2.500 1.500 1.500 2.500-2.500 2.500 2.500 1.500-1.500-2.500-2.500 2.500-2.500L16 8.500 13.500 11z',
 };
@@ -375,7 +376,7 @@ addEventListener('keydown', e => {
 
 const marksOf = t => {
   const id = tmdb.imdbOf(t);
-  const seen = t.type === 'movie' && id && store.isWatched(id), saved = store.isSaved(id);
+  const seen = tmdb.isSeen(t), saved = store.isSaved(id);
   return (seen || saved) && h('div.marks', {}, seen && h('span', { title: 'Pozreté' }, icon('check')), saved && h('span.saved', { title: 'V zozname' }, icon('list')));
 };
 const picture = (urls, fallback) => {
@@ -387,13 +388,14 @@ const picture = (urls, fallback) => {
 };
 const metahub = (t, size) => t.id?.startsWith('tt') ? `https://images.metahub.space/background/${size}/${t.id}/img` : null;
 
-/** Karta na šírku: obrázok, názov, priebeh pozerania. tools = [ikona, popis, činnosť]. */
-export function wideCard(t, { onopen, onover, progress, tools = [] }) {
+const progressBar = value => value != null && h('div.bar', {}, h('i', { style: `width:${Math.max(value, 0.02) * 100}%` }));
+/** Karta na šírku: obrázok, názov, priebeh pozerania. tools = [ikona, popis, činnosť]; label = nápis namiesto názvu filmu. */
+export function wideCard(t, { onopen, onover, progress, tools = [], label }) {
   const el = h('div.card.wide'), b = h('button', { onclick: onopen, ariaLabel: t.name });
   const draw = () => {
     const i = tmdb.filled(t, tmdb.knownInfo(t));
     b.replaceChildren(picture([tmdb.image(i.wide, 'w780')?.replace('/w780/', '/w500/'), metahub(t, 'small'), i.poster], ''),
-      h('div.label', { class: progress != null ? 'up' : '' }, i.name), marksOf(t) || '', progress != null ? h('div.bar', {}, h('i', { style: `width:${Math.max(progress, 0.02) * 100}%` })) : '');
+      h('div.label', { class: progress != null ? 'up' : '' }, label ?? i.name), !label && marksOf(t) || '', progressBar(progress) || '');
   };
   draw();
   // Titul z histórie alebo z addonu obrázok na šírku nemá, kým sa nezistí.
@@ -404,8 +406,8 @@ export function wideCard(t, { onopen, onover, progress, tools = [] }) {
   return el;
 }
 /** Plagát; pod ním názov a poznámka, ak majú byť. */
-export function posterCard(t, { onopen, onover, tools = [], under = true, note }) {
-  const el = h('div.card.poster', {}, h('button', { onclick: onopen, ariaLabel: t.name }, picture([t.poster], t.name), marksOf(t), !under && t.rating != null && h('div.rate', {}, '★ ' + tmdb.ratingText(t.rating))));
+export function posterCard(t, { onopen, onover, tools = [], under = true, note, progress }) {
+  const el = h('div.card.poster', {}, h('button', { onclick: onopen, ariaLabel: t.name }, picture([t.poster], t.name), marksOf(t), progressBar(progress), !under && progress == null && t.rating != null && h('div.rate', {}, '★ ' + tmdb.ratingText(t.rating))));
   if (tools.length) el.append(h('div.tools', {}, tools.map(([name, label, f]) => round(name, label, f))));
   if (onover) hover(el, onover);
   if (!under) return el;

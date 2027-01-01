@@ -3,6 +3,7 @@
 import * as store from './store.js';
 import { getJSON, HTTPError, plain, parseName, episodeIn, namesOf, meta as addonMeta } from './addons.js';
 import { fold, tokens, plural } from './rules.js';
+import { minutesTo, SHORTEST } from './care.js';
 import { titleName, knownTitle, seriesParts, TitleMatcher } from './match.js';
 
 export const image = (path, size) => path ? (path.startsWith('/') ? `https://image.tmdb.org/t/p/${size}${path}` : path) : null;
@@ -52,6 +53,10 @@ export const tmdbKind = t => t.type === 'movie' ? 'movie' : 'tv';
 const ids = new store.Cache('ids', 2500);
 /** TMDB má v zoznamoch len vlastné ID, addony poznajú IMDb ID. Čo sa raz zistilo, sa pamätá. */
 export const imdbOf = t => t.id ?? (t.tmdb ? ids.get(`${tmdbKind(t)}-${t.tmdb}`) : null) ?? null;
+/** Film, ktorý už niekto videl. */
+export const isSeen = t => { if (t.type !== 'movie') return false; const id = imdbOf(t), real = id && !id.startsWith('tt') ? links.get(id)?.imdb ?? id : id; return !!real && store.isWatched(real); };
+/** Čo sa z filmov ukáže na Domove. Seriály ostávajú vždy. */
+export const wanted = items => store.settings().hideWatched ? items.filter(t => !isSeen(t)) : items;
 export const keyOf = t => t.id ?? `${tmdbKind(t)}-${t.tmdb}`;
 
 export function fromTMDB(i, isMovie = i.media_type ? i.media_type !== 'tv' : i.title != null) {
@@ -165,6 +170,30 @@ export async function find(imdb) {
   finds.set(imdb, f);
   ids.set(`${movie ? 'movie' : 'tv'}-${f.tmdb}`, imdb);
   return f;
+}
+
+/** Pozretým filmom doplní ID z TMDB, aby ich Domov spoznal na plagátoch. Každému raz, výsledok sa pamätá. Vráti, či niečo pribudlo. */
+let isIdentifying = false;
+const unfound = new Set();
+export async function identify() {
+  if (isIdentifying || !store.tmdbKey()) return false;
+  isIdentifying = true;
+  let isNew = false;
+  try {
+    const todo = [...new Set(store.watchedFilms())].filter(id => !finds.get(id) && !unfound.has(id)).slice(0, 200);
+    for (let i = 0; i < todo.length; i += 5) {
+      await Promise.all(todo.slice(i, i + 5).map(async id => { if (await find(id)) isNew = true; else unfound.add(id); }));
+      await new Promise(f => setTimeout(f, 200));
+    }
+  } catch { /* bez internetu sa skúsi nabudúce */ }
+  isIdentifying = false;
+  return isNew;
+}
+
+/** Titul podľa IMDb ID tak, ako ho dáva hľadanie; null = TMDB ho nepozná. */
+export async function findItem(imdb) {
+  const r = await get('find/' + imdb, { external_source: 'imdb_id', language: 'sk-SK' }).catch(() => null), movie = r?.movie_results?.[0], tv = r?.tv_results?.[0];
+  return movie ? { ...movie, media_type: 'movie' } : tv ? { ...tv, media_type: 'tv' } : null;
 }
 
 /** Údaje o titule, alebo null (bez kľúča, bez odpovede či titul na TMDB nie je). */
@@ -326,8 +355,8 @@ export function basicMatcher(t, i = null, r = null) {
 export const SORTS = [['popular', 'Populárne'], ['rating', 'Najlepšie hodnotené'], ['newest', 'Najnovšie']];
 /** Zoznam filmov alebo seriálov podľa platformy, žánru a poradia. Strany pribúdajú volaním more(). */
 export class Discover {
-  constructor({ isMovie = true, provider = null, genre = null, sort = 'popular', byLanguage = false }) {
-    Object.assign(this, { isMovie, provider, genre, sort, byLanguage, items: [], page: 0, pages: 1, lang: 0, loading: null, error: null });
+  constructor({ isMovie = true, provider = null, genre = null, sort = 'popular', byLanguage = false, until = null }) {
+    Object.assign(this, { isMovie, provider, genre, sort, byLanguage, made: Date.now(), minutes: until && isMovie ? Math.max(SHORTEST, minutesTo(until)) : null, items: [], page: 0, pages: 1, lang: 0, loading: null, error: null });
   }
   static languages = ['sk', 'cs', 'en'];
   get hasMore() { return this.page < this.pages || this.byLanguage && this.lang + 1 < Discover.languages.length; }
@@ -347,6 +376,7 @@ export class Discover {
     if (sort === 'rating') q['vote_count.gte'] = 300;
     if (sort === 'newest') { q[date + '.lte'] = today(); q['vote_count.gte'] = 10; }
     if (this.genre) q.with_genres = this.genre;
+    if (this.minutes) { q['with_runtime.gte'] = SHORTEST; q['with_runtime.lte'] = this.minutes; }
     if (this.provider) Object.assign(q, { with_watch_providers: this.provider, watch_region: 'SK', with_watch_monetization_types: 'flatrate' });
     const r = await get('discover/' + (isMovie ? 'movie' : 'tv'), q);
     this.page = r.page;
@@ -400,6 +430,20 @@ export async function suggestions(t) {
     .filter(p => p.poster_path && p.release_date > d.release_date && p.release_date <= today()).sort((a, b) => a.release_date < b.release_date ? -1 : 1).slice(0, 3);
   const isNext = new Set(next.map(p => p.id)), pools = [results(d.recommendations), results(d.similar)].map(l => l.filter(i => !isNext.has(i.id)));
   return [...next.map(p => ({ ...fromTMDB(p, true), note: 'ďalší diel' })), ...rankSimilar(d, pools).map(p => fromTMDB(p, isMovie))];
+}
+
+/** Ďalší diel filmovej série, ktorý už vyšiel a ešte nebol pozretý, ako cieľ na prehranie. Inak null. Podľa FilmSequel.swift. */
+export async function sequel(imdb) {
+  if (!store.tmdbKey() || !imdb?.startsWith('tt')) return null;
+  const f = await find(imdb), series = f?.isMovie && (await titlePage(f.tmdb, true)).collection;
+  if (!series) return null;
+  const parts = await collection(series, 'sk-SK'), mine = parts.find(p => p.id === f.tmdb)?.release_date;
+  if (!mine) return null;
+  for (const p of parts.filter(p => p.id !== f.tmdb && p.poster_path && p.release_date > mine && p.release_date <= today()).sort((a, b) => a.release_date < b.release_date ? -1 : 1)) {
+    const t = fromTMDB(p, true), id = await resolveIMDb(t);
+    if (id && !store.isWatched(id)) return { metaId: id, type: 'movie', name: p.original_title || t.name, poster: t.poster, videoId: id, season: null, episode: null, year: t.year, localName: t.name, next: null };
+  }
+  return null;
 }
 
 // MARK: Ľudia

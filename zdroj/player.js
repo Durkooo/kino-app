@@ -1,5 +1,5 @@
 // Prehrávač: vlastné ovládanie cez kurzor, titulky, pokračovanie, náhradné zdroje a ďalšia časť. Podľa PlayerRouter.swift.
-import { h, btn, round, icon, define, go, back, replace, toast, enterFull, leaveFull, isFull, setKeys, isApp } from './ui.js';
+import { h, btn, round, icon, define, go, back, replace, toast, enterFull, leaveFull, isFull, setKeys, isApp, focus } from './ui.js';
 import * as store from './store.js';
 import * as addons from './addons.js';
 import * as sources from './sources.js';
@@ -7,18 +7,35 @@ import * as builtin from './builtin.js';
 import * as care from './care.js';
 import { LANG, langBadge, wantsSubtitles } from './rules.js';
 import { fullTitle } from './detail.js';
-import { SIZES } from './pages.js';
+import { SIZES, PLACES } from './pages.js';
+import { JumpBack } from './jump.js';
+import * as night from './night.js';
+import * as tmdb from './tmdb.js';
 
 export const clock = s => { s = Math.max(0, Math.floor(s || 0)); const p = n => String(n).padStart(2, '0'), H = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return H ? `${H}:${p(m)}:${p(s % 60)}` : `${m}:${p(s % 60)}`; };
 /** Zdroj, ktorý sa za tento čas nespustí, sa nahradí iným. */
 const START_LIMIT = 25_000, STALL_LIMIT = 20_000;
+/** Zvuk cez úpravu na tomto zariadení neprešiel, ďalšie filmy to už neskúšajú. */
+let isNightBroken = false;
 
 define('player', (el, { target, fromStart, source: asked, automatic = 0, sizeLimit = null }, screen) => {
   screen.leavesWithFull = true;
   const wantsFull = store.settings().fullscreen, enters = wantsFull && !isFull();
   if (enters) enterFull();
 
-  const video = h('video', { playsInline: true, preload: 'auto', disablePictureInPicture: true }), subs = h('div.subs');
+  const makeVideo = () => h('video', { playsInline: true, preload: 'auto', disablePictureInPicture: true }), subs = h('div.subs'), handlers = [];
+  let video = makeVideo(), sound = null;
+  /** Udalosti videa. Starý prvok sa po výmene už neozve. */
+  const on = (name, f) => { const own = e => { if (e.target === video) f(e); }; handlers.push([name, own]); video.addEventListener(name, own); };
+  /** Zvuk raz zapojený do úpravy sa od videa odpojiť nedá, iný súbor preto potrebuje nový prvok. */
+  function renewVideo() {
+    const old = video;
+    video = makeVideo();
+    for (const [name, f] of handlers) video.addEventListener(name, f);
+    sound?.close(); sound = null;
+    old.pause(); old.removeAttribute('src'); old.load();
+    old.replaceWith(video);
+  }
   let current = null, position = asked || !fromStart ? store.resumeAt(target.videoId) : 0, hasStarted = false, isGone = false, next = target.next ?? null, search = null, stop = null;
   if (fromStart) position = 0;
   const failover = new sources.Failover(), isSeries = target.type === 'series';
@@ -37,12 +54,13 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0, sizeLim
   const now = h('span', {}, '0:00'), left = h('span', {}, ''), bar = h('i.now'), buffered = h('i'), tip = h('output');
   const seek = h('div.seek', { tabIndex: 0, role: 'slider', ariaLabel: 'Miesto vo filme' }, h('div.rail', {}, buffered, bar), tip);
   const about = h('span'), nextButton = btn('Ďalšia časť', 'skip', () => playNext(false)), subButton = btn('Titulky', 'text', () => panel ? closePanel() : openSubtitles()), ends = h('div.ends');
+  const returnButton = h('button.btn', { hidden: true, onclick: () => { const t = jumps.offer(); jumps.clear(); if (t != null) seekTo(t, false); drawReturn(); } }), nightButton = btn('Pokojný zvuk', 'moon', toggleNight);
   const controls = h('div.controls', {},
     h('div.ptop', {}, round('back', 'Späť', back), h('div', {}, h('b', {}, fullTitle(target)), about), ends),
     h('div.pmid', {}, h('button.round', { onclick: () => jump(-10), title: 'O 10 sekúnd späť', ariaLabel: 'O 10 sekúnd späť' }, h('b', { style: 'font-size:.36rem' }, '−10')), play,
       h('button.round', { onclick: () => jump(10), title: 'O 10 sekúnd ďalej', ariaLabel: 'O 10 sekúnd ďalej' }, h('b', { style: 'font-size:.36rem' }, '+10'))),
     h('div.pbot', {}, h('div.time', {}, now, seek, left),
-      h('div.pbtns', {}, btn('Od začiatku', 'again', () => { seekTo(0); video.play().catch(() => {}); }), subButton, btn('Iný zdroj', 'lines', () => { save(); replace('sources', { target }); }), btn('Problém', 'flag', () => panel ? closePanel() : openProblem()), nextButton)));
+      h('div.pbtns', {}, returnButton, btn('Od začiatku', 'again', () => { seekTo(0); video.play().catch(() => {}); }), subButton, nightButton, btn('Iný zdroj', 'lines', () => { save(); replace('sources', { target }); }), btn('Problém', 'flag', () => panel ? closePanel() : openProblem()), nextButton)));
   el.append(wait, controls);
   nextButton.hidden = !next;
 
@@ -112,7 +130,18 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0, sizeLim
       // Medzitým sa mohol zvoliť iný zdroj alebo vypršal čas.
       if (asking !== mine || current !== s || isGone) return;
     }
+    let isOpen = false;
+    if (store.settings().night && !isNightBroken && !plain.has(s.id)) {
+      const mine = {};
+      asking = mine;
+      isOpen = await night.canRead(url);
+      if (asking !== mine || current !== s || isGone) return;
+      if (!isOpen) log.add('pokojný zvuk tento zdroj nedovolí');
+    }
     asking = null;
+    if (sound || video.crossOrigin) renewVideo();
+    if (isOpen) { video.crossOrigin = 'anonymous'; try { sound = new night.NightSound(video); } catch { isNightBroken = true; renewVideo(); } }
+    drawNight();
     video.src = url;
     video.load();
     video.play().catch(e => {
@@ -124,6 +153,8 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0, sizeLim
   function failed() {
     if (isGone || !current) return;
     clearTimeout(startTimer); clearTimeout(stallTimer);
+    // Možno nejde len úprava zvuku, film bez nej áno.
+    if (sound && !hasStarted) { plain.add(current.id); log.add('s pokojným zvukom sa nespustilo'); use(current, true); return; }
     log.add(`${hasStarted ? 'video vypadlo pri ' + clock(video.currentTime) : 'video sa nespustilo'}${video.error ? `, chyba ${video.error.code} ${video.error.message}` : ''}`);
     // Rozohraný zdroj dostane ešte jednu šancu: často vypadlo len spojenie.
     if (hasStarted && playedFor > 20 && retried < 2) { retried++; toast('Spojenie vypadlo, pokračujem.'); use(current, true); return; }
@@ -157,18 +188,52 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0, sizeLim
       h('div.inline', { style: 'pointer-events:auto' }, btn('Skúsiť znova', 'again', () => replace('player', { target })), btn('Zoznam zdrojov', 'lines', () => replace('sources', { target })), btn('Správa o chybe', 'info', () => replace('report'))));
   }
 
+  // MARK: Pokojný zvuk v noci
+
+  /** Súbory, pri ktorých sa zvuk upraviť nedal. */
+  const plain = new Set();
+  function drawNight() { nightButton.classList.toggle('on', !!sound?.isOn); nightButton.ariaPressed = String(!!sound?.isOn); }
+  async function toggleNight() {
+    const wants = !sound?.isOn;
+    store.setSetting('night', wants);
+    if (sound) { sound.set(wants); drawNight(); toast(wants ? 'Pokojný zvuk je zapnutý.' : 'Pokojný zvuk je vypnutý.'); return; }
+    if (!current || !hasStarted || !video.currentSrc) return;
+    const s = current;
+    say('Upravujem zvuk…');
+    plain.delete(s.id); isNightBroken = false;
+    const isOpen = await night.canRead(video.currentSrc);
+    if (isGone || current !== s) return;
+    if (!isOpen) { say(null); toast('Pri tomto zdroji sa zvuk upraviť nedá. Skúste iný zdroj, nastavenie si Kino pamätá.', 6); return; }
+    // Video sa musí načítať znova, pokračuje od toho istého miesta.
+    save();
+    use(s, true);
+  }
+  /** Niektoré zariadenia zvuk do úpravy nepustia a film by ostal nemý. */
+  function listen() {
+    if (!sound || sound.heard || store.read('nightWorks', false)) return;
+    sound.listen(500);
+    if (sound.heard) { store.write('nightWorks', true); return; }
+    if (sound.silent < 12_000) return;
+    isNightBroken = true;
+    log.add('pokojný zvuk bol nemý, vypína sa');
+    toast('Tento projektor zvuk filmu upraviť nedovolí.', 5);
+    use(current, true);
+  }
+
   // MARK: Zlý alebo priveľký súbor
 
   let watch = new care.StutterWatch(), startedAt = 0, isLogged = false, tickTime = null, smallCard = null;
   const offered = new Set();
   const pulse = setInterval(() => {
     ends.textContent = care.endText(length() - video.currentTime) ?? '';
+    drawReturn();
     if (!current || !hasStarted) return;
     const t = video.currentTime, isMoving = t !== tickTime;
     tickTime = t;
     if (isMoving && !isLogged) { isLogged = true; log.add(`hrá po ${Math.round((Date.now() - startedAt) / 1000)} s: ${video.videoWidth}×${video.videoHeight}, dĺžka ${clock(length())}`); }
     if (video.paused || video.seeking || video.ended || document.visibilityState === 'hidden') { watch.interrupted(); return; }
-    if (!watch.tick(isMoving, video.readyState < 3) || offered.has(current.id)) return;
+    if (isMoving) listen();
+    if (!current || !watch.tick(isMoving, video.readyState < 3) || offered.has(current.id)) return;
     offered.add(current.id);
     log.add(`seká sa pri ${clock(t)}: ${watch.summary}`);
     offerSmaller();
@@ -232,20 +297,20 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0, sizeLim
       h('h3', {}, 'Nahlásiť súbor, Kino ho už neponúkne'), ...care.REASONS.map(r => option(care.reasonLabel(r, isSeries), () => report(r))));
     el.append(panel);
   }
-  video.addEventListener('error', () => { if (current && video.getAttribute('src')) failed(); });
-  video.addEventListener('loadedmetadata', () => { if (position > 1 && position < video.duration - 5) video.currentTime = position; });
-  video.addEventListener('playing', () => {
+  on('error', () => { if (current && video.getAttribute('src')) failed(); });
+  on('loadedmetadata', () => { if (position > 1 && position < video.duration - 5) video.currentTime = position; });
+  on('playing', () => {
     clearTimeout(startTimer); clearTimeout(stallTimer);
     say(null);
     if (!hasStarted) { hasStarted = true; wake(); }
   });
-  video.addEventListener('waiting', () => {
+  on('waiting', () => {
     if (!hasStarted) return;
     say('');
     clearTimeout(stallTimer);
     stallTimer = setTimeout(failed, STALL_LIMIT);
   });
-  video.addEventListener('canplay', () => { if (hasStarted) { say(null); clearTimeout(stallTimer); } });
+  on('canplay', () => { if (hasStarted) { say(null); clearTimeout(stallTimer); } });
 
   // MARK: Čas
 
@@ -256,7 +321,7 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0, sizeLim
     lastSaved = Date.now();
     store.record(target, video.currentTime, length(), sources.hintOf(current), next);
   }
-  video.addEventListener('timeupdate', () => {
+  on('timeupdate', () => {
     const t = video.currentTime, d = length();
     if (!hasStarted || !d) return;
     if (lastTime != null && t > lastTime && t - lastTime < 2) { playedFor += t - lastTime; if (playedFor > 20) { failover.played(); } }
@@ -266,6 +331,8 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0, sizeLim
     if (Date.now() - lastSaved > 10_000) save();
     prepareNext(d - t);
     offerNext(d - t);
+    if (d > 60 && t >= d * 0.9) prepareSequel();
+    offerSequel(d - t);
   });
   function paint(t) {
     const d = length();
@@ -275,22 +342,35 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0, sizeLim
     const b = video.buffered, k = [...Array(b.length).keys()].find(i => b.start(i) <= t + 1 && b.end(i) >= t);
     buffered.style.width = d && k != null ? b.end(k) / d * 100 + '%' : 0;
   }
-  function seekTo(t) {
+  const jumps = new JumpBack();
+  function seekTo(t, isJump = true) {
     if (!length()) return;
     touched();
     watch.interrupted();
+    const from = video.seeking ? position : video.currentTime;
     position = Math.max(0, Math.min(t, length() - 2));
+    if (isJump) jumps.jumped(from, position);
     video.currentTime = position;
     lastTime = null;
     paint(position);
     drawSubtitle();
+    drawReturn();
+  }
+  /** „Späť na 1:12:30“ po omylom preskočenom kuse filmu. */
+  function drawReturn() {
+    const t = jumps.offer(), text = t == null ? '' : `Späť na ${clock(t)}`;
+    if (returnButton.dataset.text === text) return;
+    returnButton.dataset.text = text;
+    if (!text && document.activeElement === returnButton) focus(play);
+    returnButton.hidden = !text;
+    if (text) returnButton.replaceChildren(icon('again'), text);
   }
   // Viac stlačení za sebou sa sčíta, aj keď sa predošlé ešte nestihlo načítať.
   const jump = s => seekTo((video.seeking ? position : video.currentTime) + s);
   const toggle = () => { if (confirm) { confirm(); return; } touched(); if (video.paused) video.play().catch(() => {}); else video.pause(); };
   const pausedIcon = () => { play.replaceChildren(icon(video.paused ? 'play' : 'pause')); play.ariaLabel = video.paused ? 'Prehrať' : 'Pozastaviť'; if (video.paused) wake(); };
-  video.addEventListener('play', pausedIcon);
-  video.addEventListener('pause', () => { pausedIcon(); save(); });
+  on('play', pausedIcon);
+  on('pause', () => { pausedIcon(); save(); });
   pausedIcon();
   let dragging = false;
   const timeAt = e => { const r = seek.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * length(); };
@@ -333,6 +413,33 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0, sizeLim
     save();
     replace('player', { target: nextTarget(), automatic: isAutomatic ? count + 1 : 0, sizeLimit });
   }
+
+  /** Ďalší diel filmu, ku ktorému je aj zdroj: { target, text } */
+  let sequel = null, isSequelAsked = false, stopSequel = null, wantsSequel = true;
+  async function prepareSequel() {
+    if (isSeries || isSequelAsked || !current) return;
+    isSequelAsked = true;
+    const hint = sources.hintOf(current), t = await tmdb.sequel(target.metaId).catch(() => null);
+    if (!t || isGone) return;
+    stopSequel = sources.searchFor(t).watch(s => {
+      const best = sources.pick(s.streams, hint);
+      if (!sequel && best && (s.isDone || s.isLate || best.lang === LANG.sk)) sequel = { target: t, text: [t.year, describe(best)].filter(Boolean).join(' · ') };
+    });
+  }
+  const playSequel = () => { save(); replace('player', { target: sequel.target }); };
+  /** V závere filmu karta v rohu. Sama sa nič nepustí, film býva na celý večer. */
+  function offerSequel(rest) {
+    if (!sequel || !wantsSequel || nextCard || smallCard || rest > Math.min(300, length() * 0.05) || rest < 1) return;
+    wantsSequel = false;
+    const mine = nextCard = h('div.nextcard', {}, h('b', {}, `Ďalší diel · ${sequel.target.localName}`), h('span.dim', {}, sequel.text), h('div.inline', {}, btn('Pustiť hneď', 'play', playSequel, 'main'), btn('Zavrieť', 'close', () => { mine.remove(); nextCard = null; })));
+    el.append(mine);
+    setTimeout(() => { if (nextCard === mine) { mine.remove(); nextCard = null; } }, 15_000);
+  }
+  function askSequel() {
+    const { target: t, text } = sequel;
+    cover(playSequel, h('div.sequel', {}, t.poster && h('img', { src: t.poster, alt: '', referrerPolicy: 'no-referrer' }), h('div', {}, h('p.dim', {}, 'Ďalší diel'), h('p', {}, t.localName), h('p.dim', {}, text),
+      h('div.inline', {}, btn('Pustiť', 'play', playSequel, 'main'), btn('Zavrieť', 'close', back)))));
+  }
   /** Koniec časti: cez obraz otázka alebo odpočet s dvoma tlačidlami. */
   function cover(main, ...content) {
     nextCard?.remove(); nextCard = null; wantsNext = false; closeSmaller();
@@ -361,11 +468,11 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0, sizeLim
       if (!seconds) playNext(true);
     }, 1000);
   }
-  video.addEventListener('ended', () => {
+  on('ended', () => {
     if (!hasStarted) return;
     // Neúplný súbor alebo výpadok na konci: dopozeraný je len ten, ktorý naozaj dohral.
     store.record(target, length(), length(), sources.hintOf(current), next);
-    if (!next || !wantsNext) back(); else if (count >= 3) askStill(); else countDown();
+    if (sequel) askSequel(); else if (!next || !wantsNext) back(); else if (count >= 3) askStill(); else countDown();
   });
 
   // MARK: Titulky
@@ -373,6 +480,14 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0, sizeLim
   let list = null, cues = [], chosenSub = null, shift = 0, panel = null, wantsAuto = true, shownCue = '';
   const applySize = () => { subs.style.fontSize = SIZES[store.settings().subtitles][1] + 'rem'; };
   applySize();
+  /** Poloha sa ráta od obrazu filmu, „Celkom dole“ od okraja obrazovky, teda v čiernom páse. */
+  function applyPlace() {
+    const W = el.clientWidth, H = el.clientHeight, ratio = video.videoWidth / video.videoHeight, picture = ratio > 0 ? Math.min(H, W / ratio) : H, bar = (H - picture) / 2;
+    subs.style.setProperty('--subs', Math.round({ [-1]: H * 0.025, 1: bar + picture * 0.155, 2: bar + picture * 0.265 }[store.settings().place] ?? bar + picture * 0.065) + 'px');
+  }
+  on('loadedmetadata', applyPlace); on('resize', applyPlace);
+  addEventListener('resize', applyPlace);
+  requestAnimationFrame(applyPlace);
   /** Titulky, ktoré prišli priamo k tomuto videu, sú v rámci jazyka prvé. */
   const loadList = async () => { const own = current?.ownSubtitles ?? [], found = await (list ??= sources.findSubtitles(target, current?.filename).catch(() => [])); return sources.sortSubtitles([...own, ...found]); };
   async function subtitlesFor(s) {
@@ -414,11 +529,13 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0, sizeLim
     if (panel !== mine) return;
     const draw = () => {
       const option = (name, on, f) => h('button.opt', { onclick: f }, name, on && icon('check'));
+      const choice = (name, key, v, f) => h('button.opt', { class: store.settings()[key] === v ? 'on' : '', onclick: () => { store.setSetting(key, v); f(); draw(); } }, name);
       const pickOne = t => async () => { const ok = await pickSubtitle(t); if (!ok) toast('Tieto titulky sa nepodarilo načítať.'); if (panel === mine) draw(); };
       const top = mine.scrollTop;
       mine.replaceChildren(h('h3', {}, 'Titulky'), option('Vypnuté', !chosenSub, pickOne(null)), ...all.map(t => option(t.label, chosenSub?.url === t.url, pickOne(t))), ...(all.length ? [] : [h('p.dim', {}, 'Slovenské ani české titulky sa nenašli.')]),
         ...(chosenSub ? [h('h3', {}, `Posun: ${shift ? (shift > 0 ? '+' : '−') + String(Math.abs(shift)).replace('.', ',') + ' s' : 'žiadny'}`), h('div.inline', {}, option('Skôr', false, () => { shift -= 0.5; draw(); }), option('Neskôr', false, () => { shift += 0.5; draw(); }))] : []),
-        h('h3', {}, 'Veľkosť'), h('div.inline', {}, SIZES.map(([name], i) => option(name, false, () => { store.setSetting('subtitles', i); applySize(); }))));
+        h('h3', {}, 'Veľkosť'), h('div.inline', {}, SIZES.map(([name], i) => choice(name, 'subtitles', i, applySize))),
+        h('h3', {}, 'Poloha'), h('div.inline', {}, PLACES.map(([v, name]) => choice(name, 'place', v, applyPlace))));
       mine.scrollTop = top;
     };
     draw();
@@ -427,7 +544,7 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0, sizeLim
   // MARK: Ovládač
 
   screen.first = () => isIdle() ? null : wait.querySelector('button') ?? play;
-  screen.onback = () => { if (panel) { closePanel(); return true; } if (smallCard) { closeSmaller(); return true; } if (nextCard) { wantsNext = false; nextCard.remove(); nextCard = null; return true; } return false; };
+  screen.onback = () => { if (panel) { closePanel(); return true; } if (smallCard) { closeSmaller(); return true; } if (nextCard) { wantsNext = wantsSequel = false; nextCard.remove(); nextCard = null; return true; } return false; };
   const keys = { MediaPlayPause: toggle, MediaPlay: () => confirm ? confirm() : video.play().catch(() => {}), MediaPause: () => video.pause(), MediaStop: back, MediaRewind: () => jump(-10), MediaFastForward: () => jump(10), ' ': toggle };
   // Číselné kódy pre televízory, ktoré tlačidlám nedávajú mená.
   const codes = { 415: 'MediaPlay', 19: 'MediaPause', 413: 'MediaStop', 412: 'MediaRewind', 417: 'MediaFastForward', 10252: 'MediaPlayPause' };
@@ -456,20 +573,21 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0, sizeLim
   };
   // Šetrič obrazovky nemá skočiť do filmu.
   const saver = isOn => { try { const c = globalThis.webapis.appcommon; c.setScreenSaver(c.AppCommonScreenSaverState[isOn ? 'SCREEN_SAVER_ON' : 'SCREEN_SAVER_OFF']); } catch { /* mimo televízora nie je */ } };
-  video.addEventListener('playing', () => saver(false));
-  video.addEventListener('pause', () => saver(true));
+  on('playing', () => saver(false));
+  on('pause', () => saver(true));
   document.addEventListener('visibilitychange', onHide);
   addEventListener('pagehide', save);
   screen.cleanup(() => {
     save();
     isGone = true;
-    stop?.();
+    stop?.(); stopSequel?.();
     [startTimer, stallTimer, idleTimer].forEach(clearTimeout);
     clearInterval(ticker); clearInterval(countdown); clearInterval(pulse);
     log.end();
-    removeEventListener('keydown', onKey, true); removeEventListener('mouseup', drop); removeEventListener('pagehide', save);
+    removeEventListener('keydown', onKey, true); removeEventListener('mouseup', drop); removeEventListener('pagehide', save); removeEventListener('resize', applyPlace);
     document.removeEventListener('visibilitychange', onHide);
     current = null;
+    sound?.close(); sound = null;
     saver(true);
     video.pause(); video.removeAttribute('src'); video.load();
     // Ďalšia časť ostáva na celej obrazovke.

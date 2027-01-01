@@ -7,6 +7,8 @@ import * as transfer from './transfer.js';
 import * as speed from './speed.js';
 import * as builtin from './builtin.js';
 import * as sources from './sources.js';
+import * as spelling from './spelling.js';
+import * as themes from './themes.js';
 import { plural } from './rules.js';
 import { log, clean, planNotices, markRead } from './care.js';
 import { open, errorText } from './home.js';
@@ -40,18 +42,25 @@ define('search', (el, _, screen) => {
     asked = q;
     if (!q) { recent(); return; }
     out.replaceChildren(spinner('Hľadám…'));
-    let failed = null, done = 0, metas = [], found = { titles: [], people: [], peopleFirst: false };
+    let failed = null, isOver = false, isGuess = false, metas = [], found = { titles: [], people: [], peopleFirst: false };
     const cats = addons.searchCatalogs(), draw = () => {
       if (asked !== q) return;
       const titles = tmdb.mergeSearch(found.titles, metas).slice(0, 60), people = found.people.length > 0 && [heading('Herci a tvorcovia'), shelf(found.people.map(p => personCard(p, () => { store.rememberSearch(q); go('person', { person: p }); })))];
       const films = titles.length > 0 && [heading('Filmy a seriály'), h('div.grid', {}, titles.map(t => posterCard(t, { onopen: () => { store.rememberSearch(q); open(t); } })))];
-      const wait = done <= cats.length;
-      out.replaceChildren(...[found.peopleFirst ? people : films, found.peopleFirst ? films : people, wait && spinner('Hľadám…'),
+      const wait = !isOver;
+      // Kým sa hľadá, čo mal znamenať preklep, náhodné výsledky by len zavádzali.
+      if (wait && !failed && mayBeWrong()) { out.replaceChildren(...[...(people || []), spinner('Hľadám…')]); return; }
+      out.replaceChildren(...[isGuess && films && h('p.dim', { style: 'margin-top:.4rem' }, 'Presne taký názov sa nenašiel. Toto sú najpodobnejšie.'), found.peopleFirst ? people : films, found.peopleFirst ? films : people, wait && spinner('Hľadám…'),
         !wait && !films && !people && h('p', { style: 'margin-top:.4rem' }, failed ? errorText(failed) : 'Nič sa nenašlo.')].flat().filter(Boolean));
     };
-    const step = p => p.then(() => { done++; draw(); });
-    step(tmdb.search(q).then(r => { found = r; }, e => { failed = e; }));
-    for (const { addon, cat } of cats) step(addons.within(20, addons.catalogPage(addon, cat, { search: q })).then(r => { if (r) metas = [...metas, ...r.items]; }));
+    // Meno človeka nie je preklep v názve filmu.
+    const mayBeWrong = () => !!store.tmdbKey() && !found.peopleFirst && spelling.isNeeded(q, found.titles);
+    await Promise.all([tmdb.search(q).then(r => { found = r; }, e => { failed = e; }), ...cats.map(({ addon, cat }) => addons.within(20, addons.catalogPage(addon, cat, { search: q })).then(r => { if (r) metas = [...metas, ...r.items]; }))].map(p => p.then(draw)));
+    if (asked !== q) return;
+    const better = !failed && mayBeWrong() ? await spelling.repair(q, found.titles, metas) : null;
+    if (better) { found = { ...found, titles: better }; isGuess = !spelling.fits(q, spelling.namesOf(better[0])); }
+    isOver = true;
+    draw();
   }
   input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => run(input.value), 700); });
   input.addEventListener('keydown', e => { if (e.key === 'Enter') { run(input.value); input.blur(); } });
@@ -131,7 +140,7 @@ define('catalog', (el, { id, title }) => {
     busy = false;
     if (!r) { end.replaceChildren(h('p', {}, 'Nepodarilo sa načítať. '), btn('Skúsiť znova', 'again', () => { end.replaceChildren(spinner('Načítavam…')); more(); })); return; }
     const fresh = r.items.filter(m => !seen.has(m.id) && seen.add(m.id));
-    grid.append(...fresh.map(m => poster(tmdb.fromMeta(m))));
+    grid.append(...tmdb.wanted(fresh.map(tmdb.fromMeta)).map(poster));
     empty = fresh.length ? 0 : empty + 1;
     skip = addons.nextSkip(skip, r.count);
     over = !canPage || !r.count || empty > 1;
@@ -143,8 +152,22 @@ define('catalog', (el, { id, title }) => {
   more();
 });
 
+// MARK: Tematický výber
+
+define('theme', (el, { id }, screen) => {
+  const t = themes.byId(id), { body } = page(el, t ? themes.fullTitle(t) : 'Výbery');
+  if (!t) { body.append(h('p', {}, 'Tento výber už v Kine nie je.')); return; }
+  const count = h('p.dim', { style: 'margin-bottom:.3rem' }), grid = h('div.grid');
+  body.append(count, grid);
+  const draw = () => { count.textContent = themes.caption(t); grid.replaceChildren(...t.films.map((f, i) => posterCard(f, { onopen: () => open(f), note: t.isOrdered ? `${i + 1}. film · ${f.year}` : String(f.year) }))); };
+  screen.cleanup(store.onChange(w => ['progress', 'list', 'all'].includes(w) && draw()));
+  draw();
+});
+
 // MARK: Nastavenia
 
+/** Hodnota je v nastaveniach, prvá je celkom dole. */
+export const PLACES = [[-1, 'Celkom dole'], [0, 'Normálne'], [1, 'Vyššie'], [2, 'Oveľa vyššie']];
 export const SIZES = [['Malé', 0.42], ['Stredné', 0.52], ['Veľké', 0.62], ['Veľmi veľké', 0.74]];
 
 define('settings', (el, _, screen) => {
@@ -195,10 +218,13 @@ define('settings', (el, _, screen) => {
       h('div.inline', {}, btn('Zmerať rýchlosť', 'bolt', () => go('speed')), h('span.dim', {}, store.speed() ? speed.isOld(store.speed()) ? 'Meranie je staršie ako mesiac, treba ho zopakovať.' : 'Filmy sa vyberajú podľa merania.' : 'Kino potom vyberie súbory, ktoré sa nebudú sekať.')),
       heading('Domov'),
       h('div.inline', {}, btn('Zoznamy na Domove', 'lines', () => go('lists')), h('span.dim', {}, 'Zmeňte ich poradie alebo skryte tie, ktoré nepotrebujete.')),
+      h('div.inline', { style: 'margin-top:.2rem' }, [[false, 'Ukazovať pozreté filmy'], [true, 'Skryť pozreté filmy']].map(([v, name]) => h('button.chip', { class: s.hideWatched === v ? 'on' : '', onclick: () => store.setSetting('hideWatched', v) }, name)), h('span.dim', {}, 'V hľadaní, v Mojom zozname a vo výberoch ostanú.')),
       heading('Keď niečo nejde'),
       h('div.inline', {}, btn('Správa o chybe', 'info', () => go('report')), h('span.dim', {}, 'Čo sa dialo pri posledných filmoch. Stačí ju odfotiť.')),
       heading('Veľkosť titulkov'),
       h('div.inline', {}, SIZES.map(([name], i) => h('button.chip', { class: s.subtitles === i ? 'on' : '', onclick: () => store.setSetting('subtitles', i) }, name))),
+      heading('Poloha titulkov'),
+      h('div.inline', {}, PLACES.map(([v, name]) => h('button.chip', { class: s.place === v ? 'on' : '', onclick: () => store.setSetting('place', v) }, name))),
       !isApp() && heading('Prehrávanie na celej obrazovke'),
       !isApp() && h('div.inline', {}, [[true, 'Zapnuté'], [false, 'Vypnuté']].map(([v, name]) => h('button.chip', { class: s.fullscreen === v ? 'on' : '', onclick: () => store.setSetting('fullscreen', v) }, name))),
       heading('Údaje v tomto zariadení'),

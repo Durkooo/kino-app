@@ -40,8 +40,9 @@ export const addons = () => read('addons', []);
 export const setAddons = list => { write('addons', list); changed('addons'); };
 export const tmdbKey = () => read('tmdb', '');
 export const setTmdbKey = v => { write('tmdb', v.trim()); changed('tmdb'); };
-export const settings = () => ({ subtitles: 2, fullscreen: true, ...read('settings', {}) });
-export const setSetting = (k, v) => { write('settings', { ...settings(), [k]: v }); changed('settings'); };
+/** place = poloha titulkov (-1 celkom dole až 2), night = pokojný zvuk, hideWatched = pozreté filmy na Domove nie sú */
+export const settings = () => ({ subtitles: 2, fullscreen: true, place: 0, night: false, hideWatched: false, ...read('settings', {}) });
+export const setSetting = (k, v) => { write('settings', { ...settings(), [k]: v }); changed('settings'); if (k === 'hideWatched') changed('lists'); };
 /** Nameraná rýchlosť zdrojov: { date, sources: { názov addonu: bity za sekundu } } */
 export const speed = () => read('speed', null);
 export const setSpeed = v => { if (v) write('speed', v); else forget('speed'); changed('speed'); };
@@ -98,7 +99,10 @@ export const isDone = p => fraction(p) >= 0.95 || p.type === 'movie' && fraction
 export const progress = () => read('progress', {});
 export const progressOf = videoId => progress()[videoId];
 export const isWatched = videoId => { const p = progressOf(videoId); return p ? isDone(p) : watchedArchive().has(videoId); };
-const watchedArchive = () => new Set(read('watched', []));
+let archive = [null, null];
+const watchedArchive = () => { const ids = read('watched', []); if (archive[0] !== ids) archive = [ids, new Set(ids)]; return archive[1]; };
+/** IMDb ID všetkých pozretých filmov, posledné prvé. */
+export const watchedFilms = () => [...Object.values(progress()).filter(p => p.type === 'movie' && isDone(p)).sort((a, b) => b.updated - a.updated).map(p => p.metaId), ...watchedArchive()].filter(id => /^tt\d+$/.test(id));
 export const lastOf = metaId => Object.values(progress()).filter(p => p.metaId === metaId).sort((a, b) => b.updated - a.updated)[0];
 export const resumeAt = videoId => { const p = progressOf(videoId); return p && fraction(p) < 0.95 ? p.position : 0; };
 /** Zdroj naposledy použitý pri tomto videu, inak pri celom seriáli. */
@@ -214,6 +218,7 @@ export function importData(d) {
   const accounts = ['webshare', 'sosac'].filter(k => text(d[k]?.login) && text(d[k]?.key));
   for (const k of accounts) { if (read(k, null)?.login !== d[k].login) forgetPlan(k); write(k, { login: d[k].login, key: d[k].key }); }
   const texts = x => Array.isArray(x) ? x.filter(text) : [];
+  if (typeof d.hideWatched === 'boolean') write('settings', { ...settings(), hideWatched: d.hideWatched });
   if (d.lists) write('lists', { order: texts(d.lists.order), hidden: texts(d.lists.hidden) });
   if (Array.isArray(d.reports)) write('reports', { ...Object.fromEntries(d.reports.filter(r => Array.isArray(r) && text(r[0]) && text(r[1])).map(([k, v]) => [k, [v, Date.now()]])), ...reports() });
   let films = 0, seen = 0;

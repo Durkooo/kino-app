@@ -102,11 +102,24 @@ export function planNotice(key, plan, now = Date.now()) {
 export const planNotices = () => Object.entries(store.plans()).map(([k, p]) => planNotice(k, p)).filter(n => n && store.read('plansRead', {})[n.key] !== n.mark);
 export const markRead = n => { store.write('plansRead', { ...store.read('plansRead', {}), [n.key]: n.mark }); store.touchPlans(); };
 
-// MARK: Kedy film skončí
+// MARK: Kedy film skončí a čo sa stihne
 
 /** „Skončí o 22:40“, keď pôjde bez prestávky. */
 export function endText(remaining, now = Date.now()) {
   if (!(remaining >= 60 && remaining < 86_400)) return null;
-  const d = new Date(now + remaining * 1000);
-  return `Skončí o ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return 'Skončí o ' + hourText(now + remaining * 1000);
 }
+/** „22:30“ */
+export const hourText = t => { const d = new Date(t); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
+
+/** Kratší film sa pri „Stihnem do…“ nehľadá, TMDB pri takých dĺžku často ani nevie. */
+export const SHORTEST = 40;
+export const minutesTo = (until, now = Date.now()) => Math.floor((until - now) / 60_000);
+export const isOver = (until, now = Date.now()) => minutesTo(until, now) < SHORTEST;
+/** Každá polhodina od najbližšej hodiny, zhruba do piatich hodín. */
+export function timeChoices(now = Date.now()) {
+  const d = new Date(now + 3_600_000), m = d.getMinutes() * 60 + d.getSeconds() + d.getMilliseconds() / 1000, first = d.getTime() + (Math.ceil(m / 1800) * 1800 - m) * 1000;
+  return Array.from({ length: 9 }, (_, i) => Math.round(first + i * 1_800_000));
+}
+/** Rozpozerané filmy, ktorých zvyšok sa stihne. */
+export const finishable = (items, until, now = Date.now()) => items.filter(r => r.target.type === 'movie' && r.remaining > 0 && now + r.remaining * 1000 <= until);
