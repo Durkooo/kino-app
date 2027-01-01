@@ -35,7 +35,7 @@ func texts() {
   check("viac cookies, cudzi server", FastShare.jar("a=1; b=2;x", for: URL(string: "http://video.example.com/1")!) == ["a=1; path=/", "b=2; path=/"])
   check("domena", FastShare.site(of: "S1.FastShare.cloud") == "fastshare.cloud" && FastShare.site(of: "fastshare.cz") == "fastshare.cz" && FastShare.site(of: "zlyfastshare.cz") == nil && FastShare.site(of: "fastshare.cz.example.com") == nil && FastShare.site(of: nil) == nil)
   let c = SourceCredit(unlimited: false, bytes: 4e9), n = SourceCredit(unlimited: true, bytes: 0)
-  check("kredit", c.covers(3.9e9) && !c.covers(4e9) && !c.isEmpty && n.covers(9e12) && !n.isEmpty && SourceCredit(unlimited: false, bytes: 5e7).isEmpty && c.label == "Kredit 4,0 GB" && n.label == "Neobmedzené sťahovanie")
+  check("kredit", c.covers(3.9e9) && !c.covers(4e9) && !c.isEmpty && n.covers(9e12) && !n.isEmpty && SourceCredit(unlimited: false, bytes: 5e7).isEmpty && c.label("VIP") == "Kredit 4,0 GB" && n.label("VIP") == "Neobmedzené sťahovanie")
   check("vety", SourceProblem.badLogin.sentence == "Nesprávne meno alebo heslo." && SourceProblem.signedOut.isAccount && !SourceProblem.noCredit.isAccount && !SourceProblem.unavailable("x").isAccount)
 }
 

@@ -42,7 +42,7 @@ func signingIn() async {
   await withTaskGroup(of: String?.self) { g in for _ in 0..<12 { g.addTask { try? await session().login().session } }; for await s in g where s != "vip-1" { check("relacia \(s ?? "-")", false) } }
   var l = await log(); check("dvanast naraz, jedno prihlasenie: \(l)", l == ["login vip", "user_data vip-1"] && WS.savedCredit == SourceCredit(unlimited: true, bytes: 0, days: 120))
   _ = try? await session().login(); l = await log(); check("pamata si ho", l.isEmpty && Webshare.validity > 5 * 60 && FastShare.validity == 5 * 60)
-  check("napis", WS.savedCredit!.label == "VIP ešte 120 dní" && SourceCredit(unlimited: true, bytes: 0, days: 1).label == "VIP ešte 1 deň" && SourceCredit(unlimited: true, bytes: 0, days: 0).label == "VIP" && SourceCredit(unlimited: true, bytes: 0).label == "Neobmedzené sťahovanie")
+  check("napis", WS.savedCredit!.label("VIP") == "VIP ešte 120 dní" && SourceCredit(unlimited: true, bytes: 0, days: 1).label("VIP") == "VIP ešte 1 deň" && SourceCredit(unlimited: true, bytes: 0, days: 0).label("VIP") == "VIP" && SourceCredit(unlimited: true, bytes: 0).label("VIP") == "Neobmedzené sťahovanie")
   use(account("konci")); let c = try? await session().login().credit; check("posledny den VIP este plati", c?.isEmpty == false)
   use(account("bez")); var r = await WS.streams(for: matrix); check("bez VIP: \(r.note ?? "-")", r.streams.isEmpty && r.note!.contains("nemá VIP") && !r.failed && WS.savedCredit?.isEmpty == true)
   check("bez VIP sa neprehra", await why { _ = try await WS.ticket(for: item("id00000x")) } == .noVIP); var s = await WS.status(); check("stav: \(s.text)", s.level == .warning && s.text.contains("VIP"))

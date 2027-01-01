@@ -18,10 +18,10 @@ func p(_ id: String, _ meta: String, _ type: String, _ pos: Double, _ ago: Doubl
 var a = p("tt7000002", "tt7000002", "movie", 3000, 0); a.localName = "Stratený vlak"; a.year = 2023; a.source = SourceHint(addon: "Webshare", lang: 0, quality: 3, label: "x")
 var b = p("tt8000004:1:3", "tt8000004", "series", 7100, 10); b.season = 1; b.episode = 3; b.next = NextEpisode(videoId: "tt8000004:1:4", season: 1, episode: 4)
 var c = p("sosac2_1", "sosac2_1", "movie", 100, 5); c.moved = true
-let data = ProjectorLink.payload(addons: ["https://web.test/manifest.json", "https://sosac.test/cs/manifest.json?userId=x"], tmdb: "skusobny", webshare: SourceAccount(login: "skuska", password: String(repeating: "0123456789abcdef", count: 3).prefix(40).description), watchlist: [m], progress: [b, c, a], watched: ["tt7000002", "tt7000030", "tt8000004:1:1"])
+let data = ProjectorLink.payload(addons: ["https://web.test/manifest.json", "https://sosac.test/cs/manifest.json?userId=x"], tmdb: "skusobny", webshare: SourceAccount(login: "skuska", password: String(repeating: "0123456789abcdef", count: 3).prefix(40).description), sosac: SourceAccount(login: "skuska2", password: String(repeating: "0123456789abcdef", count: 2)), watchlist: [m], progress: [b, c, a], watched: ["tt7000002", "tt7000030", "tt8000004:1:1"])
 let o = try! JSONSerialization.jsonObject(with: data) as! [String: Any], rows = o["progress"] as! [[String: Any]]
 eq(rows.count, 2, "presunuté vynechané"); eq(rows[0]["videoId"] as? String, "tt7000002", "najnovšie prvé"); eq((o["watched"] as! [String]), ["tt7000030", "tt8000004:1:1"], "pozreté bez poslaných"); eq((o["list"] as! [[String: Any]])[0]["year"] as? Int, 2019, "rok"); eq(rows[0]["updated"] as? Int, 1_790_000_000_000, "čas")
-eq(o["webshare"] as? [String: String], ["login": "skuska", "key": "0123456789abcdef0123456789abcdef01234567"], "účet Webshare")
+eq(o["webshare"] as? [String: String], ["login": "skuska", "key": "0123456789abcdef0123456789abcdef01234567"], "účet Webshare"); eq(o["sosac"] as? [String: String], ["login": "skuska2", "key": String(repeating: "0123456789abcdef", count: 2)], "účet Sosáča")
 let out = URL(fileURLWithPath: CommandLine.arguments[1])
 try! data.write(to: out.appendingPathComponent("obsah.json"))
 try! Data(ProjectorLink.page(check: "0427").utf8).write(to: out.appendingPathComponent("stranka.html")); try! Data(ProjectorLink.page(check: nil).utf8).write(to: out.appendingPathComponent("bez.html"))

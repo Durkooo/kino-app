@@ -70,7 +70,7 @@ function sosac(u) {
   if (p.includes('search=')) { const q = /search=(.+)\.json/.exec(p)[1].toLowerCase(); return [200, { metas: Array.from({ length: 60 }, (_, i) => sosacMeta(i + 1)).filter(m => m.name.toLowerCase().includes(q)) }]; }
   if (p.includes('/catalog/')) { const s = +(/skip=(\d+)/.exec(p)?.[1] ?? 0); return [200, { metas: s >= 300 ? [] : Array.from({ length: 100 }, (_, i) => sosacMeta(s + i + 1)) }]; }
   if (p.includes('/meta/')) return [200, { meta: { ...sosacMeta(+/m(\d+)/.exec(p)[1]), runtime: '118 min' } }];
-  if (p.includes('/stream/')) return [200, { streams: [{ name: 'Sosáč', title: 'CZ 1080p', url: VID + 'film.mp4' }] }];
+  if (p.includes('/stream/')) return [200, { streams: [{ name: 'Sosáč', title: state.sosacTitle ?? 'CZ 1080p', url: VID + 'film.mp4' }] }];
   return [404, {}];
 }
 // Webshare: hľadanie, údaje o videu, prihlásenie a odkaz na video. ws.* mení správanie, wsLog zapisuje otázky bez relácie.
@@ -95,6 +95,32 @@ function webshare(name, q) {
   return no('NEZNAME');
 }
 exports.ws = ws; exports.wsLog = wsLog; exports.KEY = KEY;
+// Sosáč a Streamuj.tv: zoznamy, hľadanie, seriál, prihlásenie a odkaz na video. so.* mení správanie, soLog zapisuje otázky bez hesla.
+const SOKEY = '0123456789abcdef'.repeat(2);
+const so = { level: 2, days: 90, refused: false, gone: new Set(), down: false }, soLog = [];
+const sosacTitle = (i, tv) => { const f = film(i, tv); return { _id: i, q: 'hd', i: `http://kodi-api.sosac.to/obrazky/300s/${i}.jpg`, b: `http://kodi-api.sosac.to/obrazky/960s/${i}.jpg`, n: i % 50 === 49 ? null : tv ? { cs: f.name, us: f.original_name } : { us: [f.original_title], cs: [f.title] },
+  d: ['cz', 'en+cztit'], y: tv ? '2021' : f.release_date.slice(0, 4), m: 74, g: ['Drama'], p: LOREM, l: tv ? null : `film${i}`, dl: 7080 }; };
+const sosacPart = (i, s, e) => ({ ...sosacTitle(i, true), _id: i * 1000 + s * 100 + e, n: { cs: `Časť ${e}` }, l: `cast${i}s${s}e${e}`, dl: 2700 });
+function kodi(path, q) {
+  soLog.push(path + (q.q ? ' ' + q.q : '') + (+q.stranka > 1 ? ' ' + q.stranka : ''));
+  const tv = !path.startsWith('movies'), all = Array.from({ length: 60 }, (_, i) => sosacTitle(i + 1, tv));
+  if (path.endsWith('simple-search')) return [200, all.filter(x => Object.values(x.n ?? {}).flat().some(n => plainText(n).includes(plainText(q.q))))];
+  if (path.includes('/lists/')) return [200, +q.stranka > 2 ? [] : Array.from({ length: 100 }, (_, i) => path.startsWith('episodes') ? { ...sosacPart(i + 1, 1, 4), n: sosacTitle(i + 1, true).n, id: i + 1, s: 1, ep: 4 } : sosacTitle((+q.stranka - 1) * 100 + i + 1, tv))];
+  const [kind, id] = path.split('/');
+  if (kind === 'movies') return +id < 300 ? [200, sosacTitle(+id, false)] : [404, { code: 404 }];
+  if (kind === 'serials') return [200, { ...Object.fromEntries([1, 2].map(s => [s, Object.fromEntries(Array.from({ length: 8 }, (_, e) => [e + 1, sosacPart(+id, s, e + 1)]))])), info: sosacTitle(+id, true) }];
+  const i = Math.floor(+id / 1000); return [200, { ...sosacPart(i, 1, +id % 100), n: sosacTitle(i, true).n, id: i, s: 1, ep: +id % 100 }];
+}
+function streamuj(q, body) {
+  soLog.push([q.action, q.link, q.location, body.login ?? 'bez mena'].filter(Boolean).join(' '));
+  if ('login' in q || 'password' in q) log.push('streamuj: prihlásenie v adrese');
+  const isKnown = !so.refused && body.password === SOKEY;
+  if (q.action === 'check-user') return [200, { result: isKnown ? so.level : 0, UID: 1, expiration: isKnown ? Math.floor(Date.now() / 1000) + so.days * 86400 - 60 : 0 }];
+  const tail = body.login ? `&pass=${body.login}:::${body.password}` : '', v = (lang, k) => `https://www.streamuj.tv/video/${q.link}/${lang}/${k}?l=${q.location}${tail}`;
+  return [200, { errormessage: !body.login || isKnown && so.level === 2 ? null : isKnown ? 'Nemáte premium. Přehraje se pouze část videa.' : 'Uživatel s tímto jménem a heslem na streamuj.tv neexistuje. Přehraje se pouze část videa.',
+    URL: { CZ: { SD: v('CZ', 'SD'), HD: v('CZ', 'HD'), FHD: v('CZ', 'FHD') }, EN: { HD: v('EN', 'HD'), subtitles: { CZ: 'https://www.streamuj.tv/subtitles/cz.srt' } } } }];
+}
+exports.so = so; exports.soLog = soLog; exports.SOKEY = SOKEY;
 const SRT = '1\r\n00:00:00,200 --> 00:00:04,000\r\n<i>Prvý titulok</i>\r\ndruhý riadok\r\n\r\n2\r\n00:00:04,500 --> 00:00:09,000\r\nŽltý kôň, čučoriedky\r\n';
 const log = [];
 exports.state = state; exports.log = log; exports.imdb = imdb; exports.film = film; exports.manifests = manifests;
@@ -113,6 +139,16 @@ exports.route = async ctx => ctx.route(u => u.hostname !== '127.0.0.1', async r 
       if (q.method() !== 'POST' || !h['content-type']?.startsWith('application/x-www-form-urlencoded') || h.referer) log.push('webshare: zlá otázka ' + u.pathname);
       if (ws.down) return r.abort();
       return r.fulfill({ contentType: 'text/xml; charset=UTF-8', headers: { 'Access-Control-Allow-Origin': '*' }, body: webshare(u.pathname.split('/')[2], body) });
+    }
+    case 'kodi-api.sosac.to': if (so.down) return r.abort(); return u.pathname.startsWith('/obrazky/') ? pic(342, 513) : send(kodi(u.pathname.slice(1), Object.fromEntries(u.searchParams)));
+    case 'www.streamuj.tv': {
+      const body = Object.fromEntries((r.request().postData() ?? '').split('&').filter(Boolean).map(x => x.split('=').map(decodeURIComponent))), text = x => r.fulfill({ contentType: 'text/html; charset=UTF-8', headers: { 'Access-Control-Allow-Origin': '*' }, body: x });
+      if (r.request().headers().referer) log.push('streamuj: posiela sa, odkiaľ otázka prišla');
+      if (so.down) return r.abort();
+      if (u.pathname.startsWith('/subtitles/')) return text('\uFEFF1\n00:00:00,200 --> 00:59:00,000\nTitulok od videa\n');
+      if (!u.pathname.startsWith('/video/')) return send(streamuj(Object.fromEntries(u.searchParams), body));
+      soLog.push('adresa ' + u.pathname.slice(7) + ' ' + u.searchParams.get('l')); if (!u.searchParams.get('pass')) log.push('streamuj: video bez prihlásenia');
+      return text(so.gone.has(u.searchParams.get('l')) ? '' : '\nhttp://127.0.0.1:8123/skuska/film.mp4?a=1&b=2\n');
     }
     case 'sosac.test': return u.search.includes('userId=x') ? send(sosac(u)) : (log.push('sosac bez nastavení ' + u.pathname), r.abort());
     case 'image.tmdb.org': return /\/(w342|w185|w780\/p)/.test(u.pathname) ? pic(342, 513) : pic(1280, 720);
