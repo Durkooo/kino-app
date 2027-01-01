@@ -17,11 +17,14 @@ struct VLCPlayerView: View {
     @ObservedObject var sleep: SleepTimer
     /// Ďalšia časť seriálu, ak existuje.
     let next: NextEpisode?
+    /// Ďalší diel filmu, ku ktorému je zdroj.
+    let sequel: FilmSequel.Offer?
     /// Ďalšia časť sa sama nepustí, najprv príde otázka „Stále pozeráte?“.
     let asksBeforeNext: Bool
     let onProgress: (Double, Double) -> Void
     let onClosed: () -> Void
     let onNext: () -> Void
+    let onSequel: () -> Void
     /// Niekto drží ovládač alebo sa dotkol obrazovky.
     let onTouched: () -> Void
     let onShowSimilar: () -> Void
@@ -33,6 +36,8 @@ struct VLCPlayerView: View {
     let findSmaller: () async -> RankedStream?
     /// Prejsť naň od tejto pozície.
     let onSmaller: (RankedStream, Double) -> Void
+    /// To isté video znova od tejto pozície.
+    let onRestart: (Double) -> Void
     /// Súbor je zlý; pozícia, od ktorej má pokračovať iný.
     let onReport: (FileReason, Double) -> Void
     let errorReport: () -> String
@@ -49,6 +54,9 @@ struct VLCPlayerView: View {
     @State private var commitTask: Task<Void, Never>?
     @State private var panelOpen = false
     @AppStorage(SubtitleSize.key) private var subtitleSize = SubtitleSize.standard
+    @AppStorage(SubtitlePlace.key) private var subtitlePlace = SubtitlePlace.normal
+    @AppStorage(NightSound.key) private var nightSound = false
+    @State private var jumps = JumpBack()
 
     // Karta na konci (ďalšia časť / podobné filmy).
     @State private var nextCancelled = false
@@ -65,6 +73,9 @@ struct VLCPlayerView: View {
         ZStack {
             Color.black.ignoresSafeArea()
             VLCVideoSurface(controller: vlc).ignoresSafeArea()
+            if let line = vlc.line {
+                SubtitleOverlay(text: line, video: vlc.player.videoSize, place: subtitlePlace, size: subtitleSize)
+            }
 
             #if os(tvOS)
             if !controlsVisible && !vlc.failed && endCard == nil { remoteCatcher }
@@ -122,6 +133,16 @@ struct VLCPlayerView: View {
         }
         #endif
         .onChange(of: subtitleSize) { _, size in vlc.setSubtitleSize(size) }
+        .onChange(of: subtitlePlace) { _, place in
+            vlc.setPlace(place)
+            #if os(iOS)
+            restartIfNeeded()
+            #endif
+        }
+        .onChange(of: nightSound) { _, on in
+            vlc.setNight(on)
+            vlc.flash(on ? "Pokojný zvuk: tichšie výbuchy, zreteľnejšia reč" : "Pôvodný zvuk")
+        }
         .onChange(of: focus) { _, _ in if controlsVisible { scheduleHide() } }
         // Pri dlhšom štarte by sa ovládanie už samo neskrylo.
         .onChange(of: vlc.isPlaying) { _, playing in if playing && controlsVisible { scheduleHide() } }
@@ -196,6 +217,13 @@ struct VLCPlayerView: View {
         }
     }
 
+    /// Poloha titulkov zo súboru sa zmení len s novým prehrávačom.
+    private func restartIfNeeded() {
+        guard vlc.needsRestart else { return }
+        vlc.keepTracks()
+        onRestart(vlc.position)
+    }
+
     private func report(_ reason: FileReason) {
         // Za titulky z internetu súbor nemôže.
         if reason == .subtitles, vlc.nextOnline() { return }
@@ -234,9 +262,15 @@ struct VLCPlayerView: View {
                     cardButton("Nechať tento", id: .cardClose) { closeCard() }
                 }
             case .similar:
-                Text("Čo si pustiť ďalej?").font(.headline)
+                if let sequel {
+                    Text("Ďalší diel · \(sequel.target.title)").font(.headline).lineLimit(2).frame(maxWidth: Metrics.cardText, alignment: .leading)
+                    Text(sequel.details).font(.callout).foregroundStyle(.white.opacity(0.75))
+                } else {
+                    Text("Čo si pustiť ďalej?").font(.headline)
+                }
                 HStack(spacing: 14) {
-                    cardButton("Podobné filmy", icon: "film.stack", id: .card) {
+                    if sequel != nil { cardButton("Pustiť hneď", icon: "play.fill", id: .card) { onSequel() } }
+                    cardButton("Podobné filmy", icon: "film.stack", id: sequel == nil ? .card : .cardSimilar) {
                         similarCard = false
                         onShowSimilar()
                     }
@@ -279,9 +313,21 @@ struct VLCPlayerView: View {
             .allowsHitTesting(false)
     }
 
+    private func jump(to seconds: Double) {
+        jumps.jumped(from: vlc.position, to: seconds)
+        vlc.seek(to: seconds)
+    }
+
+    private func jump(by delta: Double) { jump(to: max(0, vlc.position + delta)) }
+
+    private func jumpBack(to seconds: Double) {
+        jumps.clear()
+        vlc.seek(to: seconds)
+    }
+
     private func skip(_ seconds: Int) {
         onTouched()
-        vlc.seek(by: Double(seconds))
+        jump(by: Double(seconds))
         // Rýchle ťuknutia rovnakým smerom sa sčítavajú, zmena smeru začína odznova.
         skipTotal = (skipTotal > 0) == (seconds > 0) ? skipTotal + seconds : seconds
         skipTask?.cancel()
@@ -328,7 +374,7 @@ struct VLCPlayerView: View {
             .allowsHitTesting(false)
     }
 
-    @ViewBuilder private func trackButtons(_ tracks: [VLCController.Track], current: Int32,
+    @ViewBuilder private func trackButtons(_ tracks: [VLCController.Track], current: Int32?,
                                            select: @escaping (Int32) -> Void) -> some View {
         ForEach(tracks) { t in
             Button {
@@ -387,12 +433,18 @@ struct VLCPlayerView: View {
                 progressBar
                 if !panelOpen {
                     HStack(spacing: 18) {
-                        ctl("backward.end.fill", .restart, text: "Od začiatku") { vlc.seek(to: 0) }
-                        ctl("gobackward.10", .back) { vlc.seek(by: -10) }
+                        ctl("backward.end.fill", .restart, text: "Od začiatku") { jump(to: 0) }
+                        ctl("gobackward.10", .back) { jump(by: -10) }
                         ctl(vlc.isPlaying ? "pause.fill" : "play.fill", .play) { vlc.toggle() }
-                        ctl("goforward.10", .fwd) { vlc.seek(by: 10) }
+                        ctl("goforward.10", .fwd) { jump(by: 10) }
                         if next != nil {
                             ctl("forward.end.fill", .next, text: "Ďalšia časť") { onNext() }
+                        }
+                        if let back = jumps.offer() {
+                            ctl("arrow.uturn.backward", .jumpBack, text: "Späť na \(format(back))") {
+                                jumpBack(to: back)
+                                focus = .play
+                            }
                         }
                         Spacer()
                         ctl("slider.horizontal.3", .openPanel, text: "Zvuk, titulky, časovač") { openPanel() }
@@ -441,9 +493,10 @@ struct VLCPlayerView: View {
                 ForEach(vlc.audioTracks.filter { $0.id >= 0 }) { t in
                     panelRow(t.name, selected: t.id == vlc.currentAudio, id: .audioTrack(t.id)) { vlc.selectAudio(t.id) }
                 }
+                panelRow("Pokojný zvuk v noci", selected: nightSound, icon: "moon", id: .night) { nightSound.toggle() }
                 panelHeader("Titulky", "captions.bubble")
                 ForEach(vlc.fileSubtitles) { t in
-                    panelRow(t.id < 0 ? "Vypnuté" : t.name, selected: t.id == vlc.currentSub, id: .subTrack(t.id)) {
+                    panelRow(t.id < 0 ? "Vypnuté" : t.name, selected: vlc.isActive(t), id: .subTrack(t.id)) {
                         vlc.choose(track: t.id)
                     }
                 }
@@ -489,6 +542,30 @@ struct VLCPlayerView: View {
                     .focused($focus, equals: .sizePlus)
                     .accessibilityLabel("Väčšie titulky")
                 }
+                panelHeader("Poloha titulkov", "arrow.up.and.down")
+                HStack(spacing: 12) {
+                    Button { subtitlePlace = subtitlePlace.stepped(by: -1); scheduleHide() } label: {
+                        Image(systemName: "chevron.down").font(.title3.weight(.bold)).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(PanelRowStyle())
+                    .focused($focus, equals: .placeDown)
+                    .accessibilityLabel("Titulky nižšie")
+                    Text(subtitlePlace.label)
+                        .font(.callout.weight(.bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .frame(width: 150)
+                    Button { subtitlePlace = subtitlePlace.stepped(by: 1); scheduleHide() } label: {
+                        Image(systemName: "chevron.up").font(.title3.weight(.bold)).frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(PanelRowStyle())
+                    .focused($focus, equals: .placeUp)
+                    .accessibilityLabel("Titulky vyššie")
+                }
+                if vlc.needsRestart {
+                    Text("Poloha sa zmení po zavretí ponuky.")
+                        .font(.caption).foregroundStyle(.white.opacity(0.7)).padding(.leading, 6)
+                }
                 panelHeader("Časovač spánku" + (sleep.remaining().map { " · \($0)" } ?? ""), "moon.zzz")
                 panelRow("Vypnutý", selected: sleep.choice == nil, id: .sleep(nil)) { sleep.set(nil) }
                 ForEach(SleepTimer.options(series: target.type == "series"), id: \.self) { c in
@@ -500,7 +577,7 @@ struct VLCPlayerView: View {
                     panelRow("Nahlásiť: " + r.label(isSeries: target.type == "series").lowercased(), icon: "flag", id: .reason(r)) { report(r) }
                 }
                 panelRow("Od začiatku", icon: "backward.end.fill", id: .panelRestart) {
-                    vlc.seek(to: 0)
+                    jump(to: 0)
                     closePanel()
                 }
                 .padding(.top, 14)
@@ -532,6 +609,7 @@ struct VLCPlayerView: View {
         panelOpen = false
         DispatchQueue.main.async { focus = .openPanel }
         scheduleHide()
+        restartIfNeeded()
     }
 
     #else
@@ -569,10 +647,10 @@ struct VLCPlayerView: View {
 
     private var transportItems: some View {
         HStack(spacing: 12) {
-            roundItem("backward.end.fill", "Od začiatku") { vlc.seek(to: 0) }
-            roundItem("gobackward.10", "−10 s") { vlc.seek(by: -10) }
+            roundItem("backward.end.fill", "Od začiatku") { jump(to: 0) }
+            roundItem("gobackward.10", "−10 s") { jump(by: -10) }
             roundItem(vlc.isPlaying ? "pause.fill" : "play.fill", vlc.isPlaying ? "Pauza" : "Prehrať", big: true) { vlc.toggle() }
-            roundItem("goforward.10", "+10 s") { vlc.seek(by: 10) }
+            roundItem("goforward.10", "+10 s") { jump(by: 10) }
         }
     }
 
@@ -628,12 +706,15 @@ struct VLCPlayerView: View {
 
     private var trackItems: some View {
         HStack(spacing: 12) {
-            menuItem("speaker.wave.2", "Zvuk") {
+            menuItem(nightSound ? "moon" : "speaker.wave.2", "Zvuk") {
                 trackButtons(vlc.audioTracks, current: vlc.currentAudio) { vlc.selectAudio($0) }
+                Section("Tichšie výbuchy, zreteľnejšia reč") {
+                    Toggle(isOn: $nightSound) { Label("Pokojný zvuk v noci", systemImage: "moon") }
+                }
             }
             .disabled(vlc.audioTracks.isEmpty)
             menuItem("captions.bubble", "Titulky") {
-                trackButtons(vlc.fileSubtitles, current: vlc.currentSub) { vlc.choose(track: $0) }
+                trackButtons(vlc.fileSubtitles, current: vlc.fileSubtitles.first(where: vlc.isActive)?.id) { vlc.choose(track: $0) }
                 Section("Z internetu") {
                     ForEach(vlc.online) { o in
                         Button {
@@ -653,6 +734,16 @@ struct VLCPlayerView: View {
                             showControls()
                         } label: {
                             if size == subtitleSize { Label(size.label, systemImage: "checkmark") } else { Text(size.label) }
+                        }
+                    }
+                }
+                Menu("Poloha") {
+                    ForEach(SubtitlePlace.allCases.reversed()) { place in
+                        Button {
+                            subtitlePlace = place
+                            showControls()
+                        } label: {
+                            if place == subtitlePlace { Label(place.label, systemImage: "checkmark") } else { Text(place.label) }
                         }
                     }
                 }
@@ -685,6 +776,20 @@ struct VLCPlayerView: View {
             Spacer()
             VStack(spacing: 22) {
                 VStack(alignment: .trailing, spacing: 2) {
+                    if let back = jumps.offer() {
+                        Button {
+                            jumpBack(to: back)
+                            showControls()
+                        } label: {
+                            Label("Späť na \(format(back))", systemImage: "arrow.uturn.backward")
+                                .font(.subheadline.weight(.semibold).monospacedDigit())
+                                .padding(.horizontal, 16)
+                                .frame(height: 40)
+                                .background(.black.opacity(0.5), in: Capsule())
+                                .contentShape(Capsule())
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                     progressBar
                     endTime.font(.footnote)
                 }
@@ -739,7 +844,7 @@ struct VLCPlayerView: View {
             Text(format(shown))
                 .font(.footnote.monospacedDigit().weight(scrubbing ? .bold : .regular))
             Slider(value: Binding(get: { min(shown, max(vlc.duration, 1)) },
-                                  set: { if scrubbing { scrubTarget = $0 } else { vlc.seek(to: $0) } }),
+                                  set: { if scrubbing { scrubTarget = $0 } else { jump(to: $0) } }),
                    in: 0...max(vlc.duration, 1)) { editing in
                 onTouched()
                 if editing {
@@ -791,7 +896,7 @@ struct VLCPlayerView: View {
     private func commitScrub() {
         commitTask?.cancel()
         guard scrubbing else { return }
-        vlc.seek(to: scrubTarget)
+        jump(to: scrubTarget)
         scrubbing = false
         stepCount = 0
     }
@@ -824,7 +929,7 @@ struct VLCPlayerView: View {
         vlc.findSubtitles = {
             await SubtitleService.find(type: t.type, id: t.videoId, url: u, filename: f, headers: h, own: own, addons: a)
         }
-        vlc.load(url: url, startAt: startAt, headers: headers, subtitleSize: subtitleSize)
+        vlc.load(url: url, startAt: startAt, headers: headers, subtitleSize: subtitleSize, night: nightSound)
         if let notice { Task { @MainActor in vlc.flash(notice) } }
         scheduleHide()
     }
@@ -892,9 +997,9 @@ struct VLCPlayerView: View {
 
 
 private enum PlayerFocus: Hashable {
-    case surface, card, cardClose
-    case close, restart, back, play, fwd, next, scrub, openPanel
-    case delayMinus, delayPlus, sizeMinus, sizePlus, panelRestart
+    case surface, card, cardSimilar, cardClose
+    case close, restart, back, play, fwd, next, jumpBack, scrub, openPanel
+    case delayMinus, delayPlus, sizeMinus, sizePlus, placeDown, placeUp, night, panelRestart
     case audioTrack(Int32), subTrack(Int32), onlineSub(String), findSubs
     case sleep(SleepTimer.Choice?)
     case smaller, reason(FileReason)

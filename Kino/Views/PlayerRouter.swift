@@ -24,6 +24,12 @@ struct PlayerRouter: View {
     /// Zdroj ďalšej časti, hľadaný už pred koncom tej súčasnej.
     @State private var prepared: Prepared?
 
+    /// Ďalší diel filmu: hľadá sa v jeho závere, ponúkne sa, len keď má zdroj.
+    @State private var sequelSearch: Task<Void, Never>?
+    @State private var sequel: FilmSequel.Offer?
+    /// Film dohral a na obrazovke je ponuka ďalšieho dielu.
+    @State private var offering = false
+
     private struct NextSource {
         let stream: RankedStream
         let pool: [RankedStream]
@@ -92,6 +98,9 @@ struct PlayerRouter: View {
             } else if countingDown, let next {
                 NextCountdown(title: active.target.moved(to: next).fullTitle, onStart: startNext, onStop: { dismiss() })
                     .exitCommand { dismiss() }
+            } else if offering, let sequel {
+                SequelOffer(sequel: sequel, onPlay: playSequel, onSimilar: openPostWatch, onClose: { dismiss() })
+                    .exitCommand { dismiss() }
             } else {
                 player
             }
@@ -120,6 +129,7 @@ struct PlayerRouter: View {
         .onDisappear {
             switchTask?.cancel()
             prepared?.task.cancel()
+            sequelSearch?.cancel()
             PlayLog.shared.end()
             ErrorReport.current(addons).share()
             #if os(tvOS)
@@ -148,23 +158,31 @@ struct PlayerRouter: View {
                           notice: notice,
                           sleep: sleep,
                           next: next,
+                          sequel: sequel,
                           asksBeforeNext: stillWatching.asks,
                           onProgress: { pos, dur in
                               guard wrong != s.id else { return }
                               library.record(target: s.target, position: pos, duration: dur, source: s.source, next: next)
                               prepareNext(after: s.target, remaining: dur - pos)
+                              if dur > 60 && pos >= dur * 0.9 { prepareSequel(of: s.target) }
                           },
                           onClosed: { library.flushCloud() },
                           onNext: {
                               stillWatching.touched()
                               playNext()
                           },
+                          onSequel: playSequel,
                           onTouched: { stillWatching.touched() },
                           onShowSimilar: { openPostWatch() },
                           onEnded: { autoNext in ended(autoNext: autoNext) },
                           onFailure: { pos, played in sourceFailed(at: pos, played: played) },
                           findSmaller: { await findSmaller() },
                           onSmaller: { f, pos in take(smaller: f, at: pos) },
+                          onRestart: { pos in
+                              resumeAt = pos > 5 ? pos : 0
+                              notice = nil
+                              changed = PlayerSession(restarting: s)
+                          },
                           onReport: { reason, pos in report(reason, at: pos) },
                           errorReport: { ErrorReport.current(addons).text })
                 .id(s.id)
@@ -190,6 +208,8 @@ struct PlayerRouter: View {
                 prepareNext(after: active.target, remaining: 0)
                 countingDown = true
             }
+        } else if sequel != nil {
+            offering = true
         } else if active.target.type == "movie" && !postWatchShown {
             movieEnded = true
             openPostWatch()
@@ -463,8 +483,29 @@ struct PlayerRouter: View {
     }
 
     private func playNext() {
-        guard let n = next, loadingNext == nil else { return }
-        let t = active.target.moved(to: n)
+        if let next { play(active.target.moved(to: next)) }
+    }
+
+    private func playSequel() {
+        if let sequel { play(sequel.target) }
+    }
+
+    /// Záver filmu: patrí do série a má ďalší diel, ktorý sa dá rovno pustiť?
+    private func prepareSequel(of film: PlaybackTarget) {
+        guard film.type == "movie", film == active.target, loadingNext == nil, sequelSearch == nil, sleep.choice != .endOfEpisode else { return }
+        let hint = active.source, watched = library.watchedIDs
+        sequelSearch = Task { @MainActor in
+            guard let t = await FilmSequel.find(after: film.metaId, watched: watched, credential: TMDBStore.savedCredential), !Task.isCancelled else { return }
+            let started = Date(), search = Task { @MainActor in await findSource(for: t, hint: hint) }
+            guard let found = await search.value, !Task.isCancelled, film == active.target else { return }
+            prepared = Prepared(target: t, started: started, task: search)
+            sequel = FilmSequel.Offer(target: t, details: [t.year.map(String.init), found.stream.lang.badge, found.stream.details].compactMap { $0 }.joined(separator: " · "))
+        }
+    }
+
+    /// Ďalšia časť seriálu alebo ďalší diel filmu v tom istom prehrávači.
+    private func play(_ t: PlaybackTarget) {
+        guard loadingNext == nil else { return }
         let hint = active.source
         // Odkazy na videá časom prestávajú platiť, preto sa starší výsledok (dlhá pauza) nepoužije.
         let ready = prepared.flatMap { $0.target == t && Date().timeIntervalSince($0.started) < 15 * 60 ? $0.task : nil }
@@ -476,7 +517,7 @@ struct PlayerRouter: View {
             guard !Task.isCancelled, loadingNext == t else { return }
             prepared = nil
             guard let found else {
-                nextError = "Pre \(t.subtitle ?? "ďalšiu časť") sa nenašiel žiadny zdroj."
+                nextError = "Pre \(t.subtitle ?? (t.type == "movie" ? "ďalší diel" : "ďalšiu časť")) sa nenašiel žiadny zdroj."
                 return
             }
             failover = found.failover
@@ -484,8 +525,11 @@ struct PlayerRouter: View {
             resumeAt = nil
             notice = nil
             reportedAs = nil
+            (postWatchShown, movieEnded, offering) = (false, false, false)
+            sequel = nil
+            sequelSearch = nil
             changed = PlayerSession(found.stream, target: t, pool: found.pool)
-            onEpisodeChange(t)
+            if t.type != "movie" { onEpisodeChange(t) }
             loadingNext = nil
         }
     }
@@ -511,7 +555,7 @@ struct PlayerRouter: View {
         if let nextError {
             message(nextError)
         } else {
-            waiting("Ďalšia časť", t.fullTitle)
+            waiting(t.type == "movie" ? "Ďalší diel" : "Ďalšia časť", t.fullTitle)
         }
     }
 

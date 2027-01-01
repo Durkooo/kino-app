@@ -11,6 +11,8 @@ struct SearchView: View {
     @State private var peopleFirst = false
     @StateObject private var history = SearchHistory()
     @State private var searching = false
+    /// Presný názov sa nenašiel, ukazujú sa podobné.
+    @State private var isGuess = false
     @State private var opened: MetaItem?
     @State private var person: Person?
     @State private var resolving = false
@@ -43,6 +45,13 @@ struct SearchView: View {
 
     @ViewBuilder private var results: some View {
         if peopleFirst { peopleRow(people) }
+        if isGuess && !hits.isEmpty {
+            Text("Presne taký názov sa nenašiel. Toto sú najpodobnejšie.")
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Metrics.edge)
+                .padding(.top, Metrics.spacing)
+        }
         PosterGrid {
             ForEach(hits) { hit in
                 TitleCard(title: PosterTitle(hit), caption: hit.caption) { open(hit) }
@@ -106,6 +115,7 @@ struct SearchView: View {
         guard q.count >= 2 else {
             hits = []
             people = []
+            isGuess = false
             searching = false
             return
         }
@@ -121,10 +131,19 @@ struct SearchView: View {
         if Task.isCancelled { return }
         people = first.people
         peopleFirst = first.peopleFirst
-        if !first.titles.isEmpty { hits = SearchMerger.merge(tmdb: first.titles, rows: []) }
+        // Meno človeka nie je preklep v názve filmu.
+        let mayBeWrong = !first.peopleFirst && SearchRepair.isNeeded(q, found: first.titles)
+        if !first.titles.isEmpty && !mayBeWrong {
+            isGuess = false
+            hits = SearchMerger.merge(tmdb: first.titles, rows: [])
+        }
         let rows = await fromAddons
         if Task.isCancelled { return }
-        hits = SearchMerger.merge(tmdb: first.titles, rows: rows)
+        var titles = first.titles
+        if mayBeWrong, let similar = await SearchRepair.titles(q, found: titles, rows: rows, credential: tmdb.credential) { titles = similar }
+        if Task.isCancelled { return }
+        isGuess = mayBeWrong && titles.first.map { !Spelling.fits(q, SearchRepair.names($0)) } ?? false
+        hits = SearchMerger.merge(tmdb: titles, rows: rows)
         searching = false
     }
 

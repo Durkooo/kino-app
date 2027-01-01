@@ -7,6 +7,7 @@ struct SettingsView: View {
     @EnvironmentObject var tmdb: TMDBStore
     @EnvironmentObject private var library: LibraryStore
     @AppStorage(SubtitleSize.key) private var subtitleSize = SubtitleSize.standard
+    @AppStorage(SubtitlePlace.key) private var subtitlePlace = SubtitlePlace.normal
     @State private var tmdbKey = ""
     @State private var path: [Page] = []
 
@@ -56,6 +57,21 @@ struct SettingsView: View {
                             }
                         }
                     }
+                }
+                Section {
+                    ForEach(SubtitlePlace.allCases.reversed()) { place in
+                        Button { subtitlePlace = place } label: {
+                            HStack {
+                                Text(place.label)
+                                Spacer()
+                                if place == subtitlePlace { Image(systemName: "checkmark") }
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Poloha titulkov")
+                } footer: {
+                    Text("„Celkom dole“ dá titulky z internetu do čierneho pásu pod obrazom. Titulky, ktoré sú priamo v súbore, ostanú na okraji obrazu.")
                 }
                 #if os(tvOS)
                 Section("Plynulý obraz") { SmoothPictureStatus() }

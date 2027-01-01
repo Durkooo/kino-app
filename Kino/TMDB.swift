@@ -16,7 +16,7 @@ struct TMDBItem: Decodable, Identifiable, Hashable {
     let voteAverage: Double?
     let voteCount: Int?
     // Vyhľadávanie (`search/multi`) a popisy.
-    let mediaType: String?
+    var mediaType: String?
     let firstAirDate: String?
     let overview: String?
     let originalLanguage: String?
@@ -45,6 +45,13 @@ struct TMDBItem: Decodable, Identifiable, Hashable {
     }
 
     var posterURL: String? { posterPath.map { "https://image.tmdb.org/t/p/w342\($0)" } }
+
+    /// Mimo spoločného hľadania TMDB druh titulu neuvádza.
+    func typed(_ type: String) -> TMDBItem {
+        var t = self
+        t.mediaType = type
+        return t
+    }
 }
 
 struct TMDBPage: Decodable {

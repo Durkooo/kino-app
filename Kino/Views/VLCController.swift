@@ -9,7 +9,9 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         let name: String
     }
 
-    let player = VLCMediaPlayer()
+    let player: VLCMediaPlayer
+    /// Posun titulkov zo súboru, s ktorým prehrávač vznikol. Inak ako novým prehrávačom sa nezmení.
+    private let margin: Double
     @Published var isPlaying = false
     @Published var buffering = true
     @Published var failed = false
@@ -33,6 +35,17 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     /// Titulky z internetu, ktoré sú už pridané v prehrávači (id → stopa).
     @Published private var onlineTracks: [String: Int32] = [:]
     private var addingSubtitles = false
+    /// Titulky z internetu, ktoré kreslí Kino samo, lebo VLC ich dá len na jedno miesto v obraze.
+    private var drawn: (id: String, cues: SubtitleCues)?
+    /// Čo z nich má byť práve na obrazovke.
+    @Published private(set) var line: String?
+    private var loadedCues: [String: SubtitleCues] = [:]
+    private var place = SubtitlePlace.saved
+    private var clock = PlaybackClock()
+    private var lineTimer: Timer?
+    private var night: NightGain?
+    /// Stopy, ktoré mali ostať po znovuspustení toho istého videa.
+    private static var kept: (video: String, audio: Int32, sub: Int32)?
     var delayKey: String?
     /// Titulky z internetu, ktoré si používateľ pri tomto videu vybral sám.
     var choiceKey: String?
@@ -72,9 +85,19 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     /// Riadky do správy o chybe.
     private var formatLogged = false
 
-    func load(url: URL, startAt: Double, headers: [String: String] = [:], subtitleSize: SubtitleSize = .standard) {
+    override init() {
+        margin = SubtitlePlace.saved.margin
+        // Posun sa udáva v bodoch displeja a film sa pozerá na šírku.
+        let screen = MainActor.assumeIsolated { UIScreen.main.nativeBounds.size }
+        let height = min(screen.width, screen.height)
+        if margin == 0 { player = VLCMediaPlayer() } else { player = VLCMediaPlayer(options: ["--sub-margin=\(Int(height * margin))"]) }
+        super.init()
+    }
+
+    func load(url: URL, startAt: Double, headers: [String: String] = [:], subtitleSize: SubtitleSize = .standard, night: Bool = false) {
         self.startAt = startAt
         setSubtitleSize(subtitleSize)
+        setNight(night)
         if streamLang.wantsSubtitles { subtitleSearch = startSubtitleSearch() }
         let media = VLCMedia(url: url)
         // VLC vie len User-Agent, Referer a cookies (iné hlavičky z `proxyHeaders` nepodporuje).
@@ -110,6 +133,7 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         position = s
         holdPositionUntil = Date().addingTimeInterval(1.2)
         stutter.interrupted()
+        clock.jumped()
     }
 
     func seek(by delta: Double) { seek(to: position + delta) }
@@ -121,6 +145,7 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     }
 
     func selectSub(_ id: Int32) {
+        draw(nil)
         player.currentVideoSubTitleIndex = id
         currentSub = id
     }
@@ -164,7 +189,13 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         return subtitleTracks.filter { !added.contains($0.id) }
     }
 
-    func isActive(_ o: OnlineSubtitle) -> Bool { onlineTracks[o.id].map { $0 == currentSub } ?? false }
+    func isActive(_ o: OnlineSubtitle) -> Bool {
+        if let drawn { return drawn.id == o.id }
+        return onlineTracks[o.id].map { $0 == currentSub } ?? false
+    }
+
+    /// Stopa zo súboru, ktorá je zapnutá; „Vypnuté“ nie sú ani vtedy, keď titulky kreslí Kino.
+    func isActive(_ t: Track) -> Bool { drawn == nil && t.id == currentSub }
 
     /// Ručné hľadanie, napr. pri dabovanom filme, kde sa samo nespúšťa.
     @MainActor
@@ -218,6 +249,14 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     @MainActor
     func applyLanguagePolicy() async {
         refreshTracks()
+        if let kept = Self.kept, kept.video == choiceKey {
+            // To isté video len s inou polohou titulkov.
+            Self.kept = nil
+            if kept.audio != currentAudio { selectAudio(kept.audio) }
+            selectSub(kept.sub)
+            if subtitleDelay != 0 { setSubtitleDelay(subtitleDelay) }
+            return
+        }
         var audioLang = streamLang
 
         // 1) Zvuk: ak je v súbore viac stôp, vyber najlepší jazyk (SK, CZ, EN).
@@ -244,7 +283,7 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         let found = await startSubtitleSearch().value
         guard timer != nil, !ended else { return }
         // Kým sme hľadali, používateľ si mohol vybrať titulky sám.
-        guard player.currentVideoSubTitleIndex < 0 else { status = nil; return }
+        guard player.currentVideoSubTitleIndex < 0, drawn == nil else { status = nil; return }
 
         if let mine = found.first(where: { $0.id == choice }) {
             await use(online: mine, "Titulky: \(mine.label)")
@@ -273,6 +312,7 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     /// Pridá titulky do prehrávača (alebo prepne na už pridané) a zistí, ktorá stopa im patrí.
     @MainActor
     private func use(online o: OnlineSubtitle, _ message: String) async {
+        if drawsOnline, await drawOnline(o) { return flash(message) }
         if let id = onlineTracks[o.id], subtitleTracks.contains(where: { $0.id == id }) {
             selectSub(id)
             flash(message)
@@ -291,6 +331,7 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
             refreshTracks()
             if let new = subtitleTracks.first(where: { $0.id >= 0 && !before.contains($0.id) }) {
                 onlineTracks[o.id] = new.id
+                draw(nil)
                 if currentSub != new.id { selectSub(new.id) }
                 if subtitleDelay != 0 { setSubtitleDelay(subtitleDelay) }
                 flash(message)
@@ -298,6 +339,85 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
             }
         }
         flash("Titulky „\(o.label)“ sa nepodarilo načítať")
+    }
+
+    // MARK: Poloha titulkov
+
+    @MainActor
+    func setPlace(_ p: SubtitlePlace) {
+        guard p != place else { return }
+        place = p
+        // Titulok, ktorý už kreslí Kino, sa len posunie.
+        if let o = online.first(where: isActive), drawsOnline != (drawn != nil) {
+            Task { @MainActor in await use(online: o, "Titulky: \(p.label.lowercased())") }
+        }
+    }
+
+    /// Prehrávač s posunom by posunul aj titulky z internetu.
+    private var drawsOnline: Bool { place != .normal || margin != 0 }
+
+    /// Titulky zo súboru kreslí VLC a ich polohu mení len nový prehrávač.
+    var needsRestart: Bool { drawn == nil && place.margin != margin && fileSubtitles.contains { $0.id >= 0 && $0.id == currentSub } }
+
+    /// Po znovuspustení ostane zvuk aj titulky, ako sú.
+    func keepTracks() {
+        if let choiceKey { Self.kept = (choiceKey, currentAudio, currentSub) }
+    }
+
+    @MainActor
+    private func drawOnline(_ o: OnlineSubtitle) async -> Bool {
+        if loadedCues[o.id] == nil {
+            guard !addingSubtitles else { return true }
+            addingSubtitles = true
+            let found = await SubtitleCues.load(o.url)
+            addingSubtitles = false
+            loadedCues[o.id] = found
+        }
+        // Iný formát než SRT a WebVTT prečíta len VLC.
+        guard let cues = loadedCues[o.id] else { return false }
+        guard timer != nil, !ended else { return true }
+        selectSub(-1)
+        draw((o.id, cues))
+        return true
+    }
+
+    private func draw(_ new: (id: String, cues: SubtitleCues)?) {
+        drawn = new
+        lineTimer?.invalidate()
+        lineTimer = nil
+        if line != nil { line = nil }
+        guard new != nil else { return }
+        lineTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in self?.updateLine() }
+    }
+
+    private func updateLine() {
+        guard let drawn else { return }
+        let now = clock.time(Double(player.time.intValue) / 1000, isPlaying: player.isPlaying)
+        let text = now.flatMap { drawn.cues.text(at: $0 - subtitleDelay) }
+        if text != line { line = text }
+    }
+
+    // MARK: Pokojný zvuk
+
+    /// Platí hneď, film sa pri tom nepreruší.
+    func setNight(_ on: Bool) {
+        guard on != (night != nil) else { return }
+        night = on ? NightGain() : nil
+        guard on else { return player.equalizer = nil }
+        let eq = VLCAudioEqualizer()
+        for (band, gain) in zip(eq.bands, NightSound.bands) { band.amplification = gain }
+        eq.preAmplification = Float(NightSound.preamp)
+        player.equalizer = eq
+    }
+
+    func mediaPlayerLoudnessChanged(_ aNotification: Notification) {
+        DispatchQueue.main.async { [weak self] in self?.calm() }
+    }
+
+    private func calm() {
+        guard let old = night, let eq = player.equalizer, let loudness = player.momentaryLoudness?.loudnessValue else { return }
+        night?.update(loudness: loudness)
+        if let gain = night?.gain, gain != old.gain { eq.preAmplification = Float(NightSound.preamp + gain) }
     }
 
     @MainActor
@@ -311,6 +431,7 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
 
     func stop() {
         subtitleSearch?.cancel()
+        draw(nil)
         timer?.invalidate()
         timer = nil
         report(force: true)
@@ -463,7 +584,7 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         let video = of(VLCMediaTracksInformationTypeVideo).map { "\(codec($0)) \(number($0, VLCMediaTracksInformationVideoWidth))×\(number($0, VLCMediaTracksInformationVideoHeight))" }
         let audio = of(VLCMediaTracksInformationTypeAudio).prefix(4).map { "\(codec($0)) \(number($0, VLCMediaTracksInformationAudioChannelsNumber)) kan." }
         log("hrá po \(startTicks / 2) s: " + video.joined(separator: ", ") + (audio.isEmpty ? ", bez zvuku" : ", zvuk " + audio.joined(separator: ", "))
-            + ", dĺžka \(Self.clock(duration))")
+            + ", dĺžka \(Self.clock(duration))" + (player.momentaryLoudness == nil ? ", hlasitosť sa nemeria" : ""))
     }
 
     static func clock(_ seconds: Double) -> String {
@@ -516,30 +637,4 @@ struct VLCVideoSurface: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: UIView, context: Context) {}
-}
-
-/// Veľkosť textových titulkov. Hodnota je delič výšky obrazu vo VLC (menšie číslo = väčšie písmo).
-enum SubtitleSize: Int, CaseIterable, Identifiable {
-    case small = 18, medium = 14, large = 10, extraLarge = 8
-
-    static let key = "subtitleSize"
-    /// 10 je pôvodná veľkosť VLCKit.
-    static let standard = SubtitleSize.large
-
-    var id: Int { rawValue }
-
-    var label: String {
-        switch self {
-        case .small: return "Malé"
-        case .medium: return "Stredné"
-        case .large: return "Veľké"
-        case .extraLarge: return "Veľmi veľké"
-        }
-    }
-
-    func stepped(by delta: Int) -> SubtitleSize {
-        let all = Self.allCases
-        let i = (all.firstIndex(of: self) ?? 0) + delta
-        return all[min(max(0, i), all.count - 1)]
-    }
 }
