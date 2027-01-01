@@ -93,6 +93,8 @@ let closeAsk = null;
 
 const screens = {}, stack = [];
 const app = () => document.getElementById('app');
+/** Slabé zariadenie, kde efekty ustúpia plynulosti. */
+export const isLight = () => document.body.classList.contains('light');
 /** Nainštalovaná appka v televízore alebo projektore, nie stránka v prehliadači. */
 export const isApp = () => document.body.classList.contains('app');
 export const define = (name, make) => { screens[name] = make; };
@@ -267,7 +269,11 @@ const lasts = new WeakMap();
 const kindOf = b => b.tagName + b.className.split(' ')[0];
 addEventListener('focusin', e => {
   const el = root(), b = e.target;
-  if (isKeys && el?.contains(b)) lasts.set(el, { b, name: nameOf(b), kind: kindOf(b), index: usable(el).indexOf(b) });
+  if (!isKeys || !el?.contains(b)) return;
+  const last = { b, name: nameOf(b), kind: kindOf(b), index: -1 };
+  lasts.set(el, last);
+  // Poradie sa zistí až pri kreslení snímky, kedy je rozloženie aj tak hotové. Pri stlačení by sa počítalo dvakrát.
+  requestAnimationFrame(() => { if (lasts.get(el) === last && b.isConnected) last.index = usable(el).indexOf(b); });
 });
 
 /** Po návrate či prekreslení ostane výber na tom istom mieste, inak prejde na hlavné tlačidlo. */
@@ -500,11 +506,14 @@ export function stage(screen) {
   screen.append(el);
   const load = url => new Promise((ok, no) => {
     const i = h('img', { alt: '', referrerPolicy: 'no-referrer' });
-    i.onload = () => ok(i); i.onerror = no; i.src = url;
+    // Rozbalí sa mimo hlavnej práce, inak by obrazovka na chvíľu zamrzla.
+    i.onload = () => i.decode().catch(() => {}).then(() => ok(i)); i.onerror = no; i.src = url;
     setTimeout(no, isSilent(url) ? 1500 : 9000);
   });
   return {
     el,
+    /** Nedokončená výmena obrázka sa zahodí. */
+    stop() { turn++; },
     async show(t) {
       const mine = ++turn, urls = [[tmdb.image(t.wide, 'w1280')], [metahub(t, 'medium')], [t.poster?.replace('/w342/', '/w780/'), true]].filter(([u]) => u);
       const tint = loadTint(t.wide);

@@ -264,3 +264,9 @@ body:has(.player) .toast { bottom: auto; top: 1.5rem; }
 .count { width: 1.5rem; height: 1.5rem; border-radius: 50%; display: grid; place-items: center; font-size: .7rem; font-weight: 700; font-variant-numeric: tabular-nums; margin: .1rem 0;
   background: radial-gradient(closest-side, #171210 87%, transparent 89%), conic-gradient(#fff var(--part), rgb(255 255 255 / .22) 0); transition: --part 1s linear; }
 .note:focus { outline: none; color: #fff; }
+
+/* Televízory a projektory: bez efektov, ktoré by sa pri pohybe šípkami kreslili v každej snímke. */
+.light .stage, .light .stage img { transition: none; }
+.light .rows { -webkit-mask-image: none; }
+.light .card { transition: transform .12s; }
+.light .row.far { visibility: hidden; }

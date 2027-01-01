@@ -1,5 +1,5 @@
 // Domov: film na celej obrazovke, hore platformy a žánre, dole riadky. Prenesené z TVHome.swift.
-import { h, btn, round, icon, shelf, stage as makeStage, wideCard, posterCard, define, go, spinner, toast, nameSize, facts, enterFull, leaveFull, isFull, move, focus, pushSub, isSub, back, ask } from './ui.js';
+import { h, btn, round, icon, shelf, stage as makeStage, wideCard, posterCard, define, go, spinner, toast, nameSize, facts, enterFull, leaveFull, isFull, move, focus, pushSub, isSub, back, ask, isLight } from './ui.js';
 import * as store from './store.js';
 import * as addons from './addons.js';
 import * as tmdb from './tmdb.js';
@@ -67,7 +67,7 @@ define('home', (el, _, screen) => {
 
   // MARK: Veľký obrázok
 
-  let turn = 0;
+  let turn = 0, shownAt = 0;
   async function show(t, row) {
     // Výber alebo téma: karta má obrázok jedného filmu, text je o celom zozname.
     const list = t.theme ? { line: [t.theme.note, t.note].filter(Boolean).join('  ·  '), text: themes.names(t.theme) } : t.topic ? { line: 'Obľúbené, najlepšie hodnotené aj najnovšie filmy', text: t.topic.text } : null;
@@ -81,9 +81,12 @@ define('home', (el, _, screen) => {
       const ends = isList() && chosen.until ? endText(t.remaining ?? f.runtime * 60) : null;
       text.replaceChildren(name(f.name), facts(f, { chosen: isList() ? chosen.genre : null }), ends ? h('div.until', {}, icon('clock'), ends) : '', about(f.overview));
     };
-    const known = tmdb.knownInfo(t);
+    const known = tmdb.knownInfo(t), isQuick = isLight() && performance.now() - shownAt < 1500;
     let f = tmdb.filled(t, known);
+    shownAt = performance.now();
     draw(f);
+    // Kým sa šípkou prechádza cez viac filmov, mení sa len text. Veľký obrázok a údaje prídu, keď výber zastane.
+    if (isQuick) { pic.stop(); await new Promise(r => setTimeout(r, 320)); if (mine !== turn) return; }
     pic.show(f);
     const i = await tmdb.info(t);
     if (mine !== turn || !i) return;
@@ -217,6 +220,7 @@ define('home', (el, _, screen) => {
     rows.forEach((r, k) => {
       // Vzdialené riadky sú len prázdne miesto.
       if (Math.abs(k - at) <= 1 && !r.isFilled) { r.isFilled = true; fillRow(r); }
+      r.el.classList.toggle('far', Math.abs(k - at) > 1);
       r.el.inert = k !== at;
     });
     const row = rows[at], t = itemsOf(row)[0];

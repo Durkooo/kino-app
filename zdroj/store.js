@@ -26,13 +26,23 @@ export class Cache {
   get(id) { const e = this.all[id]; return e && Date.now() - e.t < this.age ? e.v : undefined; }
   set(id, v) {
     this.all[id] = { t: Date.now(), v };
-    this.timer ??= setTimeout(() => {
-      this.timer = null;
-      const kept = Object.entries(this.all).sort((a, b) => b[1].t - a[1].t).slice(0, this.limit);
-      write(this.key, Object.fromEntries(kept));
-    }, 1500);
+    // Zápis stoviek záznamov trvá aj desiatky milisekúnd, preto počká, kým sa chvíľu nič nezisťuje.
+    clearTimeout(this.timer);
+    this.since ??= Date.now();
+    this.timer = setTimeout(() => this.save(), Date.now() - this.since > 30_000 ? 0 : 3000);
+    unsaved.add(this);
+  }
+  save() {
+    clearTimeout(this.timer);
+    this.timer = this.since = null;
+    unsaved.delete(this);
+    const kept = Object.entries(this.all).sort((a, b) => b[1].t - a[1].t).slice(0, this.limit);
+    write(this.key, Object.fromEntries(kept));
   }
 }
+const unsaved = new Set(), saveAll = () => { for (const c of [...unsaved]) c.save(); };
+globalThis.addEventListener?.('pagehide', saveAll);
+globalThis.document?.addEventListener?.('visibilitychange', () => document.visibilityState === 'hidden' && saveAll());
 
 // MARK: Addony, kľúč a nastavenia
 

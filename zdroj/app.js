@@ -11,6 +11,8 @@ import * as update from './update.js';
 import './player.js';
 
 const tv = globalThis.tizen;
+// Televízory a projektory majú slabý procesor: menej efektov, aby pohyb šípkami nesekal.
+if (tv?.application || /Tizen|Web0S|SMART-TV|SmartTV/i.test(navigator.userAgent)) document.body.classList.add('light');
 if (tv?.application) {
   // Nainštalovaná appka na projektore alebo televízore: ovláda sa šípkami a má aj tlačidlá na prehrávanie.
   document.body.classList.add('app');
