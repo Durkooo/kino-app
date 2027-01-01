@@ -200,6 +200,18 @@ export async function findItem(imdb) {
   return movie ? { ...movie, media_type: 'movie' } : tv ? { ...tv, media_type: 'tv' } : null;
 }
 
+const posters = new store.Cache('posters', 2500, 180);
+/** Náhradný plagát z TMDB k titulu, ktorý má IMDb ID. null = bez kľúča, bez odpovede alebo ho TMDB nemá. */
+export async function posterOf(t) {
+  const id = t.id?.startsWith('tt') ? t.id.split(':')[0] : null;
+  if (!id || !store.tmdbKey()) return null;
+  const f = finds.get(id), known = posters.get(id) ?? (f && infoCache.get(`${f.isMovie ? 'movie' : 'tv'}-${f.tmdb}`)?.poster);
+  if (known) return image(known, 'w342');
+  const path = (await findItem(id))?.poster_path;
+  if (path) posters.set(id, path);
+  return image(path, 'w342');
+}
+
 /** Údaje o titule, alebo null (bez kľúča, bez odpovede či titul na TMDB nie je). */
 export async function info(t) {
   if (!store.tmdbKey()) return null;

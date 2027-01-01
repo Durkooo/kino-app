@@ -380,11 +380,31 @@ const marksOf = t => {
   const seen = tmdb.isSeen(t), saved = store.isSaved(id);
   return (seen || saved) && h('div.marks', {}, seen && h('span', { title: 'Pozreté' }, icon('check')), saved && h('span.saved', { title: 'V zozname' }, icon('list')));
 };
-const picture = (urls, fallback) => {
-  const list = urls.filter(Boolean);
-  if (!list.length) return h('div.none', {}, fallback);
-  const img = h('img', { loading: 'lazy', decoding: 'async', alt: '', referrerPolicy: 'no-referrer', src: list.shift() });
-  img.addEventListener('error', () => { if (list.length) img.src = list.shift(); else img.replaceWith(h('div.none', {}, fallback)); });
+/** Servery s obrázkami, ktoré sa naposledy neozvali. Kým sa neozvú, skúšajú sa až ako posledné. */
+const silent = new Set(), PATIENCE = 6000;
+const hostOf = url => { try { return new URL(url).host; } catch { return ''; } };
+const isSilent = s => typeof s === 'string' && silent.has(hostOf(s));
+/** Obrázok z prvého zdroja, ktorý odpovie. Zdroj je adresa alebo funkcia, ktorá ju zistí, až keď treba. Keď nepríde nič, ukáže sa názov. */
+const picture = (sources, fallback) => {
+  const list = sources.filter(Boolean).sort((a, b) => isSilent(a) - isSilent(b)), none = h('div.none', {}, fallback);
+  if (!list.length) return none;
+  const img = h('img', { loading: 'lazy', decoding: 'async', alt: '', referrerPolicy: 'no-referrer' });
+  let isSeen = false, timer, turn = 0, lookup = null;
+  // Server, ktorý mlčí, chybu neohlási. Čaká sa naň, len kým je obrázok na obrazovke, a nie donekonečna.
+  const wait = () => { clearTimeout(timer); timer = setTimeout(() => { if (!img.isConnected) return; silent.add(hostOf(img.src)); if (list.length) next(); else img.before(none); }, PATIENCE); };
+  const use = url => { img.src = url; if (isSeen) wait(); };
+  function next() {
+    clearTimeout(timer);
+    const s = list.shift(), mine = ++turn;
+    if (!s) { none.remove(); img.replaceWith(none); return; }
+    if (typeof s === 'string') { use(s); return; }
+    lookup = () => { lookup = null; s().catch(() => null).then(url => { if (mine === turn) url ? use(url) : next(); }); };
+    if (isSeen) lookup();
+  }
+  img.addEventListener('load', () => { clearTimeout(timer); silent.delete(hostOf(img.src)); none.remove(); });
+  img.addEventListener('error', () => next());
+  next();
+  once(img, () => { isSeen = true; if (lookup) lookup(); else if (!img.naturalWidth) wait(); });
   return img;
 };
 const metahub = (t, size) => t.id?.startsWith('tt') ? `https://images.metahub.space/background/${size}/${t.id}/img` : null;
@@ -406,10 +426,10 @@ export function wideCard(t, { onopen, onover, progress, tools = [], label }) {
   if (onover) hover(el, onover);
   return el;
 }
-/** Plagát; pod ním názov a poznámka, ak majú byť. */
-export function posterCard(t, { onopen, onover, tools = [], under = true, note, progress }) {
-  const rating = t.rating ?? t.imdbRating;
-  const el = h('div.card.poster', {}, h('button', { onclick: onopen, ariaLabel: t.name }, picture([t.poster], t.name), marksOf(t), progressBar(progress), !under && progress == null && rating != null && h('div.rate', {}, '★ ' + tmdb.ratingText(rating))));
+/** Plagát; pod ním názov a poznámka, ak majú byť. fromTMDB = najprv plagát z TMDB a až potom ten, ktorý má titul pri sebe. */
+export function posterCard(t, { onopen, onover, tools = [], under = true, note, progress, fromTMDB = false }) {
+  const rating = t.rating ?? t.imdbRating, spare = t.id?.startsWith('tt') && hostOf(t.poster) !== 'image.tmdb.org' ? () => tmdb.posterOf(t) : null;
+  const el = h('div.card.poster', {}, h('button', { onclick: onopen, ariaLabel: t.name }, picture(fromTMDB ? [spare, t.poster] : [t.poster, spare], t.name), marksOf(t), progressBar(progress), !under && progress == null && rating != null && h('div.rate', {}, '★ ' + tmdb.ratingText(rating))));
   if (tools.length) el.append(h('div.tools', {}, tools.map(([name, label, f]) => round(name, label, f))));
   if (onover) hover(el, onover);
   if (!under) return el;
@@ -481,6 +501,7 @@ export function stage(screen) {
   const load = url => new Promise((ok, no) => {
     const i = h('img', { alt: '', referrerPolicy: 'no-referrer' });
     i.onload = () => ok(i); i.onerror = no; i.src = url;
+    setTimeout(no, isSilent(url) ? 1500 : 9000);
   });
   return {
     el,

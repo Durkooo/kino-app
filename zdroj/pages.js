@@ -161,7 +161,7 @@ define('theme', (el, { id }, screen) => {
   if (!t) { body.append(h('p', {}, 'Tento výber už v Kine nie je.')); return; }
   const count = h('p.dim', { style: 'margin-bottom:.3rem' }), grid = h('div.grid');
   body.append(count, grid);
-  const draw = () => { count.textContent = themes.caption(t); grid.replaceChildren(...t.films.map((f, i) => posterCard(f, { onopen: () => open(f), note: t.isOrdered ? `${i + 1}. film · ${f.year}` : String(f.year) }))); };
+  const draw = () => { count.textContent = themes.caption(t); grid.replaceChildren(...t.films.map((f, i) => posterCard(f, { fromTMDB: true, onopen: () => open(f), note: t.isOrdered ? `${i + 1}. film · ${f.year}` : String(f.year) }))); };
   screen.cleanup(store.onChange(w => ['progress', 'list', 'all'].includes(w) && draw()));
   draw();
 });
