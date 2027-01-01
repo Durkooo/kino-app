@@ -40,7 +40,12 @@ a ten ide do TestFlightu. Text `[ci skip]` v správe commitu build nespustí.
 
 ## Plynulosť na projektore (1. 1. 2027, „Na projektore to seka“)
 - `web` `05c2657` (plagáty `b3df760`), na stránke, samoaktualizácia z balíka v projektore overená.
-- Nevieme, či sa seká pohyb v Kine alebo film. Používateľ dostal otázku. Zrýchlené je zatiaľ kreslenie obrazoviek.
+- Používateľ potvrdil: seká sa **pohyb v appke**, nie film. Plagáty sa už ukazujú. Druhé kolo zrýchlenia (všetko len pri `body.light`):
+  posun pásov a mriežok robí prehliadač (`scrollTo smooth`, pri držaní rovno na miesto), karty sa zväčšia bez prechodu, pás Domova má vlastnú vrstvu (`will-change`),
+  karty pribúdajú po dvoch medzi snímkami (`feeder`, `shelfOf`), susedný riadok, údaje a veľký obrázok počkajú na pokoj (`calm`), výber po zmenách sa zisťuje raz za snímku.
+- Kino si na projektore meria plynulosť (`pace` v `ui.js`) a ukáže ju v Nastavenia → Správa o chybe (riadok „Plynulosť“). Keď sa bude sekať ďalej, **pýtať fotku tejto správy**, skutočné čísla z projektora zatiaľ nemáme.
+- Druhé kolo je `web` `cde8e5e`, na stránke.
+- Druhé kolo, snímky nad 50 ms: doprava 0/327, nadol 1/115, nahor 1/113, držanie 0/84, späť 1/83; práca na stlačenie pri držaní 142 → 76 ms.
 - `body.light` (Tizen, webOS, `app.js`): bez prelínania veľkého obrázka, bez masky riadkov a bez prechodu tieňa, vzdialené riadky Domova sa nekreslia, pri rýchlom prechádzaní sa hneď mení len text a veľký obrázok
   aj údaje prídu po 0,32 s pokoja. Všade: veľký obrázok sa rozbalí vopred (`decode`), poradie výberu sa počíta pri snímke, pamäte (`Cache`) sa zapisujú až po 3 s pokoja a pri zatvorení.
 - Meranie `plynulost.js` (6× spomalený procesor, skutočné JPEG z `jpg/`, na snímky nad 50 ms): doprava 11/174 → 0/335, držanie šípky 11/38 → 1/79, nadol 13/75 → 3/121. Skúška správania `beh_svetle.js`.

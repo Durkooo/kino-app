@@ -20,10 +20,16 @@ setTimeout(() => { console.log('čas vypršal'); process.exit(1); }, 70_000);
   if (what === 'domov') for (let i = 0; i < 2; i++) { await p.keyboard.press('ArrowDown'); await p.waitForTimeout(500); }
   if (what === 'domov') sets.push(['držanie', 'ArrowRight', 12, 90], ['držanie späť', 'ArrowLeft', 12, 90]);
   for (const [name, key, times, gap = 450] of sets) {
-    await p.evaluate(() => { frames_.length = 0; }); const a = await metrics(); const t = [];
+    await p.waitForTimeout(700); await b.startTracing(p, { categories: ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'cc'] }); await p.evaluate(() => { frames_.length = 0; }); const a = await metrics(); const t = [];
     for (let i = 0; i < times; i++) { const s = Date.now(); await p.keyboard.press(key); t.push(Date.now() - s); await p.waitForTimeout(gap); }
     const z = await metrics(), fr = await p.evaluate(() => frames_.slice(1)), d = k => ((z[k] - a[k]) * 1000 / times).toFixed(0);
-    console.log(`${tag}${what} ${name.padEnd(8)} na stlačenie: práca ${d('TaskDuration')} ms (skript ${d('ScriptDuration')}, rozloženie ${d('LayoutDuration')}, štýly ${d('RecalcStyleDuration')}) | snímky nad 50 ms: ${fr.filter(x => x > 50).length}/${fr.length}, najdlhšia ${Math.max(...fr).toFixed(0)} ms`);
+    const ev = JSON.parse((await b.stopTracing()).toString()).traceEvents, sum = n => (ev.filter(e => e.ph === 'X' && n.includes(e.name)).reduce((x, e) => x + (e.dur ?? 0), 0) / 1000 / times).toFixed(0);
+    console.log(`${tag}${what} ${name.padEnd(8)} na stlačenie: práca ${d('TaskDuration')} ms (skript ${d('ScriptDuration')}, rozloženie ${d('LayoutDuration')}, štýly ${d('RecalcStyleDuration')}) | snímky nad 50 ms: ${fr.filter(x => x > 50).length}/${fr.length}, najdlhšia ${Math.max(...fr).toFixed(0)} ms | raster ${sum(['RasterTask'])} ms, dekódovanie ${sum(['ImageDecodeTask', 'Decode Image'])}, kreslenie ${sum(['Paint'])}`);
+  }
+  if (what === 'domov') for (let i = 0; i < 2; i++) {
+    await p.waitForTimeout(900); await p.evaluate(() => { frames_.length = 0; }); const t = Date.now(); await p.keyboard.press('Enter'); await p.waitForSelector('.detail .btn'); const shown = Date.now() - t; await p.waitForTimeout(1500);
+    const fr = await p.evaluate(() => frames_.slice(1)); await p.evaluate(() => { frames_.length = 0; history.back(); }); await p.waitForTimeout(1000); const bk = await p.evaluate(() => frames_.slice(1));
+    console.log(`${tag}detail: tlačidlá za ${shown} ms, snímky nad 50 ms: ${fr.filter(x => x > 50).length}, najdlhšia ${Math.max(...fr).toFixed(0)} ms | späť: ${bk.filter(x => x > 50).length}, najdlhšia ${Math.max(...bk).toFixed(0)} ms`);
   }
   console.log(what, 'prvkov', await p.evaluate(() => document.querySelectorAll('*').length)); await b.close(); process.exit(0);
 })().catch(e => { console.log(what, 'PADLO', e.message.split('\n')[0]); process.exit(1); });
