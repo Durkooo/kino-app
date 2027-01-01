@@ -12,6 +12,7 @@ struct AddonsView: View {
     @State private var subtitles: AddonStatus?
     @State private var checking = false
     @State private var removing: InstalledAddon?
+    @State private var returning: InstalledAddon?
 
     var body: some View {
         List {
@@ -24,9 +25,6 @@ struct AddonsView: View {
                     .autocorrectionDisabled()
                 Button(busy ? "Pridávam…" : "Pridať") { add(urlText) }
                     .disabled(busy || urlText.isEmpty)
-                if addons.addons.isEmpty {
-                    Button("Obnoviť predvolený (Cinemeta)") { add(AddonStore.defaultManifest) }
-                }
                 if let message { Text(message).font(.caption).foregroundStyle(.secondary) }
             }
             Section("Nainštalované (synchronizujú sa cez iCloud)") {
@@ -46,12 +44,28 @@ struct AddonsView: View {
                     }
                     .tint(Color.primary)
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Titulky (OpenSubtitles, vstavané)").font(.headline)
-                    StatusLine(subtitles)
-                }
+                if addons.usesOwnCinemeta { builtIn("Cinemeta (zoznamy a časti seriálov, vstavaná)", status[Cinemeta.addon.id]) }
+                builtIn("Titulky (OpenSubtitles, vstavané)", subtitles)
                 Button(checking ? "Zisťujem stav…" : "Zistiť stav znova") { Task { await check() } }
                     .disabled(checking)
+            }
+            if !addons.removed.isEmpty {
+                Section {
+                    ForEach(addons.removed) { addon in
+                        Button { returning = addon } label: {
+                            HStack {
+                                Text(addon.manifest.name).font(.headline)
+                                Spacer()
+                                Image(systemName: "arrow.uturn.backward")
+                            }
+                        }
+                        .tint(Color.primary)
+                    }
+                } header: {
+                    Text("Odstránené")
+                } footer: {
+                    Text("Adresy aj s nastavením ostávajú uložené v tomto zariadení, addon sa dá kedykoľvek vrátiť.")
+                }
             }
             Section("Podrobný technický výpis") {
                 Button(testing ? "Testujem…" : "Vypísať podrobnosti") {
@@ -75,6 +89,22 @@ struct AddonsView: View {
                presenting: removing) { addon in
             Button("Odstrániť", role: .destructive) { addons.remove(addon) }
             Button("Zrušiť", role: .cancel) {}
+        } message: { _ in
+            Text("Odstráni sa aj z ostatných zariadení s iCloudom. V tomto ostane medzi odstránenými, odkiaľ sa dá vrátiť.")
+        }
+        .alert("Vrátiť addon \(returning?.manifest.name ?? "")?",
+               isPresented: Binding(get: { returning != nil }, set: { if !$0 { returning = nil } }),
+               presenting: returning) { addon in
+            Button("Vrátiť") { addons.restore(addon) }
+            Button("Zabudnúť adresu", role: .destructive) { addons.forget(addon) }
+            Button("Zrušiť", role: .cancel) {}
+        }
+    }
+
+    private func builtIn(_ name: String, _ status: AddonStatus?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(name).font(.headline)
+            StatusLine(status)
         }
     }
 
@@ -83,7 +113,7 @@ struct AddonsView: View {
         status = [:]
         subtitles = nil
         await withTaskGroup(of: (String?, AddonStatus).self) { group in
-            for a in addons.addons { group.addTask { (a.id, await AddonHealth.check(a)) } }
+            for a in addons.addons + (addons.usesOwnCinemeta ? [Cinemeta.addon] : []) { group.addTask { (a.id, await AddonHealth.check(a)) } }
             group.addTask { (nil, await AddonHealth.checkBuiltinSubtitles()) }
             for await (id, s) in group where !Task.isCancelled {
                 if let id { status[id] = s } else { subtitles = s }

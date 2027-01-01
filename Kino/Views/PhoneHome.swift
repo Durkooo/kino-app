@@ -664,7 +664,7 @@ private struct PhoneCatalogs: View {
                 if catalogs.isLoading(sources) {
                     ProgressView(rows.isEmpty ? "Načítavam…" : "Načítavam ďalšie…").frame(maxWidth: .infinity).padding(.vertical, 60)
                 } else if rows.isEmpty {
-                    Text(sources.isEmpty ? "Žiadne katalógy. Pridaj addon v Nastaveniach." : "Katalógy sa nepodarilo načítať. Skontroluj internet.")
+                    Text("Katalógy sa nepodarilo načítať. Skontroluj internet.")
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity).padding(.top, 60)
                 }

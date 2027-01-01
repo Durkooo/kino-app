@@ -4,12 +4,13 @@ import Foundation
 
 @MainActor
 final class AddonStore: ObservableObject {
-    static let defaultManifest = "https://v3-cinemeta.strem.io/manifest.json"
-
     @Published private(set) var addons: [InstalledAddon] = []
+    /// Addony odstránené v tomto zariadení, posledný je prvý. Dajú sa vrátiť, aj keď si adresu nikto nepamätá.
+    @Published private(set) var removed: [InstalledAddon] = []
     /// Účty na zdroje zabudované v appke.
     @Published private(set) var accounts = Dictionary(uniqueKeysWithValues: BuiltInSource.allCases.compactMap { s in s.savedAccount.map { (s, $0) } })
     private let key = "installedAddons.v1"
+    private let removedKey = "removedAddons.v1"
     private let cloudKey = "addonURLs.v1"
     private let kvs = NSUbiquitousKeyValueStore.default
     private var observer: NSObjectProtocol?
@@ -18,6 +19,9 @@ final class AddonStore: ObservableObject {
         if let data = UserDefaults.standard.data(forKey: key),
            let list = try? JSONDecoder().decode([InstalledAddon].self, from: data) {
             addons = list
+        }
+        if let data = UserDefaults.standard.data(forKey: removedKey) {
+            removed = (try? JSONDecoder().decode([InstalledAddon].self, from: data)) ?? []
         }
 
         observer = NotificationCenter.default.addObserver(
@@ -33,15 +37,12 @@ final class AddonStore: ObservableObject {
 
         if kvs.array(forKey: cloudKey) != nil {
             Task { await reconcileFromCloud() }
-        } else if addons.isEmpty {
-            // Predvolený addon sa inštaluje len lokálne, aby neprepísal zoznam z iného zariadenia.
-            Task { try? await install(urlString: Self.defaultManifest, pushToCloud: false) }
-        } else {
+        } else if !addons.isEmpty {
             pushToCloud()
         }
     }
 
-    func install(urlString: String, pushToCloud push: Bool = true) async throws {
+    func install(urlString: String) async throws {
         guard let url = AddonClient.normalize(urlString) else { throw URLError(.badURL) }
         let manifest = try await AddonClient.fetchManifest(url)
         let addon = InstalledAddon(manifestURL: url, manifest: manifest)
@@ -51,16 +52,31 @@ final class AddonStore: ObservableObject {
             addons.append(addon)
         }
         saveLocal()
-        if push { pushToCloud() }
+        pushToCloud()
     }
 
     func remove(_ addon: InstalledAddon) {
         addons.removeAll { $0.id == addon.id }
+        removed = [addon] + removed.filter { $0.id != addon.id }
         saveLocal()
         pushToCloud()
     }
 
+    /// Vráti addon tak, ako bol, aj keď práve neodpovedá.
+    func restore(_ addon: InstalledAddon) {
+        if !addons.contains(where: { $0.id == addon.id }) { addons.append(addon) }
+        saveLocal()
+        pushToCloud()
+    }
+
+    func forget(_ addon: InstalledAddon) {
+        removed.removeAll { $0.id == addon.id }
+        saveLocal()
+    }
+
     private func saveLocal() {
+        removed.removeAll { r in addons.contains { $0.id == r.id } }
+        UserDefaults.standard.set(try? JSONEncoder().encode(removed), forKey: removedKey)
         if let data = try? JSONEncoder().encode(addons) {
             UserDefaults.standard.set(data, forKey: key)
         }
@@ -138,10 +154,15 @@ final class AddonStore: ObservableObject {
 
     // MARK: Načítanie dát zo všetkých addonov
 
-    /// Zoznamy Sosáča dáva jeho addon. Kto ho nemá, ale je prihlásený do vstavaného Sosáča, má ich z neho.
+    /// Zoznamy dávajú addony. Kto addon Cinemeta alebo Sosáč nemá, dostane ich zo vstavaných (zo Sosáča po prihlásení).
     var catalogAddons: [InstalledAddon] {
-        accounts[.sosac] == nil || addons.contains { $0.manifest.owns(Sosac.prefix) } ? addons : addons + [Sosac.addon]
+        var all = usesOwnCinemeta ? [Cinemeta.addon] + addons : addons
+        if accounts[.sosac] != nil && !addons.contains(where: { $0.manifest.owns(Sosac.prefix) }) { all.append(Sosac.addon) }
+        return all
     }
+
+    /// Addon Cinemeta nie je nainštalovaný, všetko z nej ide zo vstavanej.
+    var usesOwnCinemeta: Bool { !addons.contains { $0.id == Cinemeta.addon.id } }
 
     /// Všetky katalógy, ktoré sa dajú ukázať na Domove.
     var homeCatalogs: [CatalogSource] {
@@ -168,11 +189,11 @@ final class AddonStore: ObservableObject {
     }
 
     func meta(type: String, id: String) async -> MetaItem? {
-        for addon in addons where addon.manifest.supports(resource: "meta", type: type, id: id) {
+        // Sosáč vždy, aj bez účtu: tituly z neho ostali v histórii a v Mojom zozname.
+        for addon in addons + (usesOwnCinemeta ? [Cinemeta.addon] : []) + [Sosac.addon]
+        where addon.manifest.supports(resource: "meta", type: type, id: id) {
             if let m = try? await AddonClient.meta(addon, type: type, id: id) { return m }
         }
-        // Tituly, ktoré ostali v histórii alebo v Mojom zozname po addone Sosáča.
-        if Sosac.addon.manifest.owns(id) { return try? await Sosac.meta(id) }
         return nil
     }
 

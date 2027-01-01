@@ -210,7 +210,7 @@ final class NewEpisodesModel: ObservableObject {
     }
 
     func refresh(series: [MetaItem], addons: AddonStore) async {
-        guard !running, !series.isEmpty, !addons.addons.isEmpty else { return }
+        guard !running, !series.isEmpty else { return }
         let ids = Set(series.map(\.id))
         let stale = Date().timeIntervalSince(checked) > 3 * 3600
         // Pri pridaní seriálu stačí zistiť len ten nový.

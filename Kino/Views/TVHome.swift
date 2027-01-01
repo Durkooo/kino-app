@@ -170,8 +170,7 @@ struct TVHome: View {
         if catalogs.isLoading(sources) {
             rows.append(TVRow(id: "loading", kind: .loading, title: found.isEmpty ? "Načítavam katalógy…" : "Načítavam ďalšie…"))
         } else if found.isEmpty {
-            rows.append(TVRow(id: "none", kind: .note, title: sources.isEmpty ? "Žiadne katalógy. Pridaj addon v Nastaveniach."
-                                                                             : "Katalógy sa nepodarilo načítať. Skontroluj internet."))
+            rows.append(TVRow(id: "none", kind: .note, title: "Katalógy sa nepodarilo načítať. Skontroluj internet."))
         }
         return rows
     }
