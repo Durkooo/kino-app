@@ -22,6 +22,21 @@ a ten ide do TestFlightu. Text `[ci skip]` v správe commitu build nespustí.
 - Do repozitára (je verejný) nikdy kľúče, tokeny, adresy addonov s osobnými parametrami ani odkazy na videá.
 - Robiť len to, čo bolo odsúhlasené; ďalšie nápady najprv ponúknuť.
 
+## Stav: témy, slovenské a české filmy, vek a IMDb – „Nasad 26,27,28,29“ (1. 1. 2027)
+
+Hotové na iPhone, Apple TV aj na webe (projektor, LG). Commity: `main` `d57cf11` (buildy: bežia), `web` `dd4156e` (na stránke, samoaktualizácia z `560e4cf` overená).
+
+- **26 Filmy podľa témy** (`Topics.swift`, `TopicsView.swift`, web `topics.js`): 24 tém cez kľúčové slová TMDB (`with_keywords`, „|“ = stačí jedno), pri niektorých aj žáner,
+  aby v zozname neboli filmy, kde je téma len na okraj. Čísla slov sú overené na stránkach TMDB (`files.tmdb.org` je odtiaľto zakázaný). Zoznam do webu prepisuje skript z `Topics.swift`, zhodu stráži `logika_temy.mjs`.
+  Najmenej hlasov: 50 populárne, 300 najlepšie, 20 najnovšie. Karta má obrázok jedného filmu z `images.metahub.space`.
+- **27 Slovenské a české filmy** (`FilmTopic.local`): pôvodný jazyk `sk|cs`, bez dokumentov, aspoň 60 minút, najmenej 3/30/1 hlasov. Na Apple TV a webe vlastný riadok na Domove, na iPhone tlačidlo hore.
+  Zoradenie si pamätá zariadenie (`topic.sort.sk-cz`, web `localSort`), v celom zozname aj „Najprv slovenské“.
+- **28 Od koľkých rokov** (`AgeLimit.swift`, web `age.js`): `release_dates` / `content_ratings` z TMDB v poradí SK, CZ, DE, AT, HU, NL, FR, GB, US. Americké PG neznamená vek, preto sa neukáže nič.
+- **29 IMDb** (`Cinemeta.rating`, web `tmdb.loadRating`): film `meta/movie/<tt>.json`, seriál `catalog/series/last-videos/lastVideosIds=<tt>.json` (celý seriál by bol veľký). Pýta sa až po údajoch z TMDB, obrázok naň nečaká.
+  Hodnotenie z addonu s IMDb ID je hodnotenie IMDb, nie naše (`StageInfo.imdbRating`); Sosáč má vlastné. Staršie uložené údaje (`StageStore.version`) sa samy obnovia.
+- Skúšky: `t30`, v `all.txt` pribudli `Topics AgeLimit`; web `beh_temy.js kurzor|sipky`, `logika_temy.mjs`, `zive_temy.js` (skutočná stránka, umelé len TMDB). Spolu 29 prechodov.
+- Neoverené: TMDB sa odtiaľto naostro pýtať nedá (chýba kľúč), zoznamy tém boli skúšané na verejnej sade 5 000 filmov. Na skutočných zariadeniach sa neskúšalo nič.
+
 ## Stav: osem vylepšení „Nasad 3,5,6,8,11,13,14,18“ (1. 1. 2027)
 
 Hotové na iPhone, Apple TV aj projektore. Commity: `main` `c0bf568` (oba buildy prešli), `web` `560e4cf` (na stránke, samoaktualizácia z `01911ab` overená).
@@ -47,7 +62,7 @@ Hotové na iPhone, Apple TV aj projektore. Commity: `main` `c0bf568` (oba buildy
 ## Televízor LG: používa sa cez web, balík sa zatiaľ nerobí (1. 1. 2027)
 
 Používateľ má aj LG 43UR78006LK a Kino na ňom používa v prehliadači televízora. Na otázku o appke odpovedal: „Balik pre lg zatial nerob pouzivam to cez web“.
-Nerobiť bez nového súhlasu. Rozrobené a neodskúšané je odložené v `testy/projektor/lg/`: `balik-lg.patch` (pre vetvu `web`, commit `560e4cf`) a `beh_lg.js`.
+Nerobiť bez nového súhlasu. Rozrobené a neodskúšané je odložené v `testy/projektor/lg/`: `balik-lg.patch` (platí pre vetvu `web` v commite `560e4cf`, odvtedy sa web zmenil) a `beh_lg.js`.
 Keby sa k tomu vrátilo: balík `.ipk` vznikal a nástroj LG ho prečítal; inštalácia cez Developer Mode (bezplatný účet LG, 1000 hodín, dá sa predlžovať,
 po vypršaní appky zmiznú) a Dev Manager pre Mac (`webosbrew/dev-manager-desktop`). Zmeny webu teda skúšať aj s ovládačom LG: kurzor, Späť 461, kód 1536/1537.
 
@@ -375,4 +390,5 @@ seriálu, ďalšie filtre na Domove, náhodný výber, ukážka, páči/nepáči
 Siri a skratky, widget a Top Shelf, pauza pri hovore, väčšia vyrovnávacia pamäť, priblíženie na celú obrazovku iPhonu,
 záloha za Cinemetu z TMDB, pripomenutie deja, kto hrá pri pauze, „Čo povedal?“,
 pokračovanie o 10 s skôr, kapitoly, kedy bude film doma, pripraviť na večer, poslať tip na film, zámok dotyku, sledovať herca či režiséra, film pre dvoch,
-náhodná časť seriálu, „už v dobrej kvalite“, kde je film predplatený, sprievodca prvým spustením, čo je nové, rýchle voľby na ikone. Torrenty a Bombuj boli len otázky, nie súhlas.
+náhodná časť seriálu, „už v dobrej kvalite“, kde je film predplatený, sprievodca prvým spustením, čo je nové, rýchle voľby na ikone,
+prenos cez QR kód (24), celý seriál dopredu (25), večerný obraz (30), dvoje titulky naraz (31), väčšie písmo (32), skok na presný čas (33). Ďalšie číslovanie od 34. Torrenty a Bombuj boli len otázky, nie súhlas.

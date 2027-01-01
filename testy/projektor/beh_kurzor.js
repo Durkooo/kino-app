@@ -13,7 +13,7 @@ run(tag, size, async t => {
   // Šípka na okraji posunie karty a na konci sa načíta ďalšia strana.
   await t.click('.row:not([inert]) .arrow.next'); await t.wait(700); await t.click('.row:not([inert]) .arrow.next');
   await t.until('ďalšia strana', async () => (await t.count('.row:not([inert]) .card')) >= 40);
-  await t.click('.pager button', 1); await t.until('výbery', async () => (await t.text('.row:not([inert]) h2'))?.startsWith('Výbery') && (await t.count('.row:not([inert]) .card')) === 48);
+  await t.down('Slovenské a české'); await t.down('Filmy podľa témy'); await t.down('Výbery'); await t.until('výbery', async () => (await t.text('.row:not([inert]) h2'))?.startsWith('Výbery') && (await t.count('.row:not([inert]) .card')) === 48);
   await t.click('.pager button', 1);
   await t.until('katalóg', async () => (await t.count('.row:not([inert]) .card')) === 25);
   await t.click('.pager button', 1); await t.until('Sosáč', async () => (await t.text('.row:not([inert]) h2')) === 'Nové filmy · Filmy' && (await t.count('.row:not([inert]) .card')) === 31);
@@ -57,6 +57,6 @@ run(tag, size, async t => {
   await t.click('.grid .poster button', 0); await t.until('titul zo Sosáča', async () => (await t.text('.sound') ?? '').includes('Slovenský'));
   await t.back(); await t.back(); t.is('na Domove', [await t.name(), await t.screens()], ['home', 1]);
   // Odstránenie z rozpozeraných.
-  for (let i = 0; i < 6; i++) { if (await p.locator('.pager button').first().isDisabled()) break; await t.click('.pager button', 0); await t.wait(100); }
+  for (let i = 0; i < 12; i++) { if (await p.locator('.pager button').first().isDisabled()) break; await t.click('.pager button', 0); await t.wait(100); }
   await t.wait(400); await p.hover('.row:not([inert]) .card'); await t.click('.row:not([inert]) .tools button', 1); await t.until('odstránený', async () => (await t.count('.row:not([inert]) .card')) === 2);
 });

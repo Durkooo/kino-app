@@ -16,13 +16,14 @@ class H(http.server.BaseHTTPRequestHandler):
         u=urllib.parse.urlparse(self.path); q=dict(urllib.parse.parse_qsl(u.query)); p=u.path
         if p=='/set': S.clear(); S.update(q); return self.out({})
         if p=='/log': l=list(LOG); LOG.clear(); return self.out(l)
+        if p.startswith('/cin/'): return self.out({},404)
         LOG.append(p); time.sleep(float(S.get('slow') or 0))
         if S.get('down'): return self.out({},503)
         m=re.match(r'/3/find/(tt\d+)',p)
         if m: return self.out({'movie_results':[{'id':603,'title':'Matrix','original_title':'The Matrix','original_language':'en','release_date':'1999-03-31','backdrop_path':'/f.jpg','genre_ids':[878],'vote_average':8.2,'vote_count':26000,'overview':'z hľadania'}] if m[1]=='tt0133093' else [],'tv_results':[]})
         m=re.match(r'/3/(movie|tv)/(\d+)$',p)
         if m:
-            assert q['include_image_language']=='null' and q['append_to_response']=='translations,alternative_titles,images,external_ids'
+            assert q['include_image_language']=='null' and q['append_to_response']=='translations,alternative_titles,images,external_ids,'+('content_ratings' if m[1]=='tv' else 'release_dates')
             d=det(m[1]=='tv',int(m[2]))
             return self.out(d) if d else self.out({},404)
         self.out({},404)

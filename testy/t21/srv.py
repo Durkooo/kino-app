@@ -25,6 +25,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if S.get('same'): return self.out({'page': 1, 'total_pages': 1, 'results': [film(k, 1 if k < 40 else int(g)) for k in range(40)]})
             base = (0 if g == '-' else int(g) * 1000) + (0 if w == '-' else int(w) * 100000) + (50000000 if m[1] == 'tv' else 0) + max(n - 1, 0) * 18
             return self.out({'page': n or 1, 'total_pages': 9, 'results': [film(base + k, 0 if g == '-' else int(g)) for k in range(20)]})
+        if p.startswith('/cin/'): return self.out({}, 404)
         LOG.append(p)
         if p == '/3/movie/603': return self.out({'id': 603, 'title': 'Matrix', 'original_title': 'The Matrix', 'original_language': 'en', 'release_date': '1999-03-31', 'runtime': 136, 'external_ids': {'imdb_id': 'tt0133093'}})
         if p.startswith('/3/find/'): return self.out({'movie_results': [{'id': 603, 'title': 'Matrix', 'original_title': 'The Matrix', 'original_language': 'en', 'release_date': '1999-03-31'}], 'tv_results': []})

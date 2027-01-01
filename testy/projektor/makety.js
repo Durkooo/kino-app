@@ -13,11 +13,19 @@ const imdb = (id, tv) => 'tt' + (tv ? 8 : 7) + String(id).padStart(6, '0');
 const VID = 'http://127.0.0.1:8123/skuska/';
 
 const discovered = exports.discovered = [];
+// Otázky podľa témy alebo jazyka a otázky na hodnotenie z IMDb.
+const asked = exports.asked = [], ratings = exports.ratings = [];
 function tmdb(u) {
   const p = u.pathname.replace('/3/', ''), q = u.searchParams, n = +(q.get('page') ?? 1);
   if (q.get('api_key') !== 'skusobny') return [401, { status_message: 'zle' }];
   let m;
-  if (p.startsWith('discover/')) { discovered.push(`${p.slice(9)} ${n} ${q.get('with_runtime.gte') ?? '-'}-${q.get('with_runtime.lte') ?? '-'} ${q.get('with_genres') ?? '-'}`); const tv = p.endsWith('tv'); if (q.get('with_genres') === '37') return [200, { page: 1, total_pages: 1, results: [] }]; return [200, page(n, tv, (q.get('with_watch_providers') ? 30 : 0) + (q.get('sort_by').startsWith('vote') ? 11 : 0) + (q.get('with_genres') ? 5 : 0))]; }
+  if (p.startsWith('discover/')) { discovered.push(`${p.slice(9)} ${n} ${q.get('with_runtime.gte') ?? '-'}-${q.get('with_runtime.lte') ?? '-'} ${q.get('with_genres') ?? '-'}`); const tv = p.endsWith('tv'); const words = q.get('with_keywords'), lang = q.get('with_original_language');
+    if (words || lang) {
+      asked.push([n, q.get('sort_by'), words, lang, q.get('with_genres'), q.get('without_genres'), q.get('vote_count.gte'), q.get('with_runtime.gte')].map(x => x ?? '-').join(' '));
+      if (state.noTopics) return [503, {}];
+      const from = words ? 200 : lang === 'sk' ? 320 : lang === 'cs' ? 400 : 250; return [200, lang === 'sk' ? { page: 1, total_pages: 1, results: page(1, false, from).results.slice(0, 5) } : page(n, false, from + (q.get('sort_by').startsWith('vote') ? 11 : q.get('sort_by').startsWith('primary') ? 3 : 0))];
+    }
+    if (q.get('with_genres') === '37') return [200, { page: 1, total_pages: 1, results: [] }]; return [200, page(n, tv, (q.get('with_watch_providers') ? 30 : 0) + (q.get('sort_by').startsWith('vote') ? 11 : 0) + (q.get('with_genres') ? 5 : 0))]; }
   if (p === 'search/multi' && q.get('query').startsWith('xq')) return [200, { results: [] }];
   if (p === 'search/multi' && q.get('query').startsWith('strat')) return [200, { results: page(1).results.slice(0, 7) }];
   if (p === 'search/multi') return [200, { results: [{ id: 903, media_type: 'person', name: 'Ivan Kováč', profile_path: '/h4.jpg', known_for: [film(3)] }, ...page(1).results.slice(0, 7), ...page(1, true).results.slice(0, 5)] }];
@@ -31,16 +39,18 @@ function tmdb(u) {
     const tv = m[1] === 'tv', f = film(+m[2], tv), t = (l, x) => ({ iso_639_1: l, data: x });
     return [200, { ...f, runtime: tv ? undefined : 118, number_of_seasons: tv ? 2 : undefined, genres: f.genre_ids.map(id => ({ id })), imdb_id: imdb(f.id, tv), external_ids: { imdb_id: imdb(f.id, tv) }, belongs_to_collection: !tv && f.id % 8 === 1 ? { id: 5 } : null,
       translations: { translations: [t('sk', { title: f.title, name: f.name, overview: LOREM }), t('cs', { title: f.title && f.title + ' CZ', name: f.name })] }, alternative_titles: { titles: [] }, images: { backdrops: [] },
-      recommendations: page(2, tv), similar: page(3, tv), credits: { cast: people, crew: [{ id: 990, name: 'Réžia Osoba', job: 'Director' }] }, aggregate_credits: { cast: people }, created_by: [] }];
+      recommendations: page(2, tv), similar: page(3, tv), credits: { cast: people, crew: [{ id: 990, name: 'Réžia Osoba', job: 'Director' }] }, aggregate_credits: { cast: people }, created_by: [],
+      ...(tv ? { content_ratings: { results: [{ iso_3166_1: 'US', rating: 'TV-MA' }, { iso_3166_1: 'DE', rating: '16' }] } } : { release_dates: { results: f.id % 8 === 5 ? [] : [{ iso_3166_1: 'US', release_dates: [{ certification: 'R', type: 3 }] }, { iso_3166_1: 'SK', release_dates: [{ certification: f.id % 8 === 2 ? 'U' : '12', type: 3 }] }] } }) }];
   }
   return [404, {}];
 }
 function cinemeta(u) {
   const m = /^\/meta\/(movie|series)\/tt[78](\d+)\.json$/.exec(u.pathname);
   if (u.pathname === '/manifest.json') return [200, manifests.cinemeta];
+  const last = /lastVideosIds=tt8(\d+)\.json$/.exec(u.pathname); if (last) { ratings.push(u.pathname); return [200, { metasDetailed: [{ id: 'tt8' + last[1], type: 'series', imdbRating: '9.1' }] }]; }
   if (u.pathname.startsWith('/catalog/')) return [200, { metas: Array.from({ length: 24 }, (_, i) => ({ id: imdb(100 + i), type: 'movie', name: film(100 + i).original_title, poster: `https://images.metahub.space/poster/small/${imdb(100 + i)}/img`, releaseInfo: '2019', imdbRating: '7.1' })) }];
   if (!m) return [u.pathname.startsWith('/meta/') ? 200 : 404, {}];
-  const tv = m[1] === 'series', f = film(+m[2], tv), id = imdb(+m[2], tv);
+  const tv = m[1] === 'series', f = film(+m[2], tv), id = imdb(+m[2], tv); ratings.push(u.pathname);
   return [200, { meta: { id, type: m[1], name: f.original_title ?? f.original_name, poster: `https://images.metahub.space/poster/small/${id}/img`, releaseInfo: tv ? '2021–2025' : String(f.release_date).slice(0, 4), runtime: '118 min', imdbRating: '7.4', genres: ['Drama'], description: 'English.',
     videos: tv ? [0, 1, 2].flatMap(s => Array.from({ length: s ? 8 : 2 }, (_, i) => ({ id: `${id}:${s}:${i + 1}`, season: s, number: i + 1, name: `Časť o niečom ${i + 1}`, released: day(s === 2 ? (i - 5) * 7 : -900 + i * 7), thumbnail: `https://image.tmdb.org/t/p/w500/e${s}${i}.jpg`, overview: LOREM }))) : undefined } }];
 }

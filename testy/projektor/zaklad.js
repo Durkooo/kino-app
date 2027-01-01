@@ -18,6 +18,8 @@ exports.run = async (name, size, f, opt = {}) => {
     text: sel => p.locator('.screen:not([inert]) ' + sel).first().innerText({ timeout: 4000 }).catch(() => null),
     count: sel => p.locator('.screen:not([inert]) ' + sel).count(), click: (sel, n = 0) => p.locator('.screen:not([inert]) ' + sel).nth(n).click({ timeout: 5000 }),
     until: async (label, f, ms = 6000) => { const end = Date.now() + ms; for (;;) { if (await f().catch(() => false)) { ok++; return true; } if (Date.now() > end) { errors.push('nestalo sa: ' + label); return false; } await p.waitForTimeout(50); } },
+    // Šípkou pri obrázku na riadok s týmto nadpisom.
+    down: async title => { for (let i = 0; i < 9 && !(await t.text('.row:not([inert]) h2'))?.startsWith(title); i++) { await p.locator('.screen:not([inert]) .pager button').nth(1).click({ timeout: 5000 }); await p.waitForTimeout(330); } t.has('riadok', await t.text('.row:not([inert]) h2'), title); },
     name: () => p.evaluate(() => document.querySelector('.screen:not([inert])').className.replace('screen ', '').split(' ')[0]), screens: () => p.evaluate(() => document.querySelectorAll('.screen').length),
     key: async (...k) => { for (const x of k) { await p.keyboard.press(x); await p.waitForTimeout(60); } }, active: () => p.evaluate(() => document.activeElement?.ariaLabel || document.activeElement?.textContent || ''),
     tvBack: async () => { await p.evaluate(() => (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { keyCode: 10009, bubbles: true, cancelable: true }))); await p.waitForTimeout(200); },
