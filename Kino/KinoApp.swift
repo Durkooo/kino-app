@@ -54,6 +54,7 @@ struct RootView: View {
         .task(id: IdentifyKey(credential: tmdb.credential, active: phase == .active)) {
             // Najprv nech sa načíta, čo je na obrazovke.
             try? await Task.sleep(nanoseconds: 5_000_000_000)
+            if !Task.isCancelled && phase == .active { await addons.refreshPlans() }
             if !Task.isCancelled && phase == .active { await watchlist.identify(credential: tmdb.credential, addons: addons) }
         }
         .alert("Titul „\(watchlist.failed ?? "")“ sa nepodarilo uložiť. TMDB k nemu nemá IMDb ID alebo práve neodpovedá.",

@@ -45,6 +45,8 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     var onPlayingTick: (() -> Void)?
     /// Prehralo sa až do konca. Spustí sa najviac raz.
     var onEnded: (() -> Void)?
+    /// Film sa seká, pomohol by menší súbor. Spustí sa najviac raz.
+    var onStutter: (() -> Void)?
     /// Zdroj nejde alebo vypadol: pozícia, od ktorej treba pokračovať, a koľko sekúnd sa z neho prehralo.
     var onFailure: ((_ position: Double, _ played: Double) -> Void)?
     #if os(tvOS)
@@ -65,6 +67,10 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     private var stalledTicks = 0
     private var movingTicks = 0
     private var lastTime: Int32 = -1
+    private var stutter = StutterWatch()
+    private var stutterFired = false
+    /// Riadky do správy o chybe.
+    private var formatLogged = false
 
     func load(url: URL, startAt: Double, headers: [String: String] = [:], subtitleSize: SubtitleSize = .standard) {
         self.startAt = startAt
@@ -103,6 +109,7 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         player.time = VLCTime(int: Int32(s * 1000))
         position = s
         holdPositionUntil = Date().addingTimeInterval(1.2)
+        stutter.interrupted()
     }
 
     func seek(by delta: Double) { seek(to: position + delta) }
@@ -110,6 +117,7 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     func selectAudio(_ id: Int32) {
         player.currentAudioTrackIndex = id
         currentAudio = id
+        stutter.interrupted()
     }
 
     func selectSub(_ id: Int32) {
@@ -185,6 +193,16 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         if subtitleDelay != 0 && !isActive(o) { setSubtitleDelay(0) }
         status = "Načítavam titulky…"
         Task { @MainActor in await use(online: o, "Titulky: \(o.label)") }
+    }
+
+    /// Titulky z internetu sú zlé: súbor za ne nemôže, stačí skúsiť ďalšie.
+    /// - Returns: `false`, keď žiadne z internetu nebežia
+    @MainActor
+    func nextOnline() -> Bool {
+        guard let i = online.firstIndex(where: isActive) else { return false }
+        let rest = online[(i + 1)...] + online[..<i]
+        if let o = rest.first(where: { $0.lang == online[i].lang }) ?? rest.first { choose(online: o) } else { flash("Iné titulky sa nenašli") }
+        return true
     }
 
     /// Titulková stopa zo súboru. „Forced“ prekladajú len pár cudzích viet, preto sa nerátajú.
@@ -352,6 +370,7 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         timer?.invalidate()
         report(force: true)
         failed = true
+        log(didResume ? "video vypadlo pri \(Self.clock(position)), stav \(player.state.rawValue)" : "video sa nespustilo, stav \(player.state.rawValue)")
         onFailure?(didResume ? position : startAt, Double(movingTicks) / 2)
     }
 
@@ -402,16 +421,55 @@ final class VLCController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
             return
         }
         let now = player.time.intValue
+        if !playing {
+            stutter.interrupted()
+        } else if stutter.tick(moving: now != lastTime, buffering: buffering), !stutterFired {
+            stutterFired = true
+            log("seká sa pri \(Self.clock(position)): \(stutter.summary)")
+            onStutter?()
+        }
         if now != lastTime {
             lastTime = now
             stalledTicks = 0
             movingTicks += 1
+            // Koniec načítavania uprostred filmu VLC nehlási, čas sa však pohne až po ňom.
+            if playing { buffering = false }
+            if movingTicks == 6 { logFormat() }
         } else if playing {
             stalledTicks += 1
             if stalledTicks >= 60 { fail() }    // 30 s stojí, hoci nie je pauza
         } else {
             stalledTicks = 0
         }
+    }
+
+    // MARK: Správa o chybe
+
+    private func log(_ text: String) {
+        if Thread.isMainThread { MainActor.assumeIsolated { PlayLog.shared.add(text) } } else { Task { @MainActor in PlayLog.shared.add(text) } }
+    }
+
+    /// „hrá po 4 s: h264 1920×1080, zvuk dts 6 kan., a52 2 kan.“
+    private func logFormat() {
+        guard !formatLogged else { return }
+        formatLogged = true
+        let tracks = (player.media?.tracksInformation as? [[String: Any]]) ?? []
+        func number(_ t: [String: Any], _ key: String) -> Int { (t[key] as? NSNumber)?.intValue ?? 0 }
+        func codec(_ t: [String: Any]) -> String {
+            let c = UInt32(truncatingIfNeeded: number(t, VLCMediaTracksInformationCodec))
+            return String(decoding: [0, 8, 16, 24].map { UInt8(truncatingIfNeeded: c >> $0) }, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        func of(_ type: String) -> [[String: Any]] { tracks.filter { $0[VLCMediaTracksInformationType] as? String == type } }
+        let video = of(VLCMediaTracksInformationTypeVideo).map { "\(codec($0)) \(number($0, VLCMediaTracksInformationVideoWidth))×\(number($0, VLCMediaTracksInformationVideoHeight))" }
+        let audio = of(VLCMediaTracksInformationTypeAudio).prefix(4).map { "\(codec($0)) \(number($0, VLCMediaTracksInformationAudioChannelsNumber)) kan." }
+        log("hrá po \(startTicks / 2) s: " + video.joined(separator: ", ") + (audio.isEmpty ? ", bez zvuku" : ", zvuk " + audio.joined(separator: ", "))
+            + ", dĺžka \(Self.clock(duration))")
+    }
+
+    static func clock(_ seconds: Double) -> String {
+        let t = Int(max(0, seconds))
+        let h = t / 3600, m = (t % 3600) / 60, s = t % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
     }
 
     private func report(force: Bool) {

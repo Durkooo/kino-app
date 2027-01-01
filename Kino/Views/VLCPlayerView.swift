@@ -29,6 +29,13 @@ struct VLCPlayerView: View {
     let onEnded: (Bool) -> Void
     /// Zdroj nejde alebo vypadol: pozícia a koľko sekúnd sa z neho prehralo.
     let onFailure: (Double, Double) -> Void
+    /// Menší súbor v rovnakom jazyku, ak nejaký je.
+    let findSmaller: () async -> RankedStream?
+    /// Prejsť naň od tejto pozície.
+    let onSmaller: (RankedStream, Double) -> Void
+    /// Súbor je zlý; pozícia, od ktorej má pokračovať iný.
+    let onReport: (FileReason, Double) -> Void
+    let errorReport: () -> String
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var vlc = VLCController()
@@ -46,6 +53,9 @@ struct VLCPlayerView: View {
     // Karta na konci (ďalšia časť / podobné filmy).
     @State private var nextCancelled = false
     @State private var similarCard = false
+    /// Film sa seká a toto je menší súbor.
+    @State private var smallerCard: RankedStream?
+    @State private var seeksSmaller = false
 
     // Krátke „+20 s“ pri dvojitom ťuknutí.
     @State private var skipTotal = 0
@@ -131,12 +141,14 @@ struct VLCPlayerView: View {
 
     private enum EndCard {
         case next(NextEpisode)
+        case smaller(RankedStream)
         case similar
 
         var kind: Int {
             switch self {
             case .next: return 1
             case .similar: return 2
+            case .smaller: return 3
             }
         }
     }
@@ -148,13 +160,46 @@ struct VLCPlayerView: View {
             let left = vlc.duration - vlc.position
             if left <= min(60, vlc.duration * 0.05) { return .next(next) }
         }
+        if let smallerCard { return .smaller(smallerCard) }
         return similarCard ? .similar : nil
     }
 
     private func closeCard() {
         onTouched()
+        // Odmietnutý menší súbor nesmie zrušiť aj ďalšiu časť.
+        if case .smaller? = endCard { return smallerCard = nil }
         nextCancelled = true
         similarCard = false
+    }
+
+    // MARK: Menší súbor
+
+    /// Film sa seká: ponúkni menší súbor. Kto práve neodpovie, tomu karta nezavadzia dlho.
+    private func offerSmaller() {
+        Task { @MainActor in
+            guard let s = await findSmaller() else { return vlc.flash("Film sa seká. Menší súbor v rovnakom jazyku sa nenašiel.") }
+            smallerCard = s
+            try? await Task.sleep(nanoseconds: 25_000_000_000)
+            smallerCard = nil
+        }
+    }
+
+    /// To isté na požiadanie, už bez otázky.
+    private func takeSmaller() {
+        guard !seeksSmaller else { return }
+        seeksSmaller = true
+        vlc.status = "Hľadám menší súbor…"
+        Task { @MainActor in
+            let s = await findSmaller()
+            seeksSmaller = false
+            if let s { onSmaller(s, vlc.position) } else { vlc.flash("Menší súbor v rovnakom jazyku sa nenašiel") }
+        }
+    }
+
+    private func report(_ reason: FileReason) {
+        // Za titulky z internetu súbor nemôže.
+        if reason == .subtitles, vlc.nextOnline() { return }
+        onReport(reason, vlc.position)
     }
 
     /// Pri filme sa karta po chvíli sama skryje, nech nezavadzia v závere.
@@ -177,6 +222,16 @@ struct VLCPlayerView: View {
                 HStack(spacing: 14) {
                     cardButton("Pustiť hneď", icon: "play.fill", id: .card) { onNext() }
                     cardButton("Zrušiť", id: .cardClose) { closeCard() }
+                }
+            case .smaller(let s):
+                Text("Film sa seká").font(.headline)
+                Text("Pripojenie naň práve nestačí. Menší súbor bude pokračovať od tohto miesta:\n"
+                     + [s.lang.badge, s.details, s.addonName].compactMap { $0 }.joined(separator: " · "))
+                    .font(.callout).foregroundStyle(.white.opacity(0.75))
+                    .frame(maxWidth: Metrics.cardText, alignment: .leading)
+                HStack(spacing: 14) {
+                    cardButton("Prepnúť", icon: "arrow.down.circle", id: .card) { onSmaller(s, vlc.position) }
+                    cardButton("Nechať tento", id: .cardClose) { closeCard() }
                 }
             case .similar:
                 Text("Čo si pustiť ďalej?").font(.headline)
@@ -325,6 +380,8 @@ struct VLCPlayerView: View {
                     .buttonStyle(FocusRingButtonStyle(cornerRadius: 32))
                     .focused($focus, equals: .close)
                     Text(target.fullTitle).font(.title2.bold()).lineLimit(1)
+                    Spacer(minLength: 40)
+                    endTime.font(.title3)
                 }
                 Spacer()
                 progressBar
@@ -437,6 +494,11 @@ struct VLCPlayerView: View {
                 ForEach(SleepTimer.options(series: target.type == "series"), id: \.self) { c in
                     panelRow(c.label, selected: sleep.choice == c, id: .sleep(c)) { sleep.set(c) }
                 }
+                panelHeader("Súbor", "film")
+                panelRow(seeksSmaller ? "Hľadám…" : "Seká sa, nájsť menší", icon: "arrow.down.circle", id: .smaller) { takeSmaller() }
+                ForEach(FileReason.allCases) { r in
+                    panelRow("Nahlásiť: " + r.label(isSeries: target.type == "series").lowercased(), icon: "flag", id: .reason(r)) { report(r) }
+                }
                 panelRow("Od začiatku", icon: "backward.end.fill", id: .panelRestart) {
                     vlc.seek(to: 0)
                     closePanel()
@@ -532,6 +594,29 @@ struct VLCPlayerView: View {
         .accessibilityLabel("Časovač spánku")
     }
 
+    /// Keď je so súborom niečo zle.
+    private var fileMenu: some View {
+        Menu {
+            Button { takeSmaller() } label: { Label("Seká sa, nájsť menší súbor", systemImage: "arrow.down.circle") }
+                .disabled(seeksSmaller)
+            Menu {
+                ForEach(FileReason.allCases) { r in
+                    Button(r.label(isSeries: target.type == "series")) { report(r) }
+                }
+            } label: { Label("Nahlásiť zlý súbor", systemImage: "flag") }
+            Button {
+                UIPasteboard.general.string = errorReport()
+                vlc.flash("Správa o chybe je skopírovaná")
+            } label: { Label("Skopírovať správu o chybe", systemImage: "doc.on.doc") }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.title3)
+                .frame(width: 44, height: 44)
+                .background(.black.opacity(0.5), in: Circle())
+        }
+        .accessibilityLabel("Problém so súborom")
+    }
+
     private func sleepOption(_ text: String, _ choice: SleepTimer.Choice?) -> some View {
         Button {
             sleep.set(choice)
@@ -595,10 +680,14 @@ struct VLCPlayerView: View {
                 Text(target.fullTitle).font(.headline).lineLimit(1)
                 Spacer()
                 sleepMenu
+                fileMenu
             }
             Spacer()
             VStack(spacing: 22) {
-                progressBar
+                VStack(alignment: .trailing, spacing: 2) {
+                    progressBar
+                    endTime.font(.footnote)
+                }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 28) { transportItems; trackItems }
                     VStack(spacing: 14) { transportItems; trackItems }
@@ -611,6 +700,17 @@ struct VLCPlayerView: View {
     }
 
     #endif
+
+    /// Aj pri pauze sa každú minútu posúva.
+    private var endTime: some View {
+        TimelineView(.everyMinute) { _ in
+            Text(EndTime.text(remaining: vlc.duration - (scrubbing ? scrubTarget : vlc.position)) ?? " ")
+                .monospacedDigit()
+                .foregroundStyle(.white.opacity(0.75))
+                .lineLimit(1)
+                .fixedSize()
+        }
+    }
 
     @ViewBuilder private var progressBar: some View {
         #if os(tvOS)
@@ -702,11 +802,7 @@ struct VLCPlayerView: View {
         stepCount = 0
     }
 
-    private func format(_ seconds: Double) -> String {
-        let t = Int(max(0, seconds))
-        let h = t / 3600, m = (t % 3600) / 60, s = t % 60
-        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
-    }
+    private func format(_ seconds: Double) -> String { VLCController.clock(seconds) }
 
     // MARK: Životný cyklus
 
@@ -717,6 +813,7 @@ struct VLCPlayerView: View {
         vlc.streamLang = lang
         vlc.onNearEnd = { if target.type == "movie" { showSimilarCard() } }
         vlc.onPlayingTick = { checkSleep() }
+        vlc.onStutter = { offerSmaller() }
         vlc.onEnded = { onEnded(!nextCancelled) }
         vlc.onFailure = { pos, played in onFailure(pos, played) }
         vlc.choiceKey = "subtitleChoice.\(target.videoId)"
@@ -800,6 +897,7 @@ private enum PlayerFocus: Hashable {
     case delayMinus, delayPlus, sizeMinus, sizePlus, panelRestart
     case audioTrack(Int32), subTrack(Int32), onlineSub(String), findSubs
     case sleep(SleepTimer.Choice?)
+    case smaller, reason(FileReason)
 }
 
 /// Malé nenápadné blikanie namiesto točiaceho sa kolieska.

@@ -74,7 +74,8 @@ enum ProjectorLink {
 
     // MARK: Čo sa prenáša
 
-    static func payload(addons: [String], tmdb: String, webshare: SourceAccount? = nil, sosac: SourceAccount? = nil, watchlist: [MetaItem], progress: [WatchProgress], watched: Set<String>) -> Data {
+    static func payload(addons: [String], tmdb: String, webshare: SourceAccount? = nil, sosac: SourceAccount? = nil, watchlist: [MetaItem], progress: [WatchProgress], watched: Set<String>,
+                        layout: HomeLayout = HomeLayout(), reports: [MetaItem] = []) -> Data {
         func ms(_ d: Date) -> Int { Int(d.timeIntervalSince1970 * 1000) }
         let list = watchlist.prefix(150).enumerated().map { i, m -> [String: Any] in
             var o: [String: Any] = ["id": m.id, "type": m.type, "name": m.name, "added": ms(Date()) - i]
@@ -102,6 +103,8 @@ enum ProjectorLink {
         // Heslá v tom nie sú, Webshare aj Streamuj.tv prijímajú ich odtlačok.
         if let webshare { all["webshare"] = ["login": webshare.login, "key": webshare.password] }
         if let sosac { all["sosac"] = ["login": sosac.login, "key": sosac.password] }
+        if !layout.isOriginal { all["lists"] = ["order": layout.order, "hidden": layout.hidden] }
+        if !reports.isEmpty { all["reports"] = reports.prefix(200).map { [$0.id, $0.type] } }
         return (try? JSONSerialization.data(withJSONObject: all)) ?? Data()
     }
 

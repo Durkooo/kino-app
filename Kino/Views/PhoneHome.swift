@@ -40,6 +40,7 @@ struct PhoneHome: View {
     @State private var current: String?
     @State private var picksGenre = false
     @State private var showsCatalogs = false
+    @State private var plan: PlanNotice?
 
     var body: some View {
         let isList = tmdb.hasCredential && model.isList
@@ -69,6 +70,12 @@ struct PhoneHome: View {
                 .environmentObject(addons)
         }
         .navigationDestination(isPresented: $showsCatalogs) { PhoneCatalogs() }
+        .alert(plan?.title ?? "", isPresented: Binding(get: { plan != nil }, set: { if !$0 { plan = nil } }), presenting: plan) { p in
+            Button("Rozumiem") { withAnimation { addons.markRead(p) } }
+            Button("Pripomenúť neskôr", role: .cancel) {}
+        } message: { p in
+            Text(p.text)
+        }
     }
 
     // MARK: Strany
@@ -127,6 +134,11 @@ struct PhoneHome: View {
                 .padding(.horizontal, 16 + place.side)
             }
             .frame(height: 44)
+            ForEach(addons.planNotices) { p in
+                Button { plan = p } label: { Label(p.title, systemImage: "calendar.badge.exclamationmark").foregroundStyle(Color.gold) }
+                    .buttonStyle(PillButtonStyle(background: Color(red: 0.08, green: 0.055, blue: 0.055).opacity(0.62)))
+                    .padding(.horizontal, 16 + place.side)
+            }
         }
         .padding(.top, place.top)
     }
@@ -652,6 +664,7 @@ private struct PhoneCatalogs: View {
     @EnvironmentObject private var catalogs: CatalogRowsModel
     @State private var opened: MetaItem?
     @State private var openedCatalog: CatalogRow?
+    @State private var edits = false
 
     var body: some View {
         let sources = addons.homeCatalogs
@@ -664,16 +677,20 @@ private struct PhoneCatalogs: View {
                 if catalogs.isLoading(sources) {
                     ProgressView(rows.isEmpty ? "Načítavam…" : "Načítavam ďalšie…").frame(maxWidth: .infinity).padding(.vertical, 60)
                 } else if rows.isEmpty {
-                    Text("Katalógy sa nepodarilo načítať. Skontroluj internet.")
+                    Text(sources.isEmpty ? "Všetky zoznamy sú skryté. Vrátite ich cez Upraviť." : "Katalógy sa nepodarilo načítať. Skontroluj internet.")
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity).padding(.top, 60)
                 }
             }
         }
-        .navigationTitle("Katalógy addonov")
+        .navigationTitle("Zoznamy")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { Button("Upraviť") { edits = true } }
+        }
+        .navigationDestination(isPresented: $edits) { HomeListsView() }
         .navigationDestination(item: $opened) { DetailView(item: $0) }
         .navigationDestination(item: $openedCatalog) { CatalogListView(row: $0) }
-        .task(id: addons.catalogAddons.map(\.id)) { await catalogs.load(addons.homeCatalogs) }
+        .task(id: addons.homeCatalogs.map(\.id)) { await catalogs.load(addons.homeCatalogs) }
     }
 }
 #endif

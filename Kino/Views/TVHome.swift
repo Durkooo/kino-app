@@ -70,7 +70,7 @@ struct TVHome: View {
     let actions: HomeActions
 
     private struct CatalogsKey: Equatable {
-        let addons: [String], shown: Bool
+        let lists: [String], shown: Bool
     }
 
     private struct StageKey: Equatable {
@@ -97,7 +97,7 @@ struct TVHome: View {
         let isList = isList
         let rows = isList ? [] : makeRows()
         ZStack(alignment: .topLeading) {
-            TVStageView(stage: stage, chosen: isList ? model.genre : nil, isList: isList, showsWelcome: !tmdb.hasCredential)
+            TVStageView(stage: stage, chosen: isList ? model.genre : nil, isList: isList, showsWelcome: !tmdb.hasCredential, plan: addons.planNotices.first)
             if isList {
                 list
             } else {
@@ -110,7 +110,7 @@ struct TVHome: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .ignoresSafeArea()
         .onExitCommand { back() }
-        .task(id: CatalogsKey(addons: addons.catalogAddons.map(\.id), shown: showsCatalogs)) {
+        .task(id: CatalogsKey(lists: addons.homeCatalogs.map(\.id), shown: showsCatalogs)) {
             if showsCatalogs { await catalogs.load(addons.homeCatalogs) }
         }
         .onChange(of: StageKey(isList: isList, own: ownIDs, first: model.results.first.map { "\(model.isMovie) \($0.id)" }), initial: true) { _, _ in
@@ -169,7 +169,7 @@ struct TVHome: View {
         }
         if catalogs.isLoading(sources) {
             rows.append(TVRow(id: "loading", kind: .loading, title: found.isEmpty ? "Načítavam katalógy…" : "Načítavam ďalšie…"))
-        } else if found.isEmpty {
+        } else if found.isEmpty && !sources.isEmpty {
             rows.append(TVRow(id: "none", kind: .note, title: "Katalógy sa nepodarilo načítať. Skontroluj internet."))
         }
         return rows
@@ -245,6 +245,7 @@ private struct TVStageView: View {
     let chosen: Int?
     let isList: Bool
     let showsWelcome: Bool
+    let plan: PlanNotice?
     @State private var tint = StageTint.neutral
 
     var body: some View {
@@ -267,20 +268,27 @@ private struct TVStageView: View {
             }
             .padding(.leading, Place.edge)
             .padding(.bottom, Place.height - (isList ? Place.listText : Place.text))
-            if let item, !isList {
-                Label(hint(item), systemImage: "info.circle")
-                    .font(.system(size: 27, weight: .semibold))
-                    .padding(.leading, 27).padding(.trailing, 33)
-                    .frame(height: 69)
-                    .background(Color(red: 0.08, green: 0.055, blue: 0.05).opacity(0.52), in: Capsule())
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.trailing, Place.edge)
-                    .padding(.bottom, Place.height - Place.text)
+            if !isList {
+                VStack(alignment: .trailing, spacing: 18) {
+                    if let plan { pill(plan.title + ", \(plan.advice)", "calendar.badge.exclamationmark").foregroundStyle(Color.gold) }
+                    if let item { pill(hint(item), "info.circle") }
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.trailing, Place.edge)
+                .padding(.bottom, Place.height - Place.text)
             }
         }
         .foregroundStyle(.white)
         .animation(.easeInOut(duration: 0.3), value: title?.id)
         .animation(.easeInOut(duration: 0.3), value: isList)
+    }
+
+    private func pill(_ text: String, _ icon: String) -> some View {
+        Label(text, systemImage: icon)
+            .font(.system(size: 27, weight: .semibold))
+            .padding(.leading, 27).padding(.trailing, 33)
+            .frame(height: 69)
+            .background(Color(red: 0.08, green: 0.055, blue: 0.05).opacity(0.52), in: Capsule())
     }
 
     /// Appka po inštalácii, kým nemá čo ukázať.

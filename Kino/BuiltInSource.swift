@@ -136,6 +136,7 @@ enum SourceProblem: Error, Hashable {
 extension BuiltInSource {
     var accountKey: String { rawValue.lowercased() + ".account.v1" }
     private var creditKey: String { rawValue.lowercased() + ".credit.v1" }
+    private var planKey: String { rawValue.lowercased() + ".plan.v1" }
     /// Záznam v iCloude po odhlásení. Keby tam nebol žiadny, nedalo by sa to rozoznať od prihlásenia, ktoré tam ešte nedošlo.
     static let signedOut = Data("-".utf8)
 
@@ -143,6 +144,8 @@ extension BuiltInSource {
     var savedAccount: SourceAccount? { UserDefaults.standard.data(forKey: accountKey).flatMap(Self.decode) }
     /// Stav pri poslednom prihlásení; po odmietnutí hesla prázdny.
     var savedCredit: SourceCredit? { UserDefaults.standard.data(forKey: creditKey).flatMap(Self.decode) }
+
+    var savedPlan: PlanDates? { UserDefaults.standard.data(forKey: planKey).flatMap(Self.decode) }
 
     static func decode<T: Decodable>(_ data: Data) -> T? { try? JSONDecoder().decode(T.self, from: data) }
 
@@ -152,6 +155,8 @@ extension BuiltInSource {
     }
 
     fileprivate func save(_ credit: SourceCredit?) {
+        let plan = credit.flatMap { PlanDates.next(after: savedPlan, days: $0.days) }
+        UserDefaults.standard.set(plan.flatMap { try? JSONEncoder().encode($0) }, forKey: planKey)
         UserDefaults.standard.set(credit.flatMap { try? JSONEncoder().encode($0) }, forKey: creditKey)
     }
 }

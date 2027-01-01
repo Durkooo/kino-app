@@ -324,16 +324,26 @@ struct PlayerSession: Identifiable {
     let sourceId: String
     /// Istota, že zdroj patrí k titulu; náhradný nesmie byť neistejší.
     let match: TitleMatch
+    /// V bajtoch; nil = nikto ju neuviedol.
+    let size: Double?
+    /// `RankedStream.identity`
+    let identity: String
+    /// Do správy o chybe: „Webshare · CZ · Full HD · 8,4 GB · film.mkv“
+    let summary: String
     /// Ostatné zdroje známe pri spustení; z nich sa berie náhrada, keď tento nejde.
     let pool: [RankedStream]
 
-    init(_ ranked: RankedStream, target: PlaybackTarget, pool: [RankedStream]) {
+    /// - Parameter size: zistená zo súboru, keď ju addon neuviedol
+    init(_ ranked: RankedStream, target: PlaybackTarget, pool: [RankedStream], size: Double? = nil) {
         stream = ranked.stream
         self.target = target
         lang = ranked.lang
         source = ranked.hint
         sourceId = ranked.id
         match = ranked.match
+        self.size = ranked.size ?? size
+        identity = ranked.identity
+        summary = [ranked.addonName, ranked.lang.badge, ranked.summary, ranked.hint.label].filter { !$0.isEmpty }.joined(separator: " · ")
         self.pool = pool
     }
 
@@ -345,6 +355,9 @@ struct PlayerSession: Identifiable {
         source = s.source
         sourceId = s.sourceId
         match = s.match
+        size = s.size
+        identity = s.identity
+        summary = s.summary
         pool = s.pool
     }
 }

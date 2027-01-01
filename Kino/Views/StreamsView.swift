@@ -23,6 +23,7 @@ struct StreamsView: View {
     @State private var leaveOnClose = false
     @State private var playbackFailed = false
     @State private var showsOthers = false
+    @State private var showsReported = false
     @State private var openingDetail = false
 
     /// „Od začiatku“: platí len pre prvé prehratie, výber iného zdroja už pokračuje tam, kde sa skončilo.
@@ -104,6 +105,14 @@ struct StreamsView: View {
                     }
                 }
             }
+            if !loading, !ranked.reported.isEmpty {
+                Section {
+                    Button(showsReported ? "Skryť nahlásené súbory" : "Nahlásené súbory (\(ranked.reported.count))") { showsReported.toggle() }
+                    if showsReported {
+                        ForEach(ranked.reported) { row($0) }
+                    }
+                }
+            }
 
             if !loading {
                 ForEach(notes, id: \.self) { n in
@@ -115,19 +124,31 @@ struct StreamsView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
+            if !loading, !ranked.items.isEmpty {
+                Text("Súbor s iným filmom, zlým zvukom alebo titulkami nahlásite podržaním. Kino ho pri tomto titule už neponúkne na žiadnom vašom zariadení.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
     private func row(_ item: RankedStream) -> some View {
-        Button {
+        let reason = ranked.reason(item)
+        let menu = reason == nil
+            ? FileReason.allCases.map { r in HoldItem(name: "Nahlásiť: " + r.label(isSeries: isSeries).lowercased(), icon: "flag") { report(item, r) } }
+            : [HoldItem(name: "Vrátiť medzi zdroje", icon: "arrow.uturn.backward") { report(item, nil) }]
+        return HoldButton(name: item.summary, menu: menu, action: {
             leaveOnClose = false
             start(item)
-        } label: {
+        }) {
             HStack(alignment: .top, spacing: 14) {
                 badge(item.lang)
                 VStack(alignment: .leading, spacing: 6) {
                     Text(item.summary).font(.headline)
                         .foregroundStyle(item.fromCinema ? Color.orange : Color.primary)
+                    if let reason {
+                        Label(reason.label(isSeries: isSeries), systemImage: "flag.fill").font(.caption.weight(.semibold)).foregroundStyle(Color.orange)
+                    }
                     Text(item.addonName + (item.isHeavy ? " · na vaše pripojenie je priveľký, môže sa sekať" : ""))
                         .font(.caption).foregroundStyle(.secondary)
                     Text(item.originalText).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
@@ -136,10 +157,18 @@ struct StreamsView: View {
         }
     }
 
+    /// - Parameter reason: nil = súbor sa medzi zdroje vráti
+    private func report(_ item: RankedStream, _ reason: FileReason?) {
+        addons.report(item.identity, for: target, reason)
+        withAnimation { ranked = ranked.applying(addons.reported(for: target)) }
+        if ranked.reported.isEmpty { showsReported = false }
+    }
+
     private var isSeries: Bool { target.type == "series" }
     private var kind: String { isSeries ? "časti a seriály" : "filmy" }
 
     private var emptyMessage: String {
+        if !ranked.reported.isEmpty && ranked.unsure.isEmpty { return "Ostali len súbory, ktoré ste nahlásili." }
         if ranked.hiddenTooBig > 0 { return "Našli sa len zdroje v 4K alebo súbory od 20 GB, tie sa nezobrazujú." }
         if !ranked.unsure.isEmpty || !ranked.others.isEmpty {
             return isSeries ? "Túto časť zatiaľ addony nemajú. Našli sa len iné s podobným názvom."
@@ -192,13 +221,13 @@ struct StreamsView: View {
         Task {
             let size = await VideoQuality.probeSize(url: url, headers: item.stream.behaviorHints?.proxyHeaders?.request ?? [:])
             checking = false
-            if let size, size >= VideoQuality.maxSize { tooBig = (item, size) } else { play(item) }
+            if let size, size >= VideoQuality.maxSize { tooBig = (item, size) } else { play(item, size: size) }
         }
     }
 
-    private func play(_ item: RankedStream) {
+    private func play(_ item: RankedStream, size: Double? = nil) {
         playbackFailed = false
-        session = PlayerSession(item, target: target, pool: ranked.pool(for: item.match))
+        session = PlayerSession(item, target: target, pool: ranked.pool(for: item.match), size: size)
     }
 
     private func player(_ s: PlayerSession) -> some View {
@@ -232,6 +261,8 @@ struct StreamsView: View {
         if leaveOnClose && !playbackFailed && !openingDetail {
             dismiss()
         } else {
+            // V prehrávači sa mohol nejaký súbor nahlásiť.
+            ranked = ranked.applying(addons.reported(for: target))
             Task { await load() }
         }
     }

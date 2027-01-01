@@ -46,6 +46,16 @@ struct PlayerRouter: View {
     @State private var resumeAt: Double?
     @State private var notice: String?
     @StateObject private var sleep = SleepTimer()
+    /// Prečo sa hľadá iný súbor; nil = nešiel.
+    @State private var reportedAs: FileReason?
+    /// Prehrávač s iným filmom. Jeho pozícia sa k tomuto titulu už nesmie zapísať.
+    @State private var wrong: UUID?
+    /// Kam bolo toto video dopozerané pred otvorením prehrávača.
+    @State private var before: (videoId: String, progress: WatchProgress?)?
+    /// Väčšie súbory sa na tomto pripojení sekali, ďalšia časť má byť menšia.
+    @State private var sizeLimit: Double?
+    /// Čerstvejší zoznam zdrojov, z ktorého je menší súbor.
+    @State private var smallerPool: [RankedStream]?
 
     // Vstavané zdroje: pred každým spustením treba prihlásenie, na Webshare a Sosáči aj nový odkaz na video.
     @State private var ticket: (session: UUID, play: PlayTicket)?
@@ -64,6 +74,7 @@ struct PlayerRouter: View {
     @State private var showPostWatch = false
     @State private var postWatchShown = false
     @State private var movieEnded = false
+    @State private var copied = false
 
     private var active: PlayerSession { changed ?? session }
 
@@ -73,7 +84,7 @@ struct PlayerRouter: View {
             if let n = loadingNext {
                 nextScreen(n).exitCommand { dismiss() }
             } else if switching {
-                waiting("Zdroj nejde, hľadám náhradný…", active.target.fullTitle).exitCommand { dismiss() }
+                waiting(reportedAs == nil ? "Zdroj nejde, hľadám náhradný…" : "Súbor je nahlásený, hľadám iný…", active.target.fullTitle).exitCommand { dismiss() }
             } else if gaveUp {
                 failedScreen.exitCommand { dismiss() }
             } else if asking {
@@ -86,6 +97,10 @@ struct PlayerRouter: View {
             }
         }
         .task(id: active.target.videoId) {
+            let t = active.target
+            before = (t.videoId, library.progress[t.videoId])
+            PlayLog.shared.begin(t.fullTitle)
+            PlayLog.shared.add(active.summary)
             next = nil
             let n = await addons.nextEpisode(after: active.target)
             if !Task.isCancelled { next = n }
@@ -105,6 +120,8 @@ struct PlayerRouter: View {
         .onDisappear {
             switchTask?.cancel()
             prepared?.task.cancel()
+            PlayLog.shared.end()
+            ErrorReport.current(addons).share()
             #if os(tvOS)
             DisplayMatcher.reset()
             #endif
@@ -133,6 +150,7 @@ struct PlayerRouter: View {
                           next: next,
                           asksBeforeNext: stillWatching.asks,
                           onProgress: { pos, dur in
+                              guard wrong != s.id else { return }
                               library.record(target: s.target, position: pos, duration: dur, source: s.source, next: next)
                               prepareNext(after: s.target, remaining: dur - pos)
                           },
@@ -144,7 +162,11 @@ struct PlayerRouter: View {
                           onTouched: { stillWatching.touched() },
                           onShowSimilar: { openPostWatch() },
                           onEnded: { autoNext in ended(autoNext: autoNext) },
-                          onFailure: { pos, played in sourceFailed(at: pos, played: played) })
+                          onFailure: { pos, played in sourceFailed(at: pos, played: played) },
+                          findSmaller: { await findSmaller() },
+                          onSmaller: { f, pos in take(smaller: f, at: pos) },
+                          onReport: { reason, pos in report(reason, at: pos) },
+                          errorReport: { ErrorReport.current(addons).text })
                 .id(s.id)
         } else {
             message("Neplatná adresa streamu.")
@@ -230,6 +252,7 @@ struct PlayerRouter: View {
         } catch {
             guard !Task.isCancelled, active.id == s.id else { return }
             let p = SourceProblem(error)
+            PlayLog.shared.add("\(source.name): \(p.note)")
             if case .file = p {} else {
                 problem = "\(source.name): \(p.note)"
                 // Rovnako by dopadli aj ostatné súbory z tohto zdroja, pri nízkom kredite tie rovnako veľké a väčšie.
@@ -249,6 +272,7 @@ struct PlayerRouter: View {
         if played >= 60 {
             // Vypadlo to počas pozerania, takže zdroj je dobrý: skús ho najprv znova.
             failover.played()
+            PlayLog.shared.add("spojenie vypadlo, pokračuje ten istý súbor")
             notice = "Spojenie vypadlo, pokračujem"
             changed = PlayerSession(restarting: s)
             return
@@ -259,9 +283,16 @@ struct PlayerRouter: View {
             return
         }
         failover.failed(id: s.sourceId, addon: s.source.addon)
+        reportedAs = nil
+        replace(s)
+    }
+
+    /// Nájde a pustí iný súbor.
+    private func replace(_ s: PlayerSession) {
         switching = true
         switchTask = Task { @MainActor in
-            var pool = s.pool
+            let reported = addons.reported(for: s.target)
+            var pool = s.pool.filter { reported.reason($0.identity) == nil }
             var found = await playable(failover.exhausted ? nil : failover.next(in: pool, after: s.lang),
                                        in: pool, lang: s.lang)
             // Zoznam mohol byť neúplný alebo starý: raz ho načítaj odznova.
@@ -281,6 +312,7 @@ struct PlayerRouter: View {
         problem = nil
         needsFreshLogin = true
         refreshedSources = true
+        reportedAs = nil
         gaveUp = false
         switching = true
         onFailureChange(false)
@@ -296,14 +328,68 @@ struct PlayerRouter: View {
         guard !Task.isCancelled else { return }
         switching = false
         guard let found else {
+            PlayLog.shared.add("iný súbor sa nenašiel")
             gaveUp = true
             onFailureChange(true)
             return
         }
-        let replacement = "Náhradný zdroj: " + [found.lang.badge, found.details, found.addonName].compactMap { $0 }.joined(separator: " · ")
-        notice = [problem, replacement].compactMap { $0 }.joined(separator: "\n")
+        notice = [problem, (reportedAs == nil ? "Náhradný zdroj: " : "Iný súbor: ") + Self.describe(found)].compactMap { $0 }.joined(separator: "\n")
         problem = nil
-        changed = PlayerSession(found, target: target, pool: pool)
+        open(found, target: target, pool: pool)
+    }
+
+    private func open(_ found: RankedStream, target: PlaybackTarget, pool: [RankedStream]) {
+        let s = PlayerSession(found, target: target, pool: pool)
+        PlayLog.shared.add(s.summary)
+        changed = s
+    }
+
+    private static func describe(_ s: RankedStream) -> String {
+        [s.lang.badge, s.details, s.addonName].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    // MARK: Zlý alebo priveľký súbor
+
+    /// Súbor sa už neponúkne na žiadnom zariadení, hneď sa pustí iný.
+    private func report(_ reason: FileReason, at position: Double) {
+        guard !switching, !gaveUp else { return }
+        let s = active
+        PlayLog.shared.add("nahlásené: \(reason.label(isSeries: s.target.type == "series").lowercased()), pri \(VLCController.clock(position))")
+        addons.report(s.identity, for: s.target, reason)
+        failover.skip(id: s.sourceId)
+        if reason == .otherTitle {
+            wrong = s.id
+            // Ak sa ten istý súbor pozeral už minule, aj uložená pozícia je z iného filmu.
+            let old = before?.videoId == s.target.videoId && before?.progress?.source != s.source ? before?.progress : nil
+            library.undo(s.target, to: old)
+            resumeAt = old.flatMap { $0.fraction < 0.95 ? $0.position : nil } ?? 0
+        } else {
+            resumeAt = position > 5 ? position : 0
+        }
+        reportedAs = reason
+        replace(s)
+    }
+
+    private func findSmaller() async -> RankedStream? {
+        let s = active
+        func pick(_ pool: [RankedStream]) -> RankedStream? {
+            SmallerFile.pick(from: pool, lang: s.lang, size: s.size, quality: s.source.quality) { failover.isFresh($0.id) && $0.identity != s.identity }
+        }
+        smallerPool = nil
+        if let f = pick(s.pool) { return f }
+        // Pri spustení sa na pomalšie addony nečakalo.
+        let pool = await addons.ranked(for: s.target).streams.pool(for: s.match)
+        smallerPool = pool
+        return pick(pool)
+    }
+
+    private func take(smaller f: RankedStream, at position: Double) {
+        guard !switching, !gaveUp else { return }
+        PlayLog.shared.add("prechod na menší súbor pri \(VLCController.clock(position))")
+        if let size = active.size { sizeLimit = size * 0.8 }
+        resumeAt = position > 5 ? position : 0
+        notice = "Menší súbor: " + Self.describe(f)
+        open(f, target: active.target, pool: smallerPool ?? active.pool)
     }
 
     /// Bez potvrdenia sa nepustí súbor od 20 GB, ani keď jeho veľkosť addon zamlčal.
@@ -329,11 +415,21 @@ struct PlayerRouter: View {
 
     private var failedScreen: some View {
         VStack(spacing: 18) {
-            Text("Skúšané zdroje sa nedajú prehrať").font(.title3.bold())
-            Text(problem.map { $0 + "." } ?? "Skontroluj internet a skús to znova, alebo vyber iný zdroj zo zoznamu.")
+            Text(reportedAs == nil ? "Skúšané zdroje sa nedajú prehrať" : "Iný vhodný súbor sa nenašiel").font(.title3.bold())
+            Text(problem.map { $0 + "." } ?? (reportedAs == nil ? "Skontroluj internet a skús to znova, alebo vyber iný zdroj zo zoznamu."
+                                                                : "Nahlásený súbor sa dá v zozname zdrojov vrátiť."))
                 .font(.callout).foregroundStyle(.white.opacity(0.7))
             Button("Skúsiť znova") { retry() }
             Button("Zoznam zdrojov") { dismiss() }
+            #if os(iOS)
+            Button(copied ? "Správa je skopírovaná" : "Skopírovať správu o chybe") {
+                UIPasteboard.general.string = ErrorReport.current(addons).text
+                copied = true
+            }
+            .font(.callout)
+            #else
+            Text("Správa o chybe bude na iPhone: Nastavenia → Správa o chybe.").font(.caption).foregroundStyle(.white.opacity(0.6))
+            #endif
         }
         .foregroundStyle(.white)
         .multilineTextAlignment(.center)
@@ -358,8 +454,10 @@ struct PlayerRouter: View {
         let ranked = await addons.ranked(for: t) { ranked, late in
             ranked.hasCloseMatch(to: hint) || (late && ranked.pick(like: hint) != nil)
         }.streams
-        guard let best = ranked.pick(like: hint) else { return nil }
+        guard var best = ranked.pick(like: hint) else { return nil }
         let pool = ranked.pool(for: best.match)
+        if let sizeLimit, let size = best.size, size > sizeLimit,
+           let smaller = SmallerFile.pick(from: pool, lang: best.lang, size: size, quality: best.quality) { best = smaller }
         let found = await Self.firstPlayable(best, in: pool, lang: best.lang, failover: SourceFailover())
         return found.stream.map { NextSource(stream: $0, pool: pool, failover: found.failover) }
     }
@@ -385,6 +483,7 @@ struct PlayerRouter: View {
             refreshedSources = false
             resumeAt = nil
             notice = nil
+            reportedAs = nil
             changed = PlayerSession(found.stream, target: t, pool: found.pool)
             onEpisodeChange(t)
             loadingNext = nil

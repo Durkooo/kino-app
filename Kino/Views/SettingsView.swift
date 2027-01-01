@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct SettingsView: View {
-    private enum Page: Hashable { case addons, account(BuiltInSource), speed, projector }
+    private enum Page: Hashable { case addons, account(BuiltInSource), speed, projector, lists, report }
 
     @EnvironmentObject var addons: AddonStore
     @EnvironmentObject var tmdb: TMDBStore
@@ -37,6 +37,15 @@ struct SettingsView: View {
                     NavigationLink(value: Page.projector) { Label("Kino na televízore", systemImage: "tv") }
                 }
                 #endif
+                Section("Domov") {
+                    NavigationLink(value: Page.lists) {
+                        HStack {
+                            Label("Zoznamy na Domove", systemImage: "list.bullet.indent")
+                            Spacer()
+                            Text("\(addons.homeCatalogs.count)").foregroundStyle(.secondary)
+                        }
+                    }
+                }
                 Section("Veľkosť titulkov") {
                     ForEach(SubtitleSize.allCases) { size in
                         Button { subtitleSize = size } label: {
@@ -51,6 +60,9 @@ struct SettingsView: View {
                 #if os(tvOS)
                 Section("Plynulý obraz") { SmoothPictureStatus() }
                 #endif
+                Section("Keď niečo nejde") {
+                    NavigationLink(value: Page.report) { Label("Správa o chybe", systemImage: "stethoscope") }
+                }
                 Section("TMDB (objavovanie, hľadanie a slovenské popisy)") {
                     if tmdb.hasCredential {
                         Label("Kľúč je uložený a synchronizuje sa cez iCloud", systemImage: "checkmark.circle")
@@ -81,6 +93,8 @@ struct SettingsView: View {
                 case .addons: AddonsView()
                 case .account(let source): AccountView(source: source)
                 case .speed: SpeedView()
+                case .lists: HomeListsView()
+                case .report: ReportView()
                 case .projector:
                     #if os(iOS)
                     ProjectorView(addons: addons, tmdb: tmdb, library: library)
@@ -98,6 +112,7 @@ struct SettingsView: View {
 
     private func state(of source: BuiltInSource) -> String {
         guard addons.accounts[source] != nil else { return "neprihlásené" }
+        if let n = PlanNotice(source, source.savedCredit, ends: source.savedPlan?.ends) { return n.short }
         return source.savedCredit?.isEmpty == true ? "nedá sa prehrávať" : "prihlásené"
     }
 }

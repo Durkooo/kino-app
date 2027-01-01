@@ -222,7 +222,7 @@ struct DetailView: View {
         }
         guard !Task.isCancelled, search.isDone, search.streams.pick(like: hint) == nil else { return }
         let s = search.streams
-        sources = s.items.isEmpty && s.unsure.isEmpty && s.others.isEmpty ? .none : .others
+        sources = s.items.isEmpty && s.unsure.isEmpty && s.others.isEmpty && s.reported.isEmpty ? .none : .others
     }
 
     private var isSourceKnown: Bool {
@@ -308,11 +308,14 @@ struct DetailView: View {
                     .lineLimit(secondName == nil ? 4 : 3)
                     .frame(width: 900, alignment: .leading)
             }
-            Label(sourceText, systemImage: "speaker.wave.2.fill")
-                .font(.system(size: 28.5, weight: .semibold))
-                .foregroundStyle(Color.gold)
-                .lineLimit(1)
-                .opacity(isSourceKnown ? 1 : 0)
+            HStack(spacing: 36) {
+                endTime.font(.system(size: 28.5, weight: .semibold))
+                Label(sourceText, systemImage: "speaker.wave.2.fill")
+                    .font(.system(size: 28.5, weight: .semibold))
+                    .foregroundStyle(Color.gold)
+                    .lineLimit(1)
+                    .opacity(isSourceKnown ? 1 : 0)
+            }
             Spacer(minLength: 0)
             HStack(spacing: 24) {
                 Button { play() } label: {
@@ -396,6 +399,7 @@ struct DetailView: View {
                 }
             }
             StageMeta(info: info, isMovie: stage.isMovie, years: years, size: 15, weight: .medium)
+            endTime.font(.system(size: 15, weight: .medium)).foregroundStyle(.white.opacity(0.85))
             Button { play() } label: {
                 if waiting != nil { ProgressView().tint(Color.ink) } else { Label(playLabel, systemImage: "play.fill") }
             }
@@ -430,6 +434,23 @@ struct DetailView: View {
         }
     }
     #endif
+
+    /// „Skončí o 22:40“, keby sa pustilo teraz. Čas sa každú minútu posúva.
+    @ViewBuilder private var endTime: some View {
+        if let left = timeLeft {
+            TimelineView(.everyMinute) { _ in
+                if let text = EndTime.text(remaining: left) { Label(text, systemImage: "clock").lineLimit(1) }
+            }
+        }
+    }
+
+    /// Koľko sekúnd chýba do konca filmu alebo časti, ktorú pustí hlavné tlačidlo.
+    private var timeLeft: Double? {
+        guard let video = isSeries ? mainEpisode?.id : shown.type == "movie" ? id : nil else { return nil }
+        if let p = library.progress[video], p.duration > 0, library.resumePosition(for: video) > 0 { return p.duration - p.position }
+        // Addon pri seriáli uvádza dĺžku jednej časti.
+        return (isSeries ? StageInfo.minutes(shown.runtime) : info.runtime).map { Double($0) * 60 }
+    }
 
     // MARK: Časti, podobné filmy, herci
 

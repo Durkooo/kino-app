@@ -9,7 +9,8 @@ struct ProjectorView: View {
     init(addons: AddonStore, tmdb: TMDBStore, library: LibraryStore) {
         _server = StateObject(wrappedValue: ProjectorServer {
             ProjectorLink.payload(addons: addons.addons.map(\.manifestURL.absoluteString), tmdb: tmdb.credential, webshare: addons.accounts[.webshare],
-                                  sosac: addons.accounts[.sosac], watchlist: library.watchlist, progress: Array(library.progress.values), watched: library.watchedIDs)
+                                  sosac: addons.accounts[.sosac], watchlist: library.watchlist, progress: Array(library.progress.values), watched: library.watchedIDs,
+                                  layout: addons.layout, reports: addons.reports.items)
         })
     }
 
@@ -23,7 +24,7 @@ struct ProjectorView: View {
                 step(4, "Tu porovnajte štvorciferné číslo a prenos povoľte.")
             }
             Section {
-                Text("Prenesú sa addony, prihlásenie do Webshare a Sosáča, TMDB kľúč, Môj zoznam a rozpozerané filmy. Idú priamo medzi zariadeniami v domácej sieti a zašifrované. FastShare sa neprenáša.")
+                Text("Prenesú sa addony, prihlásenie do Webshare a Sosáča, TMDB kľúč, Môj zoznam, rozpozerané filmy, nahlásené súbory a poradie zoznamov na Domove. Idú priamo medzi zariadeniami v domácej sieti a zašifrované. FastShare sa neprenáša.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

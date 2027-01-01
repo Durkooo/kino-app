@@ -19,6 +19,8 @@ struct SourceFailover {
     /// Vyradí zdroj bez pokusu (napr. príliš veľký súbor).
     mutating func skip(id: String) { tried.insert(id) }
 
+    func isFresh(_ id: String) -> Bool { !tried.contains(id) }
+
     /// Zdroj chvíľu hral, takže predošlé zlyhania sa už nerátajú do limitu.
     mutating func played() { attempts = 0 }
 

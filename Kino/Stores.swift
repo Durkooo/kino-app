@@ -9,6 +9,14 @@ final class AddonStore: ObservableObject {
     @Published private(set) var removed: [InstalledAddon] = []
     /// Účty na zdroje zabudované v appke.
     @Published private(set) var accounts = Dictionary(uniqueKeysWithValues: BuiltInSource.allCases.compactMap { s in s.savedAccount.map { (s, $0) } })
+    /// Súbory nahlásené ako zlé: `id` z `ReportedFiles`, v type je dôvod.
+    @Published private(set) var reports = SyncedList()
+    @Published private(set) var layout = HomeLayout()
+    /// „Rozumiem“ pri konci predplatného: zdroj → `PlanNotice.mark`
+    @Published private var readPlans: [String: String] = [:]
+    private let reportsKey = "fileReports.v1"
+    private let layoutKey = "homeLayout.v1"
+    private let readPlansKey = "plans.read.v1"
     private let key = "installedAddons.v1"
     private let removedKey = "removedAddons.v1"
     private let cloudKey = "addonURLs.v1"
@@ -23,17 +31,25 @@ final class AddonStore: ObservableObject {
         if let data = UserDefaults.standard.data(forKey: removedKey) {
             removed = (try? JSONDecoder().decode([InstalledAddon].self, from: data)) ?? []
         }
+        let d = UserDefaults.standard
+        reports = SyncedList(d.data(forKey: reportsKey).flatMap(BuiltInSource.decode) ?? [])
+        layout = d.data(forKey: layoutKey).flatMap(BuiltInSource.decode) ?? layout
+        readPlans = d.dictionary(forKey: readPlansKey) as? [String: String] ?? [:]
 
         observer = NotificationCenter.default.addObserver(
             forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification, object: kvs, queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
                 self?.pullAccounts()
+                self?.pullReports()
+                self?.pullLayout()
                 await self?.reconcileFromCloud()
             }
         }
         kvs.synchronize()
         pullAccounts()
+        pullReports()
+        pullLayout()
 
         if kvs.array(forKey: cloudKey) != nil {
             Task { await reconcileFromCloud() }
@@ -142,6 +158,82 @@ final class AddonStore: ObservableObject {
         return s
     }
 
+    /// Predplatné, na ktorého koniec treba upozorniť.
+    var planNotices: [PlanNotice] {
+        BuiltInSource.allCases.filter { accounts[$0] != nil }
+            .compactMap { PlanNotice($0, $0.savedCredit, ends: $0.savedPlan?.ends) }
+            .filter { readPlans[$0.id] != $0.mark }
+    }
+
+    func markRead(_ n: PlanNotice) {
+        readPlans[n.id] = n.mark
+        UserDefaults.standard.set(readPlans, forKey: readPlansKey)
+    }
+
+    /// Kto dlhšie nič nepustil, toho účet sa medzitým nepýtal. Stačí raz za deň.
+    func refreshPlans(now: Date = Date()) async {
+        for source in BuiltInSource.allCases where accounts[source] != nil {
+            guard let p = source.savedPlan, now.timeIntervalSince(p.checked) > 20 * 3600 else { continue }
+            _ = await check(source)
+        }
+    }
+
+    // MARK: Nahlásené súbory
+
+    func reported(for target: PlaybackTarget) -> ReportedFiles { ReportedFiles(reports, for: target.videoId) }
+
+    /// - Parameter reason: nil = medzi zdroje sa vráti
+    func report(_ identity: String, for target: PlaybackTarget, _ reason: FileReason?) {
+        let id = ReportedFiles.key(target.videoId, identity)
+        if let reason { reports.add(MetaItem(id: id, type: reason.rawValue, name: "")) } else { reports.remove(id) }
+        saveReports()
+        pushReports()
+    }
+
+    private func saveReports() {
+        UserDefaults.standard.set(try? JSONEncoder().encode(reports.shared), forKey: reportsKey)
+    }
+
+    private func pushReports() {
+        guard let data = try? JSONEncoder().encode(reports.shared) else { return }
+        kvs.set(data, forKey: reportsKey)
+        kvs.synchronize()
+    }
+
+    private func pullReports() {
+        let cloud = SyncedList(kvs.data(forKey: reportsKey).flatMap(BuiltInSource.decode) ?? [])
+        let before = reports.shared
+        reports.merge(cloud)
+        if reports.shared != before { saveReports() }
+        // Čo v iCloude chýba (druhé zariadenie medzitým zapísalo svoje), treba doplniť.
+        if reports.shared != cloud.shared { pushReports() }
+    }
+
+    // MARK: Zoznamy na Domove
+
+    func setLayout(_ new: HomeLayout) {
+        layout = new
+        saveLayout()
+        pushLayout()
+    }
+
+    private func saveLayout() { UserDefaults.standard.set(try? JSONEncoder().encode(layout), forKey: layoutKey) }
+
+    private func pushLayout() {
+        kvs.set(try? JSONEncoder().encode(layout), forKey: layoutKey)
+        kvs.synchronize()
+    }
+
+    private func pullLayout() {
+        let cloud: HomeLayout? = kvs.data(forKey: layoutKey).flatMap(BuiltInSource.decode)
+        if let cloud, cloud.changed > layout.changed {
+            layout = cloud
+            saveLayout()
+        } else if layout.changed > (cloud?.changed ?? .distantPast) {
+            pushLayout()
+        }
+    }
+
     /// Odkiaľ sa hľadajú zdroje: addony a vstavané zdroje s účtom. Tie medzi `addons` nepatria, neinštalujú sa.
     var sources: [InstalledAddon] {
         addons.filter { $0.manifest.resources.contains { $0.name == "stream" } } + BuiltInSource.allCases.filter { accounts[$0] != nil }.map(\.addon)
@@ -164,10 +256,12 @@ final class AddonStore: ObservableObject {
     /// Addon Cinemeta nie je nainštalovaný, všetko z nej ide zo vstavanej.
     var usesOwnCinemeta: Bool { !addons.contains { $0.id == Cinemeta.addon.id } }
 
-    /// Všetky katalógy, ktoré sa dajú ukázať na Domove.
-    var homeCatalogs: [CatalogSource] {
-        catalogAddons.flatMap { a in (a.manifest.catalogs ?? []).filter(\.isHomeCatalog).map { CatalogSource(addon: a, catalog: $0) } }
+    /// Všetky katalógy, ktoré sa dajú ukázať na Domove, aj skryté.
+    var allCatalogs: [CatalogSource] {
+        layout.sorted(catalogAddons.flatMap { a in (a.manifest.catalogs ?? []).filter(\.isHomeCatalog).map { CatalogSource(addon: a, catalog: $0) } })
     }
+
+    var homeCatalogs: [CatalogSource] { allCatalogs.filter { !layout.isHidden($0.id) } }
 
     func search(_ query: String) async -> [CatalogRow] {
         let jobs: [(Int, InstalledAddon, CatalogDecl)] = catalogAddons.flatMap { addon in
@@ -267,7 +361,7 @@ final class AddonStore: ObservableObject {
                 case .late:
                     late = true
                 }
-                out = await Self.rank(groups.sorted { $0.0 < $1.0 }.map(\.1), title)
+                out = await Self.rank(groups.sorted { $0.0 < $1.0 }.map(\.1), title, reported(for: target))
                 if let onPartial, !Task.isCancelled, onPartial(out, late) { break }
             }
             group.cancelAll()
@@ -276,8 +370,8 @@ final class AddonStore: ObservableObject {
     }
 
     /// Mimo hlavného vlákna: pri stovkách súborov by obrazovka zatrhla.
-    private nonisolated static func rank(_ groups: [StreamGroup], _ title: TitleMatcher?) async -> RankedStreams {
-        RankedStreams.build(from: groups, for: title, speed: ConnectionSpeed.current)
+    private nonisolated static func rank(_ groups: [StreamGroup], _ title: TitleMatcher?, _ reported: ReportedFiles) async -> RankedStreams {
+        RankedStreams.build(from: groups, for: title, speed: ConnectionSpeed.current, reported: reported)
     }
 
     nonisolated static func streams(from addon: InstalledAddon, for target: PlaybackTarget) async -> SourceBridge.Result {
@@ -499,6 +593,19 @@ final class LibraryStore: ObservableObject {
 
     /// Zavolá sa po skončení prehrávania, aby sa posledná pozícia hneď synchronizovala.
     func flushCloud() { pushProgress() }
+
+    /// Hral iný film, než mal. Kam sa v ňom došlo, k tomuto titulu nepatrí.
+    func undo(_ target: PlaybackTarget, to old: WatchProgress?) {
+        guard var p = old ?? progress[target.videoId] else { return }
+        if old == nil {
+            p.position = 0
+            p.source = nil
+        }
+        p.updated = Date()
+        progress[target.videoId] = p
+        saveProgress()
+        pushProgress()
+    }
 
     func resumePosition(for videoId: String) -> Double {
         guard let p = progress[videoId], p.fraction < 0.95 else { return 0 }

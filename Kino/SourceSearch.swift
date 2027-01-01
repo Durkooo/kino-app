@@ -35,6 +35,9 @@ final class SourceSearch {
         }
     }
 
+    /// Niektorý súbor sa medzitým nahlásil alebo vrátil.
+    fileprivate func apply(_ reported: ReportedFiles) { streams = streams.applying(reported) }
+
     /// Ohlási sa hneď a potom po každej odpovedi. Skončí sa spolu s hľadaním.
     func changes() -> AsyncStream<Void> {
         let (stream, out) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
@@ -45,7 +48,7 @@ final class SourceSearch {
 
     /// Bežiace alebo čerstvé a úplné. Po výpadku addonu sa hľadá odznova.
     fileprivate func isUsable(_ now: Date) -> Bool {
-        !isDone || (isComplete && !streams.items.isEmpty && now.timeIntervalSince(finished) < SourceSearches.validity)
+        !isDone || (isComplete && !(streams.items.isEmpty && streams.reported.isEmpty) && now.timeIntervalSince(finished) < SourceSearches.validity)
     }
 }
 
@@ -65,7 +68,10 @@ final class SourceSearches {
         searches = searches.filter { $0.value.isUsable(now) }
         let key = Key(target: target, sources: addons.sources.map(\.id), accounts: addons.accounts,
                       working: addons.workingSources.map(\.id), speed: ConnectionSpeed.current)
-        if let s = searches[key] { return s }
+        if let s = searches[key] {
+            s.apply(addons.reported(for: target))
+            return s
+        }
         let s = SourceSearch(target, addons: addons)
         searches[key] = s
         return s

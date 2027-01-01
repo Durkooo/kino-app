@@ -13,6 +13,7 @@ enum Metrics {
     static let rowSpacing: CGFloat = 22
     static let rowInset: CGFloat = 16
     static let chipSpacing: CGFloat = 6
+    static let cardText: CGFloat = 700
     #else
     static let posterW: CGFloat = 120
     static let posterH: CGFloat = 180
@@ -25,6 +26,7 @@ enum Metrics {
     static let rowSpacing: CGFloat = 10
     static let rowInset: CGFloat = 10
     static let chipSpacing: CGFloat = 8
+    static let cardText: CGFloat = 300
     #endif
 }
 
