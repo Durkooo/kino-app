@@ -3,6 +3,7 @@ import * as store from './store.js';
 import * as tmdb from './tmdb.js';
 import { fold } from './rules.js';
 import * as age from './age.js';
+import { isLight, calm, moved, later, timed, nameOfWork } from './calm.js';
 
 // MARK: Prvky
 
@@ -94,14 +95,7 @@ let closeAsk = null;
 const screens = {}, stack = [];
 const app = () => document.getElementById('app');
 /** Slabé zariadenie, kde efekty ustúpia plynulosti. */
-export const isLight = () => document.body.classList.contains('light');
-let lastMove = -Infinity;
-const REST = 300;
-/** Na slabom zariadení počká, kým sa šípkami prestane hýbať. Inde nečaká. */
-export const calm = () => new Promise(done => {
-  const look = () => { const left = isLight() ? lastMove + REST - performance.now() : 0; if (left > 0) setTimeout(look, left + 5); else done(); };
-  look();
-});
+export { isLight, calm };
 /** Ako plynulo sa obrazovky hýbu, do správy o chybe: obrazovka → [stlačenia, snímky, pomalé snímky, najdlhšia v ms]. */
 export const pace = new Map();
 let isMeasured = false;
@@ -120,6 +114,17 @@ function measure() {
   };
   requestAnimationFrame(frame);
 }
+/** Práce, ktoré obrazovku zastavili najdlhšie: „film – triedenie súborov“ → [koľkokrát, najviac ms]. */
+export const stalls = new Map();
+try {
+  new PerformanceObserver(list => {
+    if (isLight()) for (const e of list.getEntries()) {
+      if (e.duration < 80) continue;
+      const name = `${current()?.name ?? ''}|${nameOfWork(e.startTime, e.startTime + e.duration)}`, s = stalls.get(name) ?? [0, 0];
+      stalls.set(name, [s[0] + 1, Math.max(s[1], Math.round(e.duration))]);
+    }
+  }).observe({ type: 'longtask' });
+} catch { /* starší prehliadač to nevie */ }
 /** Nainštalovaná appka v televízore alebo projektore, nie stránka v prehliadači. */
 export const isApp = () => document.body.classList.contains('app');
 export const define = (name, make) => { screens[name] = make; };
@@ -254,31 +259,27 @@ export function scroller(screen, ...children) {
 }
 
 /**
- * Pridáva do box prvky pre položky v ich poradí. Na slabom zariadení hneď len prvé a ostatné po dvoch medzi snímkami,
+ * Pridáva do box prvky pre položky v ich poradí. Na slabom zariadení hneď len prvé a ostatné po jednom medzi snímkami,
  * lebo celý pás naraz by obrazovku na chvíľu zastavil. done() sa zavolá, až keď sú pridané všetky.
  */
 export function feeder(box, make, { first = 4, done = () => {} } = {}) {
-  const queue = [];
-  let isBusy = false, count = 0;
-  async function pump() {
-    isBusy = true;
-    while (queue.length) {
-      await new Promise(r => setTimeout(r, 40));
-      if (!box.isConnected) break;
-      box.append(...queue.splice(0, 2).map(make));
-    }
-    isBusy = false;
-    done();
-  }
+  let waiting = 0, count = 0;
   const feed = items => {
-    const now = isLight() ? isBusy ? 0 : Math.max(0, first - count) : items.length;
+    const now = isLight() ? waiting ? 0 : Math.max(0, first - count) : items.length, rest = items.slice(now);
     count += now;
     box.append(...items.slice(0, now).map(make));
-    queue.push(...items.slice(now));
-    if (!queue.length) done(); else if (!isBusy) pump();
+    if (!rest.length) { if (!waiting) done(); return; }
+    waiting += rest.length;
+    later(...rest.map(t => () => { waiting--; if (!box.isConnected) return; box.append(make(t)); if (!waiting) done(); }));
   };
-  feed.isBusy = () => isBusy;
+  feed.isBusy = () => waiting > 0;
   return feed;
+}
+/** Naplní miesta v páse: pri from hneď, na slabom zariadení ostatné postupne od najbližších. Výber tak môže byť aj ďaleko od začiatku. */
+export function fillSlots(slots, fill, from = 0) {
+  const order = slots.map((_, i) => i).sort((a, b) => Math.abs(a - from) - Math.abs(b - from)), now = isLight() ? 7 : order.length;
+  order.slice(0, now).forEach(i => fill(slots[i], i));
+  if (order.length > now) later(...order.slice(now).map(i => () => { if (slots[i].isConnected) fill(slots[i], i); }));
 }
 /** Pás s kartami, ktoré na slabom zariadení pribúdajú postupne. */
 export function shelfOf(items, make) {
@@ -446,7 +447,7 @@ addEventListener('keydown', e => {
   const d = keyDirs[e.key];
   if (!d || typing && !d[1]) return;
   e.preventDefault();
-  lastMove = performance.now();
+  moved();
   measure();
   if (!isKeys) { setKeys(true); return; }
   const box = root();
@@ -559,8 +560,10 @@ async function loadTint(path) {
     const i = new Image();
     i.crossOrigin = 'anonymous';
     i.referrerPolicy = 'no-referrer';
-    i.onload = () => {
+    i.onload = async () => {
       try {
+        // Rozbalenie obrázka mimo hlavnej práce, kreslenie by naň inak čakalo.
+        await i.decode();
         const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true });
         c.width = 32; c.height = 18;
         x.drawImage(i, 0, 0, 32, 18);

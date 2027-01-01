@@ -243,6 +243,14 @@ class FileTitle {
   years(at) { return this.words.filter((w, i) => w.year != null && !(at && i >= at[0] && i <= at[1])).map(w => w.year); }
 }
 
+const parsed = new Map();
+/** Rozobrať názov trvá dlhšie než porovnanie a súborov bývajú stovky. */
+function titleOf(fileName) {
+  let f = parsed.get(fileName);
+  if (!f) { if (parsed.size > 2000) parsed.clear(); parsed.set(fileName, f = new FileTitle(fileName)); }
+  return f;
+}
+
 // MARK: Porovnanie
 
 /** Od najslabšej zhody po najsilnejšiu. missing a conflict znamenajú iný diel tej istej série,
@@ -255,12 +263,18 @@ const isNear = (years, known) => !known.length || years.some(y => known.some(k =
 /** Porovnáva súbory s hľadaným titulom. runtime je dĺžka filmu v minútach. */
 export class TitleMatcher {
   constructor({ wanted, others = [], isSeries = false, season = null, episode = null, runtime = null }) {
-    Object.assign(this, { wanted, others, isSeries, season, episode, runtime });
+    Object.assign(this, { wanted, others, isSeries, season, episode, runtime, fits: new Map() });
+  }
+
+  /** Zhoda s hľadaným titulom. Na ten istý súbor sa Kino pýta viackrát, ráta sa raz. */
+  fitOf(file) {
+    if (!this.fits.has(file)) this.fits.set(file, this.best(file, this.wanted));
+    return this.fits.get(file);
   }
 
   /** duration = skutočná dĺžka videa v sekundách, ak ju zdroj uvádza. */
   judge(fileName, size = null, duration = null) {
-    const file = new FileTitle(fileName);
+    const file = titleOf(fileName);
     // „2012 CZ.avi“: aj samotný rok môže byť názvom filmu.
     if (!file.words.some(w => !w.stop) && !this.wanted.names.some(n => file.find(n.full))) return MATCH.unsure;
     if (this.isSeries) return this.judgeEpisode(file);
@@ -274,10 +288,10 @@ export class TitleMatcher {
   }
 
   /** Týka sa súbor hľadaného titulu? */
-  mentions(fileName) { return this.mentionsFile(new FileTitle(fileName)); }
+  mentions(fileName) { return this.mentionsFile(titleOf(fileName)); }
 
   mentionsFile(f) {
-    const a = this.best(f, this.wanted);
+    const a = this.fitOf(f);
     if (a.fit === FIT.none || this.isSeries && !f.episodes) return false;
     // „To“ je v kadejakom názve a „F1 2025“ v každom zázname pretekov.
     if (f.length(a.at) < 4) return a.fit !== FIT.partial && !f.hasStrangers(this.wanted.vocabulary);
@@ -288,10 +302,12 @@ export class TitleMatcher {
   judgeEpisode(f) {
     if (f.season != null && this.season != null && f.season !== this.season) return MATCH.other;
     if (f.episodes && this.episode != null && (this.episode < f.episodes[0] || this.episode > f.episodes[1])) return MATCH.other;
-    const a = this.best(f, this.wanted), years = f.years(a.at);
+    const a = this.fitOf(f), years = f.years(a.at);
     // Rok pri časti býva aj rokom série, preto prekáža len starší než celý seriál.
     if (this.wanted.years.length && years.some(y => y < Math.min(...this.wanted.years) - 1)) return MATCH.other;
     if (a.fit === FIT.exact) return f.season == null ? MATCH.unsure : MATCH.right;
+    // „Blue Planet III S01E01“ nie je „Blue Planet II“. Bez označenia časti môže byť číslo za názvom jej poradím: „Planet Earth 03“.
+    if (a.fit === FIT.conflict && f.season != null) return MATCH.other;
     return this.others.some(o => this.best(f, o).fit === FIT.exact) ? MATCH.other : MATCH.unsure;
   }
 
@@ -299,7 +315,7 @@ export class TitleMatcher {
     const { wanted, others } = this;
     if (f.season != null) return MATCH.other;
     if (f.clip && !wanted.vocabulary.has(f.clip) && (size == null || size < 500e6)) return MATCH.other;
-    const a = this.best(f, wanted), years = f.years(a.at);
+    const a = this.fitOf(f), years = f.years(a.at);
     const sameYear = wanted.years.some(y => years.includes(y));
     const wrongYear = years.length > 0 && !isNear(years, wanted.years);
     const isOther = (level = FIT.exact) => others.some(o => {

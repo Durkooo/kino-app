@@ -1,5 +1,6 @@
 // Detail filmu alebo seriálu a zoznam zdrojov. Prenesené z DetailView.swift a StreamsView.swift.
-import { h, btn, round, icon, shelf, stage as makeStage, scroller, posterCard, personCard, videoCard, define, go, back, replace, spinner, toast, ask, nameSize, facts } from './ui.js';
+import { timed } from './calm.js';
+import { h, btn, round, icon, shelf, shelfOf, fillSlots, stage as makeStage, scroller, posterCard, personCard, videoCard, define, go, back, replace, spinner, toast, ask, nameSize, facts } from './ui.js';
 import * as store from './store.js';
 import * as addons from './addons.js';
 import * as tmdb from './tmdb.js';
@@ -105,21 +106,23 @@ define('detail', (el, { title, season, episode }, screen) => {
     seasonShown ??= m?.season ?? seasons.find(s => s > 0) ?? seasons[0];
     const eps = videos().filter(v => v.season === seasonShown).sort((a, b) => a.episode - b.episode), soon = sources.upcoming(eps, today);
     const chips = seasons.length > 1 && shelf(seasons.map(s => h('button.chip', { class: s === seasonShown ? 'on' : '', onclick: () => { seasonShown = s; drawEpisodes(); } }, s === 0 ? 'Špeciály' : `Séria ${s}`)), { cls: 'chipshelf' });
-    const cards = eps.map(v => {
-      const p = store.progressOf(v.id), wait = soon.has(v.id), airs = soon.get(v.id);
+    const place = eps.map(() => h('div.episode')), fill = (slot, k) => {
+      const v = eps[k], p = store.progressOf(v.id), wait = soon.has(v.id), airs = soon.get(v.id);
       const start = async () => {
         if (wait && !await ask('Táto časť ešte nevyšla', airs ? `Vysiela sa ${airs}.` : 'Dátum vysielania zatiaľ nie je známy.', [[false, 'Zavrieť'], [true, 'Hľadať aj tak']])) return;
         play({ video: v });
       };
       const c = videoCard(v.thumbnail, `${v.episode}`, start, p ? store.fraction(p) : 0, store.isWatched(v.id));
       c.append(h('div.tools', {}, p && !store.isDone(p) && round('again', 'Od začiatku', () => play({ video: v, fromStart: true })), round('lines', 'Vybrať zdroj', () => play({ video: v, list: true }))));
-      return h('div.episode', { class: wait ? 'waits' : '' }, c, h('div.under', {}, h('b', {}, `${v.episode}. ${v.title ?? `Časť ${v.episode}`}`), wait ? h('p', {}, airs ? `Vysiela sa ${airs}` : 'Dátum zatiaľ nie je známy') : v.overview && h('p', {}, v.overview)));
-    });
-    const row = shelf(cards), oldChips = episodesBox.querySelector('.chipshelf .track')?.scrollLeft;
+      slot.classList.toggle('waits', wait);
+      slot.append(c, h('div.under', {}, h('b', {}, `${v.episode}. ${v.title ?? `Časť ${v.episode}`}`), wait ? h('p', {}, airs ? `Vysiela sa ${airs}` : 'Dátum zatiaľ nie je známy') : v.overview && h('p', {}, v.overview)));
+    };
+    const row = shelf(place), oldChips = episodesBox.querySelector('.chipshelf .track')?.scrollLeft;
     episodesBox.replaceChildren(...[h('h2', {}, 'Časti'), chips, row].filter(Boolean));
     if (chips) { const on = chips.querySelector('.on'); chips.track.scrollLeft = oldChips ?? Math.max(0, on.offsetLeft - chips.track.clientWidth / 2); }
     const i = m?.season === seasonShown ? eps.findIndex(v => v.id === m.id) : 0;
-    if (i > 0) row.track.scrollLeft = cards[i].offsetLeft - cards[0].offsetLeft;
+    timed('časti seriálu', () => fillSlots(place, fill, Math.max(0, i)));
+    if (i > 0) row.track.scrollLeft = place[i].offsetLeft - place[0].offsetLeft;
   }
 
   // MARK: Načítanie
@@ -140,7 +143,10 @@ define('detail', (el, { title, season, episode }, screen) => {
     }
     if (isGone) return;
     isLinking = false;
-    draw(); drawEpisodes();
+    draw();
+    await new Promise(r => setTimeout(r));
+    if (isGone) return;
+    drawEpisodes();
     if (waitingPlay) play(waitingPlay);
   }
   async function loadInfo() {
@@ -153,10 +159,10 @@ define('detail', (el, { title, season, episode }, screen) => {
     if (!f) return;
     const a = await tmdb.around(f.tmdb, f.isMovie).catch(() => null);
     if (!a || isGone) return;
-    const row = (head, cards) => cards.length && h('div.part', {}, h('h2', {}, head), shelf(cards));
+    const row = (head, items, make) => items.length && h('div.part', {}, h('h2', {}, head), shelfOf(items, make));
     const poster = t => posterCard(t, { onopen: () => open(t) });
-    more.replaceChildren(...[a.series && row(a.series.name ?? 'Zo série', a.series.items.map(poster)), row('Podobné filmy', a.similar.map(poster)),
-      row('Herci a tvorcovia', a.people.map(p => personCard(p, () => go('person', { person: p }))))].filter(Boolean));
+    more.replaceChildren(...[a.series && row(a.series.name ?? 'Zo série', a.series.items, poster), row('Podobné filmy', a.similar, poster),
+      row('Herci a tvorcovia', a.people, p => personCard(p, () => go('person', { person: p })))].filter(Boolean));
   }
 
   /** Zdroje sa hľadajú vopred, aby ich „Prehrať“ už malo pripravené. */

@@ -8,6 +8,7 @@ import * as builtin from './builtin.js';
 import { ADDON as SOSAC } from './sosac.js';
 import { MATCH } from './match.js';
 import { reasonsFor } from './care.js';
+import { timed } from './calm.js';
 import { LANG, Q, langBadge, classify, classifyTrack, subtitleLanguages, detectQuality, estimateQuality, qualityLabel, formatSize, sizeIn, isTooBig,
          fromCinema, audioFormat, playRisk, lines, plural } from './rules.js';
 
@@ -65,7 +66,7 @@ export function rank(groups, title = null, speeds = null, reasonOf = () => null)
     const label = String(s.behaviorHints?.filename ?? s.title ?? s.name ?? '').slice(0, 120), identity = identityOf(s, g.addon, label, quality, size), reason = reasonOf(identity);
     if (reason && isCopy) return;
     if (isCopy) places[key] = Math.min(places[key] ?? n, n);
-    (reason ? out.reported : isCopy ? copies : all).push({ identity, reason, n: isOwn ? places[key] ?? n : n, id: `${g.addon.manifest.id}#${i}`, addon: g.addon.manifest.name, url: s.url, lang, quality, isEstimate: quality !== stated, match, size,
+    (reason ? out.reported : isCopy ? copies : all).push({ identity, reason, isOwn, n: isOwn ? places[key] ?? n : n, id: `${g.addon.manifest.id}#${i}`, addon: g.addon.manifest.name, url: s.url, lang, quality, isEstimate: quality !== stated, match, size,
                audio: audioFormat(parts), subtitles: subtitleLanguages(parts), cinema: fromCinema(parts), risk, isHeavy: speed.isHeavy(speeds, size, g.addon.manifest.name, out.isSeries, known?.duration), filename: name ?? (isOwn ? null : lastPart(s.url)), ownSubtitles: Array.isArray(s.subtitles) ? s.subtitles : [],
                label,
                text: lines([s.title, s.description, s.behaviorHints?.filename, s.name].find(x => typeof x === 'string' && x.trim()) ?? '').map(l => l.trim()).filter(Boolean).join(' · ') });
@@ -97,7 +98,8 @@ function best(r, hint) {
   const same = hint?.label && [...r.items, ...r.unsure, ...r.others].find(s => builtin.isSameAddon(s.addon, hint.addon) && s.label === hint.label);
   if (same) return [same, 100];
   let items = r.items.filter(s => !s.cinema);
-  if (!items.length && r.isSeries) items = r.unsure.filter(s => !s.cinema);
+  // Addon hľadá podľa čísla titulu. Vstavaný zdroj len podľa slov, tam by neistý súbor bol najskôr iný seriál.
+  if (!items.length && r.isSeries) items = r.unsure.filter(s => !s.cinema && !s.isOwn);
   if (!hint) return [items[0] ?? null, 0];
   let found = [null, -Infinity];
   for (const s of items) {
@@ -174,7 +176,7 @@ class SourceSearch {
     const compares = list.length && ['movie', 'series'].includes(target.type);
     // Kým neodpovie TMDB, súbory sa porovnávajú len s názvom z addonu.
     let title = compares ? tmdb.basicMatcher(target) : null;
-    const update = () => { this.streams = rank(groups.filter(Boolean), title, speed.current(), reasonsFor(target.videoId)); this.notes = notes.filter(Boolean); this.#changed(); };
+    const update = () => { this.streams = timed('triedenie súborov', () => rank(groups.filter(Boolean), title, speed.current(), reasonsFor(target.videoId))); this.notes = notes.filter(Boolean); this.#changed(); };
     this.rerank = update;
     const late = setTimeout(() => { this.isLate = true; this.#changed(); }, 6000);
     const known = tmdb.info({ id: target.metaId, type: target.type, name: target.name }), links = tmdb.linksOf(target);

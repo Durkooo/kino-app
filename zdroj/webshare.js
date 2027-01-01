@@ -4,6 +4,7 @@ import { LANG, Q, fold, tokens, classify, detectQuality } from './rules.js';
 import { Account, Problem, badLogin } from './account.js';
 import { MATCH } from './match.js';
 import { within, namesOf } from './addons.js';
+import { each } from './calm.js';
 import * as store from './store.js';
 import * as tmdb from './tmdb.js';
 
@@ -161,6 +162,8 @@ export function queries(names, year, target) {
   });
 }
 
+/** Súbory, ktoré k titulu môžu patriť. */
+const sift = async (files, title) => { const ok = await each(files, f => accepts(f, title)); return files.filter((_, i) => ok[i]); };
 const accepts = (f, title) => title.mentions(f.name) && title.judge(f.name, f.size, f.duration ?? null) !== MATCH.other;
 /** Každý súbor raz; ten istý býva nahraný viackrát. Poradie podľa najlepšieho miesta v niektorej z odpovedí. */
 function merge(answers) {
@@ -169,8 +172,8 @@ function merge(answers) {
     .filter(f => !ids.has(f.id) && ids.add(f.id) && !sizes.has(f.size) && sizes.add(f.size));
 }
 /** Populárny film máva desiatky kópií. Z každého druhu ich stačí pár, a radšej rôzne veľkých. */
-function choose(files, title) {
-  const kinds = files.map(f => [classify([f.name], ''), detectQuality([f.name]), title.judge(f.name, f.size)].join()), sizes = {}, chosen = new Set();
+async function choose(files, title) {
+  const kinds = await each(files, f => [classify([f.name], ''), detectQuality([f.name]), title.judge(f.name, f.size)].join()), sizes = {}, chosen = new Set();
   for (const wantsNewSize of [true, false]) files.forEach((f, i) => {
     const taken = sizes[kinds[i]] ??= [];
     if (chosen.has(i) || taken.length >= 8 || wantsNewSize && taken.some(s => Math.abs(s - f.size) < f.size * 0.05)) return;
@@ -211,7 +214,7 @@ async function detailed(files, title) {
   let isLate = false;
   await Promise.race([Promise.all([0, 1, 2, 3, 4, 5].map(async lane => { for (let i = lane; i < asked.length && !isLate; i += 6) await load(asked[i].id); })), pause(4000)]);
   isLate = true;
-  return files.map(f => ({ ...f, ...details.get(f.id) })).filter(f => accepts(f, title));
+  return sift(files.map(f => ({ ...f, ...details.get(f.id) })), title);
 }
 
 /** Zdroje k filmu alebo časti v tvare, aký dávajú addony. info = prísľub s údajmi z TMDB (názvy a rok). */
@@ -224,10 +227,10 @@ export async function streams(target, info = Promise.resolve(null)) {
   const first = queries(names, target.year ?? own.year, target), early = find(first), known = await within(8, info);
   const more = queries([...names, ...(known?.names ?? [])], target.year ?? own.year ?? known?.year, target).filter(q => !first.includes(q));
   const answers = [...await find(more), ...await early], matcher = await title ?? tmdb.basicMatcher(target, known), failed = answers.includes(null);
-  const found = merge(answers.filter(Boolean)).filter(f => accepts(f, matcher)), why = await blocker;
+  const found = await sift(merge(answers.filter(Boolean)), matcher), why = await blocker;
   // Účet, s ktorým sa nič neprehrá, nie je výpadok: opakované hľadanie by dopadlo rovnako.
   if (why) return { streams: [], note: why };
-  const list = await detailed(choose(found, matcher), matcher);
+  const list = await detailed(await choose(found, matcher), matcher);
   return { failed, note: list.length ? null : failed ? `neodpovedal pri hľadaní „${shown}“` : `„${shown}“ sa nenašlo`,
            streams: list.map(f => ({ url: SCHEME + f.id, behaviorHints: { filename: f.name, videoSize: f.size }, known: { lang: f.lang ?? null, quality: f.quality ?? null, duration: f.duration ?? null, risk: f.risk ?? null } })) };
 }

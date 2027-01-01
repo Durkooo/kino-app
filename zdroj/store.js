@@ -1,4 +1,6 @@
 // Čo si web pamätá v tomto prehliadači. Nič z toho neopúšťa zariadenie, len sa použije pri otázkach na addony a TMDB.
+import { calm, timed } from './calm.js';
+
 const PREFIX = 'kino.';
 const listeners = new Set();
 /** Ohlási každú zmenu zoznamu, histórie, addonov alebo nastavení. */
@@ -26,18 +28,17 @@ export class Cache {
   get(id) { const e = this.all[id]; return e && Date.now() - e.t < this.age ? e.v : undefined; }
   set(id, v) {
     this.all[id] = { t: Date.now(), v };
-    // Zápis stoviek záznamov trvá aj desiatky milisekúnd, preto počká, kým sa chvíľu nič nezisťuje.
+    // Zápis stoviek záznamov trvá aj desiatky milisekúnd, preto počká, kým sa chvíľu nič nezisťuje a nikto sa nehýbe.
     clearTimeout(this.timer);
     this.since ??= Date.now();
-    this.timer = setTimeout(() => this.save(), Date.now() - this.since > 30_000 ? 0 : 3000);
+    this.timer = setTimeout(() => calm(1500).then(() => unsaved.has(this) && this.save()), Date.now() - this.since > 30_000 ? 0 : 3000);
     unsaved.add(this);
   }
   save() {
     clearTimeout(this.timer);
     this.timer = this.since = null;
     unsaved.delete(this);
-    const kept = Object.entries(this.all).sort((a, b) => b[1].t - a[1].t).slice(0, this.limit);
-    write(this.key, Object.fromEntries(kept));
+    timed('zápis do pamäte', () => write(this.key, Object.fromEntries(Object.entries(this.all).sort((a, b) => b[1].t - a[1].t).slice(0, this.limit))));
   }
 }
 const unsaved = new Set(), saveAll = () => { for (const c of [...unsaved]) c.save(); };

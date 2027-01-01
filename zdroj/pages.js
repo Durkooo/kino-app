@@ -1,5 +1,5 @@
 // Hľadanie, Môj zoznam, návrhy, ľudia, celé katalógy, nastavenia a prenos z iPhonu.
-import { h, btn, round, icon, shelf, scroller, posterCard, personCard, define, go, back, spinner, toast, ask, once, home, isApp, field, write, focus, pace, feeder } from './ui.js';
+import { h, btn, round, icon, shelf, scroller, posterCard, personCard, define, go, back, spinner, toast, ask, once, home, isApp, field, write, focus, pace, stalls, feeder, shelfOf } from './ui.js';
 import * as store from './store.js';
 import * as addons from './addons.js';
 import * as tmdb from './tmdb.js';
@@ -44,16 +44,24 @@ define('search', (el, _, screen) => {
     asked = q;
     if (!q) { recent(); return; }
     out.replaceChildren(spinner('Hľadám…'));
-    let failed = null, isOver = false, isGuess = false, metas = [], found = { titles: [], people: [], peopleFirst: false };
+    let failed = null, isOver = false, isGuess = false, metas = [], found = { titles: [], people: [], peopleFirst: false }, drawn = '', films = null;
     const cats = addons.searchCatalogs(), draw = () => {
       if (asked !== q) return;
-      const titles = tmdb.mergeSearch(found.titles, metas).slice(0, 60), people = found.people.length > 0 && [heading('Herci a tvorcovia'), shelf(found.people.map(p => personCard(p, () => { store.rememberSearch(q); go('person', { person: p }); })))];
-      const films = titles.length > 0 && [heading('Filmy a seriály'), h('div.grid', {}, titles.map(t => posterCard(t, { onopen: () => { store.rememberSearch(q); open(t); } })))];
+      const titles = tmdb.mergeSearch(found.titles, metas).slice(0, 60), list = titles.map(t => t.id ?? `${t.type}${t.tmdb}`).join(), people = found.people.length > 0 && [heading('Herci a tvorcovia'), shelf(found.people.map(p => personCard(p, () => { store.rememberSearch(q); go('person', { person: p }); })))];
       const wait = !isOver;
       // Kým sa hľadá, čo mal znamenať preklep, náhodné výsledky by len zavádzali.
       if (wait && !failed && mayBeWrong()) { out.replaceChildren(...[...(people || []), spinner('Hľadám…')]); return; }
+      // Ďalší katalóg často nepridá nič nové, vtedy plagáty ostanú, ako sú.
+      if (list !== drawn) {
+        const grid = h('div.grid');
+        drawn = list;
+        films = titles.length > 0 && [heading('Filmy a seriály'), grid];
+        feeder(grid, t => posterCard(t, { onopen: () => { store.rememberSearch(q); open(t); } }), { first: 14 })(titles);
+      }
+      const chosen = document.activeElement;
       out.replaceChildren(...[isGuess && films && h('p.dim', { style: 'margin-top:.4rem' }, 'Presne taký názov sa nenašiel. Toto sú najpodobnejšie.'), found.peopleFirst ? people : films, found.peopleFirst ? films : people, wait && spinner('Hľadám…'),
         !wait && !films && !people && h('p', { style: 'margin-top:.4rem' }, failed ? errorText(failed) : 'Nič sa nenašlo.')].flat().filter(Boolean));
+      if (out.contains(chosen)) chosen.focus({ preventScroll: true });
     };
     // Meno človeka nie je preklep v názve filmu.
     const mayBeWrong = () => !!store.tmdbKey() && !found.peopleFirst && spelling.isNeeded(q, found.titles);
@@ -108,7 +116,7 @@ define('suggestions', el => {
         await mine;
         const items = (list ?? []).filter(s => !used.has(tmdb.keyOf(s)) && !store.isWatched(tmdb.imdbOf(s) ?? '')).slice(0, 15);
         items.forEach(s => used.add(tmdb.keyOf(s)));
-        box.replaceChildren(items.length ? shelf(items.map(poster)) : h('p.dim', {}, list ? 'K tomuto titulu zatiaľ nie je čo navrhnúť.' : 'Návrhy sa nepodarilo načítať.'));
+        box.replaceChildren(items.length ? shelfOf(items, poster) : h('p.dim', {}, list ? 'K tomuto titulu zatiaľ nie je čo navrhnúť.' : 'Návrhy sa nepodarilo načítať.'));
       }));
       // Riadok nižšie, ktorý ešte nikto nevidel, nesmie zdržať ten, ktorý už na obrazovke je.
       before = Promise.race([before, new Promise(r => setTimeout(r, 4000))]);
@@ -124,30 +132,29 @@ define('suggestions', el => {
 define('person', (el, { person }) => {
   const { body } = page(el, person.name);
   body.append(spinner('Načítavam filmy…'));
-  tmdb.person(person.id).then(list => body.replaceChildren(list.length ? h('div.grid', {}, list.slice(0, 90).map(poster)) : h('p', {}, 'TMDB nemá k tomuto menu žiadne filmy.')),
+  tmdb.person(person.id).then(list => { const grid = h('div.grid'); body.replaceChildren(list.length ? grid : h('p', {}, 'TMDB nemá k tomuto menu žiadne filmy.')); feeder(grid, poster, { first: 14 })(list.slice(0, 90)); },
     e => body.replaceChildren(h('p', {}, errorText(e))));
 });
 
 define('catalog', (el, { id, title }) => {
   const { body, scroll } = page(el, title), c = addons.homeCatalogs().find(x => x.id === id);
   if (!c) { body.append(h('p', {}, 'Tento katalóg už nie je medzi addonmi.')); return; }
-  const grid = h('div.grid'), end = h('div', {}, spinner('Načítavam…')), seen = new Set();
+  const grid = h('div.grid'), end = h('div', {}, spinner('Načítavam…')), seen = new Set(), feed = feeder(grid, poster, { first: 14, done: () => over || check() });
   let skip = 0, busy = false, over = false, empty = 0;
   body.append(grid, end);
   const canPage = (c.cat.extra ?? []).some(e => e.name === 'skip') || (c.cat.extraSupported ?? []).includes('skip');
   async function more() {
-    if (busy || over) return;
+    if (busy || over || feed.isBusy()) return;
     busy = true;
     const r = await addons.catalogPage(c.addon, c.cat, { skip }).catch(() => null);
     busy = false;
     if (!r) { end.replaceChildren(h('p', {}, 'Nepodarilo sa načítať. '), btn('Skúsiť znova', 'again', () => { end.replaceChildren(spinner('Načítavam…')); more(); })); return; }
     const fresh = r.items.filter(m => !seen.has(m.id) && seen.add(m.id));
-    grid.append(...tmdb.wanted(fresh.map(tmdb.fromMeta)).map(poster));
     empty = fresh.length ? 0 : empty + 1;
     skip = addons.nextSkip(skip, r.count);
     over = !canPage || !r.count || empty > 1;
     if (over) end.replaceChildren(seen.size ? '' : h('p', {}, 'Tu teraz nič nie je.'));
-    else check();
+    feed(tmdb.wanted(fresh.map(tmdb.fromMeta)));
   }
   const check = () => { if (scroll.scrollTop + scroll.clientHeight * 2.2 > scroll.scrollHeight) more(); };
   scroll.addEventListener('scroll', check, { passive: true });
@@ -335,7 +342,7 @@ define('report', el => {
   const speeds = Object.entries(store.speed()?.sources ?? {}).map(([n, v]) => `${n} ${speed.format(v)}`);
   const facts = [[`Kino ${version}`, isApp() ? 'appka' : 'prehliadač', tizen, chrome, `${screen.width}×${screen.height}`], [day(Date.now()), ...speeds],
     ['Účty: ' + builtin.ALL.map(s => `${builtin.nameOf(s)} ${!s.account.isReady ? 'neprihlásený' : store.plans()[s.KEY]?.isPaid === false ? 'bez predplatného' : 'prihlásený'}`).join(', ')],
-    ['Addony: ' + (store.addons().map(a => `${a.manifest.name} ${a.manifest.version ?? ''}`.trim()).join(', ') || 'žiadne')], [`TMDB kľúč: ${store.tmdbKey() ? 'áno' : 'nie'}`], [isApp() && `Verzia ${update.label()}`, isApp() && update.waiting() && 'novšia čaká', isApp() && update.lastState()], [pace.size && 'Plynulosť: ' + [...pace].map(([name, [n, all, slow, worst]]) => `${SCREENS[name] ?? name} ${n}× ${Math.round(slow / Math.max(all, 1) * 100)} % pomalých, najdlhšia ${worst} ms`).join(', ')]].map(x => clean(x.filter(Boolean).join(' · ')));
+    ['Addony: ' + (store.addons().map(a => `${a.manifest.name} ${a.manifest.version ?? ''}`.trim()).join(', ') || 'žiadne')], [`TMDB kľúč: ${store.tmdbKey() ? 'áno' : 'nie'}`], [isApp() && `Verzia ${update.label()}`, isApp() && update.waiting() && 'novšia čaká', isApp() && update.lastState()], [stalls.size && 'Najdlhšie práce: ' + [...stalls].sort((a, b) => b[1][1] - a[1][1]).slice(0, 6).map(([name, [n, worst]]) => { const [on, what] = name.split('|'); return `${SCREENS[on] ?? on} ${what} ${worst} ms${n > 1 ? ` (${n}×)` : ''}`; }).join(', ')], [pace.size && 'Plynulosť: ' + [...pace].map(([name, [n, all, slow, worst]]) => `${SCREENS[name] ?? name} ${n}× ${Math.round(slow / Math.max(all, 1) * 100)} % pomalých, najdlhšia ${worst} ms`).join(', ')]].map(x => clean(x.filter(Boolean).join(' · ')));
   // Každý film sa dá označiť, aby sa šípkami dalo prejsť až na koniec.
   const block = (title, rows) => h('div.block', { tabIndex: 0 }, title && h('b', {}, title), rows.map(r => h('p', {}, r)));
   const films = log.films().slice().reverse();
