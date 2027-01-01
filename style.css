@@ -268,5 +268,7 @@ body:has(.player) .toast { bottom: auto; top: 1.5rem; }
 /* Televízory a projektory: bez efektov, ktoré by sa pri pohybe šípkami kreslili v každej snímke. */
 .light .stage, .light .stage img { transition: none; }
 .light .rows { -webkit-mask-image: none; }
-.light .card { transition: transform .12s; }
+.light .card, .light .btn, .light .round, .light .chip { transition: none; }
+.light .rows > div { will-change: transform; transition-duration: .22s; }
+.light .track { will-change: scroll-position; }
 .light .row.far { visibility: hidden; }

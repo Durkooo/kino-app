@@ -95,6 +95,31 @@ const screens = {}, stack = [];
 const app = () => document.getElementById('app');
 /** Slabé zariadenie, kde efekty ustúpia plynulosti. */
 export const isLight = () => document.body.classList.contains('light');
+let lastMove = -Infinity;
+const REST = 300;
+/** Na slabom zariadení počká, kým sa šípkami prestane hýbať. Inde nečaká. */
+export const calm = () => new Promise(done => {
+  const look = () => { const left = isLight() ? lastMove + REST - performance.now() : 0; if (left > 0) setTimeout(look, left + 5); else done(); };
+  look();
+});
+/** Ako plynulo sa obrazovky hýbu, do správy o chybe: obrazovka → [stlačenia, snímky, pomalé snímky, najdlhšia v ms]. */
+export const pace = new Map();
+let isMeasured = false;
+function measure() {
+  if (!isLight() || isMeasured) return;
+  isMeasured = true;
+  const name = current()?.name ?? '', s = pace.get(name) ?? [0, 0, 0, 0], begin = performance.now();
+  pace.set(name, s);
+  s[0]++;
+  let before = begin;
+  const frame = () => {
+    const now = performance.now(), took = now - before;
+    before = now;
+    s[1]++; if (took > 50) s[2]++; s[3] = Math.max(s[3], Math.round(took));
+    if (now - begin < 400) requestAnimationFrame(frame); else isMeasured = false;
+  };
+  requestAnimationFrame(frame);
+}
 /** Nainštalovaná appka v televízore alebo projektore, nie stránka v prehliadači. */
 export const isApp = () => document.body.classList.contains('app');
 export const define = (name, make) => { screens[name] = make; };
@@ -228,6 +253,40 @@ export function scroller(screen, ...children) {
   return box;
 }
 
+/**
+ * Pridáva do box prvky pre položky v ich poradí. Na slabom zariadení hneď len prvé a ostatné po dvoch medzi snímkami,
+ * lebo celý pás naraz by obrazovku na chvíľu zastavil. done() sa zavolá, až keď sú pridané všetky.
+ */
+export function feeder(box, make, { first = 4, done = () => {} } = {}) {
+  const queue = [];
+  let isBusy = false, count = 0;
+  async function pump() {
+    isBusy = true;
+    while (queue.length) {
+      await new Promise(r => setTimeout(r, 40));
+      if (!box.isConnected) break;
+      box.append(...queue.splice(0, 2).map(make));
+    }
+    isBusy = false;
+    done();
+  }
+  const feed = items => {
+    const now = isLight() ? isBusy ? 0 : Math.max(0, first - count) : items.length;
+    count += now;
+    box.append(...items.slice(0, now).map(make));
+    queue.push(...items.slice(now));
+    if (!queue.length) done(); else if (!isBusy) pump();
+  };
+  feed.isBusy = () => isBusy;
+  return feed;
+}
+/** Pás s kartami, ktoré na slabom zariadení pribúdajú postupne. */
+export function shelfOf(items, make) {
+  const el = shelf([]);
+  feeder(el.track, make, { done: el.update })(items);
+  return el;
+}
+
 /** Vodorovný pás so šípkami na okrajoch. more() sa zavolá, keď sa blíži koniec. */
 export function shelf(children, { more, cls = '' } = {}) {
   const track = h('div.track', {}, ...children);
@@ -285,7 +344,14 @@ function ensureFocus() {
     || el === s.el && s.first?.() || all.find(x => x.matches('.main, .card button, .line, .field, .opt')) || all[0];
   if (b) focus(b);
 }
-new MutationObserver(ensureFocus).observe(document.documentElement, { childList: true, subtree: true });
+let isEnsuring = false;
+new MutationObserver(() => {
+  if (!isLight()) { ensureFocus(); return; }
+  // Zisťovať výber po každej zmene by znamenalo prepočítať obrazovku viackrát za snímku.
+  if (isEnsuring) return;
+  isEnsuring = true;
+  requestAnimationFrame(() => { isEnsuring = false; ensureFocus(); });
+}).observe(document.documentElement, { childList: true, subtree: true });
 
 const keyDirs = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 /** Presunie výber na najbližší prvok daným smerom. Vráti false, keď tam žiadny nie je. */
@@ -320,6 +386,13 @@ function slide(box, isAcross, el, edge) {
 function glide(box, isAcross, to) {
   const key = isAcross ? 'scrollLeft' : 'scrollTop', isRunning = box.goal != null;
   box.goal = Math.min(to, isAcross ? box.scrollWidth - box.clientWidth : box.scrollHeight - box.clientHeight);
+  if (isLight()) {
+    // Posúva grafika, nie Kino po snímkach. Pri držaní šípky sa ide rovno na miesto, aby výber neušiel z obrazovky.
+    if (isRunning || Math.abs(box[key] - box.goal) >= 1) box.scrollTo({ [isAcross ? 'left' : 'top']: box.goal, behavior: isRunning ? 'instant' : 'smooth' });
+    clearTimeout(box.rest);
+    box.rest = setTimeout(() => { box.goal = null; }, 380);
+    return;
+  }
   if (isRunning) return;
   let at = box[key], before = performance.now();
   const step = now => {
@@ -373,6 +446,8 @@ addEventListener('keydown', e => {
   const d = keyDirs[e.key];
   if (!d || typing && !d[1]) return;
   e.preventDefault();
+  lastMove = performance.now();
+  measure();
   if (!isKeys) { setKeys(true); return; }
   const box = root();
   if (box === current()?.el && focused(box) && current().onmove?.(d)) return;
@@ -426,7 +501,7 @@ export function wideCard(t, { onopen, onover, progress, tools = [], label }) {
   };
   draw();
   // Titul z histórie alebo z addonu obrázok na šírku nemá, kým sa nezistí.
-  if (!t.wide && !tmdb.knownInfo(t)?.wide) once(el, () => tmdb.info(t).then(i => { if (i?.wide && el.isConnected) draw(); }));
+  if (!t.wide && !tmdb.knownInfo(t)?.wide) once(el, async () => { await calm(); const i = await tmdb.info(t); if (!i?.wide) return; await calm(); if (el.isConnected) draw(); });
   el.append(b);
   if (tools.length) el.append(h('div.tools', {}, tools.map(([name, label, f]) => round(name, label, f))));
   if (onover) hover(el, onover);

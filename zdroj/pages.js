@@ -1,5 +1,5 @@
 // Hľadanie, Môj zoznam, návrhy, ľudia, celé katalógy, nastavenia a prenos z iPhonu.
-import { h, btn, round, icon, shelf, scroller, posterCard, personCard, define, go, back, spinner, toast, ask, once, home, isApp, field, write, focus } from './ui.js';
+import { h, btn, round, icon, shelf, scroller, posterCard, personCard, define, go, back, spinner, toast, ask, once, home, isApp, field, write, focus, pace, feeder } from './ui.js';
 import * as store from './store.js';
 import * as addons from './addons.js';
 import * as tmdb from './tmdb.js';
@@ -161,7 +161,7 @@ define('theme', (el, { id }, screen) => {
   if (!t) { body.append(h('p', {}, 'Tento výber už v Kine nie je.')); return; }
   const count = h('p.dim', { style: 'margin-bottom:.3rem' }), grid = h('div.grid');
   body.append(count, grid);
-  const draw = () => { count.textContent = themes.caption(t); grid.replaceChildren(...t.films.map((f, i) => posterCard(f, { fromTMDB: true, onopen: () => open(f), note: t.isOrdered ? `${i + 1}. film · ${f.year}` : String(f.year) }))); };
+  const draw = () => { count.textContent = themes.caption(t); grid.replaceChildren(); feeder(grid, ([f, i]) => posterCard(f, { fromTMDB: true, onopen: () => open(f), note: t.isOrdered ? `${i + 1}. film · ${f.year}` : String(f.year) }), { first: 14 })(t.films.map((f, i) => [f, i])); };
   screen.cleanup(store.onChange(w => ['progress', 'list', 'all'].includes(w) && draw()));
   draw();
 });
@@ -327,6 +327,7 @@ define('lists', (el, _, screen) => {
 
 // MARK: Správa o chybe
 
+const SCREENS = { home: 'Domov', detail: 'film', theme: 'výber', topic: 'téma', catalog: 'zoznam', search: 'hľadanie', saved: 'Môj zoznam', suggestions: 'návrhy', settings: 'nastavenia', player: 'prehrávač', person: 'osoba' };
 define('report', el => {
   const { body } = page(el, 'Správa o chybe'), two = n => String(n).padStart(2, '0');
   const day = t => { const d = new Date(t); return `${d.getDate()}. ${d.getMonth() + 1}. ${d.getHours()}:${two(d.getMinutes())}`; }, time = t => { const d = new Date(t); return `${d.getHours()}:${two(d.getMinutes())}:${two(d.getSeconds())}`; };
@@ -334,7 +335,7 @@ define('report', el => {
   const speeds = Object.entries(store.speed()?.sources ?? {}).map(([n, v]) => `${n} ${speed.format(v)}`);
   const facts = [[`Kino ${version}`, isApp() ? 'appka' : 'prehliadač', tizen, chrome, `${screen.width}×${screen.height}`], [day(Date.now()), ...speeds],
     ['Účty: ' + builtin.ALL.map(s => `${builtin.nameOf(s)} ${!s.account.isReady ? 'neprihlásený' : store.plans()[s.KEY]?.isPaid === false ? 'bez predplatného' : 'prihlásený'}`).join(', ')],
-    ['Addony: ' + (store.addons().map(a => `${a.manifest.name} ${a.manifest.version ?? ''}`.trim()).join(', ') || 'žiadne')], [`TMDB kľúč: ${store.tmdbKey() ? 'áno' : 'nie'}`], [isApp() && `Verzia ${update.label()}`, isApp() && update.waiting() && 'novšia čaká', isApp() && update.lastState()]].map(x => clean(x.filter(Boolean).join(' · ')));
+    ['Addony: ' + (store.addons().map(a => `${a.manifest.name} ${a.manifest.version ?? ''}`.trim()).join(', ') || 'žiadne')], [`TMDB kľúč: ${store.tmdbKey() ? 'áno' : 'nie'}`], [isApp() && `Verzia ${update.label()}`, isApp() && update.waiting() && 'novšia čaká', isApp() && update.lastState()], [pace.size && 'Plynulosť: ' + [...pace].map(([name, [n, all, slow, worst]]) => `${SCREENS[name] ?? name} ${n}× ${Math.round(slow / Math.max(all, 1) * 100)} % pomalých, najdlhšia ${worst} ms`).join(', ')]].map(x => clean(x.filter(Boolean).join(' · ')));
   // Každý film sa dá označiť, aby sa šípkami dalo prejsť až na koniec.
   const block = (title, rows) => h('div.block', { tabIndex: 0 }, title && h('b', {}, title), rows.map(r => h('p', {}, r)));
   const films = log.films().slice().reverse();
