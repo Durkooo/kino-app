@@ -41,6 +41,7 @@ struct PhoneHome: View {
     @State private var picksGenre = false
     @State private var showsCatalogs = false
     @State private var showsThemes = false
+    @State private var showsTopics = false
     @State private var picksTime = false
     @State private var plan: PlanNotice?
 
@@ -73,6 +74,7 @@ struct PhoneHome: View {
         }
         .navigationDestination(isPresented: $showsCatalogs) { PhoneCatalogs() }
         .navigationDestination(isPresented: $showsThemes) { ThemesView(themes: content.themes) }
+        .navigationDestination(isPresented: $showsTopics) { TopicsView() }
         .untilDialog(isPresented: $picksTime, keepsList: true)
         .alert(plan?.title ?? "", isPresented: Binding(get: { plan != nil }, set: { if !$0 { plan = nil } }), presenting: plan) { p in
             Button("Rozumiem") { withAnimation { addons.markRead(p) } }
@@ -131,6 +133,8 @@ struct PhoneHome: View {
                                 Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
                             }
                         }
+                        Button("Témy") { showsTopics = true }
+                        Button("Slovenské a české") { actions.openTopic(.local) }
                     }
                     Button("Výbery") { showsThemes = true }
                     if tmdb.hasCredential { Button(UntilDialog.label(nil)) { picksTime = true } }

@@ -18,7 +18,11 @@ final class StageStore {
     private struct Saved: Codable {
         var at: Date
         var info: StageInfo
+        /// Starší záznam nemá vek ani hodnotenie z IMDb: ukáže sa, no hneď sa aj obnoví.
+        var version: Int?
     }
+
+    private static let version = 2
 
     /// Hodnotenie ani počet sérií sa za ten čas veľmi nezmení.
     static let validity: Double = 7 * 86_400
@@ -29,6 +33,8 @@ final class StageStore {
     private var running: [String: Task<Void, Never>] = [:]
     /// Údaje z addonu, keď ich nemá TMDB. Nabudúce sa skúsi znova.
     private var fromAddon = Set<String>()
+    /// Na hodnotenie z IMDb sa už od spustenia appky pýtalo.
+    private var rated = Set<String>()
     private var isSaving = false
     private let file: URL?
 
@@ -54,7 +60,7 @@ final class StageStore {
     /// Doplní údaje, ktoré zoznam nemal. Čo je čerstvé, sa znova nesťahuje a na rozbehnutú otázku sa len počká.
     func load(_ t: StageTitle, addons: AddonStore, credential: String, now: Date = Date()) async {
         let id = t.id
-        if let s = saved[id], now.timeIntervalSince(s.at) < Self.validity { return }
+        if let s = saved[id], s.version == Self.version, now.timeIntervalSince(s.at) < Self.validity { return rate(t) }
         if credential.isEmpty && fromAddon.contains(id) { return }
         if let task = running[id] { return await task.value }
         let task = Task { await fetch(t, addons: addons, credential: credential, now: now) }
@@ -65,12 +71,33 @@ final class StageStore {
 
     private func fetch(_ t: StageTitle, addons: AddonStore, credential: String, now: Date) async {
         if let info = await fromTMDB(t, addons: addons, credential: credential) {
+            var info = info
+            // Hodnotenie, ktoré už je na obrazovke, nesmie kým príde nové zmiznúť.
+            info.imdbRating = entry(t).loaded?.imdbRating
             entry(t).loaded = info
-            saved[t.id] = Saved(at: now, info: info)
+            saved[t.id] = Saved(at: now, info: info, version: Self.version)
             save()
+            rate(t, again: true)
         } else if entry(t).loaded == nil, let item = t.item, let m = await addons.meta(type: item.type, id: item.id) {
             entry(t).loaded = StageInfo(m)
             fromAddon.insert(t.id)
+        }
+    }
+
+    /// Hodnotenie z IMDb má Cinemeta. Obrázok ani ostatné údaje naň nečakajú.
+    private func rate(_ t: StageTitle, again: Bool = false) {
+        let id = t.id, isMovie = t.isMovie
+        guard let imdb = saved[id]?.info.imdb, again || saved[id]?.info.imdbRating == nil, rated.insert(id).inserted else { return }
+        Task {
+            guard let found = await Cinemeta.rating(imdb, isMovie: isMovie) else {
+                // Bez internetu sa to skúsi nabudúce.
+                rated.remove(id)
+                return
+            }
+            guard let found, saved[id] != nil else { return }
+            entry(t).loaded?.imdbRating = found
+            saved[id]?.info.imdbRating = found
+            save()
         }
     }
 

@@ -23,9 +23,10 @@ struct HomeActions {
     /// Len pri tituloch, ktoré sa odstrániť dajú.
     let remove: (StageItem) -> Void
     let openCatalog: (CatalogRow) -> Void
+    let openTopic: (FilmTopic) -> Void
 }
 
-/// Hodnotenie, rok, dĺžka a žánre v jednom riadku.
+/// Hodnotenie, rok, dĺžka, žánre a vek v jednom riadku. Keď sa nezmestia, hodnotenia a vek sú nad ostatným.
 struct StageMeta: View {
     let info: StageInfo
     let isMovie: Bool
@@ -38,22 +39,57 @@ struct StageMeta: View {
 
     var body: some View {
         let line = info.line(isMovie: isMovie, years: years, chosen: chosen, limit: genres)
-        HStack(spacing: size * 0.4) {
-            if let rating = info.ratingText {
-                Image(systemName: "star.fill")
-                    .font(.system(size: size * 0.86))
-                    .foregroundStyle(Color.star)
-                    .accessibilityHidden(true)
-                Text(rating)
-                    .padding(.trailing, size * 0.45)
-                    .accessibilityLabel("Hodnotenie \(rating)")
+        let extras = info.ratingText != nil || info.imdbText != nil || info.age != nil
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: size * 0.85) {
+                ratings
+                if !line.isEmpty { Text(line) }
+                age
             }
-            Text(line)
+            VStack(alignment: .leading, spacing: size * 0.4) {
+                if extras {
+                    HStack(spacing: size * 0.85) {
+                        ratings
+                        age
+                    }
+                }
+                Text(line)
+            }
         }
         .font(.system(size: size, weight: weight))
         .lineLimit(1)
         .minimumScaleFactor(0.75)
         .foregroundStyle(.white)
+    }
+
+    @ViewBuilder private var ratings: some View {
+        if let rating = info.ratingText {
+            HStack(spacing: size * 0.4) {
+                Image(systemName: "star.fill").font(.system(size: size * 0.86)).foregroundStyle(Color.star)
+                Text(rating)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Hodnotenie \(rating)")
+        }
+        if let rating = info.imdbText {
+            HStack(spacing: size * 0.35) {
+                Text("IMDb").font(.system(size: size * 0.86, weight: .heavy)).foregroundStyle(Color.star)
+                Text(rating)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Hodnotenie IMDb \(rating)")
+        }
+    }
+
+    @ViewBuilder private var age: some View {
+        if let years = info.age {
+            Text(AgeLimit.label(years))
+                .font(.system(size: size * 0.82, weight: .bold))
+                .padding(.horizontal, size * 0.36)
+                .padding(.vertical, size * 0.1)
+                .overlay { RoundedRectangle(cornerRadius: size * 0.28).strokeBorder(Color.white.opacity(0.62), lineWidth: max(1, size / 18)) }
+                .accessibilityLabel(AgeLimit.spoken(years))
+        }
     }
 }
 

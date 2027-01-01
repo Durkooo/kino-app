@@ -23,11 +23,13 @@ struct HomeView: View {
     @EnvironmentObject private var episodes: NewEpisodesModel
     @EnvironmentObject private var dubbing: DubbingWatch
     @EnvironmentObject private var addons: AddonStore
-    @Environment(WatchlistManager.self) private var watchlist
     @Environment(\.scenePhase) private var phase
     @State private var opened: DetailRequest?
     @State private var resume: PlaybackTarget?
     @State private var openedCatalog: CatalogRow?
+    @State private var openedTopic: FilmTopic?
+    /// Slovenské a české filmy.
+    @StateObject private var local = DiscoverModel(topic: .local)
     @State private var resolving = false
     @State private var notFound = false
 
@@ -43,7 +45,9 @@ struct HomeView: View {
                 .navigationDestination(item: $opened) { DetailView(item: $0.item, part: $0.part, playsAtOnce: $0.plays) }
                 .navigationDestination(item: $resume) { StreamsView(target: $0, autoplay: true) }
                 .navigationDestination(item: $openedCatalog) { CatalogListView(row: $0) }
-                .onChange(of: HiddenKey(shows: addons.layout.showsWatched, index: watchlist.index, known: watchlist.revision), initial: true) { _, key in hideWatched(key.shows) }
+                .navigationDestination(item: $openedTopic) { t in TopicView(t, model: t == .local ? local : DiscoverModel(topic: t)) }
+                .hidesWatched(in: model)
+                .hidesWatched(in: local)
                 .onChange(of: phase) { _, now in if now == .active { Task { await model.refreshUntil() } } }
                 .task(id: tmdb.credential) { load() }
                 .refreshesDubbing()
@@ -51,20 +55,12 @@ struct HomeView: View {
         }
     }
 
-    private struct HiddenKey: Equatable {
-        let shows: Bool, index: TitleIndex, known: Int
-    }
-
-    private func hideWatched(_ shows: Bool) {
-        let marks = watchlist
-        model.setHidden(shows ? nil : { marks.marks(for: PosterTitle($0, isMovie: true)).isWatched })
-    }
-
     @ViewBuilder private var screen: some View {
-        let actions = HomeActions(play: { open($0, plays: true) }, open: { open($0, plays: false) }, remove: remove, openCatalog: { openedCatalog = $0 })
+        let actions = HomeActions(play: { open($0, plays: true) }, open: { open($0, plays: false) }, remove: remove, openCatalog: { openedCatalog = $0 },
+                                  openTopic: { openedTopic = $0 })
         #if os(tvOS)
-        TVHome(content: content, actions: actions)
-            .reportsCover(opened != nil || resume != nil || openedCatalog != nil)
+        TVHome(content: content, actions: actions, local: local)
+            .reportsCover(opened != nil || resume != nil || openedCatalog != nil || openedTopic != nil)
         #else
         PhoneHome(content: content, actions: actions)
             // Nadpis nevidno, je len pri tlačidle späť na ďalšej obrazovke.
@@ -112,6 +108,8 @@ struct HomeView: View {
             opened = DetailRequest(item: m, plays: plays)
         case .theme(let t):
             openedCatalog = t.theme.row
+        case .topic(let t):
+            openedTopic = t
         case .film(let t, let isMovie):
             guard !resolving else { return }
             resolving = true
@@ -129,7 +127,7 @@ struct HomeView: View {
             case .resume(let r): library.dismissFromContinue(metaId: r.target.metaId)
             case .episode(let e): episodes.hide(e)
             case .dubbed(let f): dubbing.hide(f.id)
-            case .film, .addon, .theme: break
+            case .film, .addon, .theme, .topic: break
             }
         }
     }

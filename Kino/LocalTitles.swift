@@ -30,9 +30,11 @@ struct LocalTitle: Hashable {
     /// Pôvodný jazyk, napr. „en“.
     var language: String?
     var imdb: String?
+    /// Od koľkých rokov; 0 = pre všetkých.
+    var age: Int?
 }
 
-/// `movie|tv/{id}?append_to_response=translations,alternative_titles,images,external_ids`
+/// `movie|tv/{id}?append_to_response=translations,alternative_titles,images,external_ids` a vekové hranice
 struct TMDBTitleDetail: Decodable {
     struct Alternatives: Decodable {
         struct Entry: Decodable {
@@ -79,9 +81,14 @@ struct TMDBTitleDetail: Decodable {
     let alternativeTitles: Alternatives?
     let images: Images?
     let externalIds: TMDBExternalIDs?
+    /// Film má `release_dates`, seriál `content_ratings`.
+    let releaseDates: Lossy<TMDBReleaseDates>?
+    let contentRatings: Lossy<TMDBContentRatings>?
 
     enum CodingKeys: String, CodingKey {
         case translations, runtime, genres, images
+        case releaseDates = "release_dates"
+        case contentRatings = "content_ratings"
         case voteCount = "vote_count"
         case voteAverage = "vote_average"
         case numberOfSeasons = "number_of_seasons"
@@ -157,6 +164,7 @@ extension LocalTitle {
         portrait = TMDBTitleDetail.Images.best(detail?.images?.posters, minWidth: 780)
         language = item.originalLanguage
         imdb = detail?.externalIds?.imdbId.flatMap { $0.hasPrefix("tt") ? $0 : nil }
+        age = (detail?.releaseDates?.value?.certifications ?? detail?.contentRatings?.value?.certifications).flatMap(AgeLimit.best)
     }
 }
 
@@ -180,7 +188,7 @@ extension TMDBClient {
 
     private static func titlePage(_ id: Int, isMovie: Bool, credential: String) async -> TMDBTitlePage? {
         try? await get(TMDBTitlePage.self, path: "\(isMovie ? "movie" : "tv")/\(id)",
-                       query: ["append_to_response": "translations,alternative_titles,images,external_ids",
+                       query: ["append_to_response": "translations,alternative_titles,images,external_ids," + (isMovie ? "release_dates" : "content_ratings"),
                                // Len obrázky bez nápisov.
                                "include_image_language": "null"], credential: credential)
     }

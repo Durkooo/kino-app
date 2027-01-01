@@ -43,7 +43,7 @@ struct ThemesView: View {
                         .accessibilityAddTraits(.isHeader)
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 10)], spacing: 10) {
                         ForEach(themes.filter { $0.theme.group == g }) { t in
-                            Button { opened = t.theme.row } label: { ThemeTile(item: t) }
+                            Button { opened = t.theme.row } label: { ThemeTile(cover: t.cover, title: t.theme.title, caption: [t.theme.note, t.caption].compactMap { $0 }.joined(separator: " · ")) }
                                 .buttonStyle(.plain)
                         }
                     }
@@ -57,14 +57,18 @@ struct ThemesView: View {
     }
 }
 
-private struct ThemeTile: View {
-    let item: ThemeItem
+/// Dlaždica výberu alebo témy.
+struct ThemeTile: View {
+    /// Film, ktorého obrázok na nej je.
+    let cover: MetaItem
+    let title: String
+    let caption: String?
 
     private static let height: CGFloat = 112
 
     var body: some View {
         GeometryReader { geo in
-            CardPicture(title: StageTitle(item.cover), size: CGSize(width: geo.size.width, height: Self.height), name: nil)
+            CardPicture(title: StageTitle(cover), size: CGSize(width: geo.size.width, height: Self.height), name: nil)
         }
         .frame(height: Self.height)
         .overlay {
@@ -72,8 +76,8 @@ private struct ThemeTile: View {
         }
         .overlay(alignment: .bottomLeading) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.theme.title).font(.system(size: 17, weight: .bold)).lineLimit(2).minimumScaleFactor(0.8)
-                Text([item.theme.note, item.caption].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.white.opacity(0.8)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(title).font(.system(size: 17, weight: .bold)).lineLimit(2).minimumScaleFactor(0.8)
+                if let caption { Text(caption).font(.caption).foregroundStyle(.white.opacity(0.8)).lineLimit(1).minimumScaleFactor(0.8) }
             }
             .foregroundStyle(.white)
             .multilineTextAlignment(.leading)
@@ -83,7 +87,7 @@ private struct ThemeTile: View {
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .contentShape(RoundedRectangle(cornerRadius: 16))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(item.theme.fullTitle), \(item.caption)")
+        .accessibilityLabel([title, caption].compactMap { $0 }.joined(separator: ", "))
     }
 }
 #endif

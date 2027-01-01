@@ -4,8 +4,12 @@ import Foundation
 struct StageInfo: Codable, Hashable {
     var name: String?
     var year: Int?
-    /// 0 až 10
+    /// 0 až 10, z TMDB alebo z addonu
     var rating: Double?
+    /// 0 až 10, z IMDb
+    var imdbRating: Double?
+    /// Od koľkých rokov; 0 = pre všetkých.
+    var age: Int?
     /// V minútach.
     var runtime: Int?
     var seasons: Int?
@@ -24,7 +28,7 @@ struct StageInfo: Codable, Hashable {
 
     /// Chýbajúce údaje doplní z `o`.
     func filled(from o: StageInfo) -> StageInfo {
-        StageInfo(name: name ?? o.name, year: year ?? o.year, rating: rating ?? o.rating, runtime: runtime ?? o.runtime,
+        StageInfo(name: name ?? o.name, year: year ?? o.year, rating: rating ?? o.rating, imdbRating: imdbRating ?? o.imdbRating, age: age ?? o.age, runtime: runtime ?? o.runtime,
                   seasons: seasons ?? o.seasons, genres: genres.isEmpty ? o.genres : genres,
                   addonGenres: addonGenres.isEmpty ? o.addonGenres : addonGenres, overview: overview ?? o.overview,
                   wide: wide ?? o.wide, tall: tall ?? o.tall, poster: poster ?? o.poster, language: language ?? o.language,
@@ -41,6 +45,7 @@ struct StageInfo: Codable, Hashable {
     }
 
     var ratingText: String? { rating.map(Rating.text) }
+    var imdbText: String? { imdbRating.map(Rating.text) }
 
     /// „2 h 18 min“, „48 min“
     static func time(_ minutes: Int) -> String {
@@ -60,16 +65,18 @@ struct StageInfo: Codable, Hashable {
 
 extension StageInfo {
     init(_ t: LocalTitle) {
-        self.init(name: t.name, year: t.year, rating: t.rating, runtime: t.runtime, seasons: t.seasons, genres: t.genres,
+        self.init(name: t.name, year: t.year, rating: t.rating, age: t.age, runtime: t.runtime, seasons: t.seasons, genres: t.genres,
                   overview: t.overview, wide: t.backdrop, tall: t.portrait, language: t.language, imdb: t.imdb)
     }
 
     init(_ m: MetaItem) {
-        let known = Recommendations.names(id: m.id, name: m.name)
+        let known = Recommendations.names(id: m.id, name: m.name), isIMDb = m.id.hasPrefix("tt")
+        // Titul s IMDb ID má hodnotenie odtiaľ, Sosáč má vlastné.
+        let rating = Rating.value(m.imdbRating, isOwn: !isIMDb)
         self.init(name: known.names.first ?? m.name, year: known.year ?? m.releaseInfo.flatMap { Int($0.prefix(4)) },
-                  rating: Rating.value(m.imdbRating, isOwn: !m.id.hasPrefix("tt")), runtime: Self.minutes(m.runtime),
+                  rating: isIMDb ? nil : rating, imdbRating: isIMDb ? rating : nil, runtime: Self.minutes(m.runtime),
                   addonGenres: m.genres ?? [], overview: m.description.flatMap { $0.isEmpty ? nil : $0 }, wide: m.background,
-                  poster: m.poster, imdb: m.id.hasPrefix("tt") ? m.id : nil)
+                  poster: m.poster, imdb: isIMDb ? m.id : nil)
     }
 
     init(_ t: TMDBItem) {
@@ -139,6 +146,7 @@ enum StageItem: Identifiable, Hashable {
     case film(TMDBItem, isMovie: Bool)
     case addon(MetaItem)
     case theme(ThemeItem)
+    case topic(FilmTopic)
 
     var title: StageTitle {
         switch self {
@@ -148,6 +156,7 @@ enum StageItem: Identifiable, Hashable {
         case .film(let t, let isMovie): return StageTitle(t, isMovie: isMovie)
         case .addon(let m): return StageTitle(m)
         case .theme(let t): return StageTitle(t.cover)
+        case .topic(let t): return StageTitle(t.card)
         }
     }
 
@@ -159,6 +168,7 @@ enum StageItem: Identifiable, Hashable {
         case .film(let t, let isMovie): return "\(isMovie ? "movie" : "tv")-\(t.id)"
         case .addon(let m): return m.id
         case .theme(let t): return t.id
+        case .topic(let t): return "topic/" + t.id
         }
     }
 
@@ -174,7 +184,7 @@ enum StageItem: Identifiable, Hashable {
         case .episode(let e): return e.caption
         case .dubbed(let f): return f.caption
         case .theme(let t): return t.caption
-        case .film, .addon: return nil
+        case .film, .addon, .topic: return nil
         }
     }
 
@@ -187,6 +197,7 @@ enum StageItem: Identifiable, Hashable {
         case .film(_, let isMovie): return isMovie ? "Populárny film" : "Populárny seriál"
         case .addon: return "Z addonu"
         case .theme: return "Výber"
+        case .topic: return "Téma"
         }
     }
 
@@ -194,7 +205,7 @@ enum StageItem: Identifiable, Hashable {
     var isRemovable: Bool {
         switch self {
         case .resume, .episode, .dubbed: return true
-        case .film, .addon, .theme: return false
+        case .film, .addon, .theme, .topic: return false
         }
     }
 }

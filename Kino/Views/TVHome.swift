@@ -52,6 +52,8 @@ private struct TVRow: Identifiable {
     enum Kind { case cards, discover, note, loading }
 
     static let discover = "discover"
+    static let local = "local"
+    static let topics = "topics"
     static let themes = "themes"
 
     let id: String
@@ -69,6 +71,8 @@ private struct TVRow: Identifiable {
 struct TVHome: View {
     let content: HomeContent
     let actions: HomeActions
+    /// Slovenské a české filmy.
+    @ObservedObject var local: DiscoverModel
 
     private struct CatalogsKey: Equatable {
         let lists: [String], shown: Bool
@@ -103,7 +107,7 @@ struct TVHome: View {
             if isList {
                 list
             } else {
-                TVRows(rows: rows, stage: stage, actions: actions) { id in
+                TVRows(rows: rows, stage: stage, actions: actions, local: local) { id in
                     if id == TVRow.discover || !tmdb.hasCredential { wantsCatalogs = true }
                 }
             }
@@ -160,6 +164,8 @@ struct TVHome: View {
         if tmdb.hasCredential {
             let isMovie = model.isMovie
             rows.append(TVRow(id: TVRow.discover, kind: .discover, items: model.results.map { StageItem.film($0, isMovie: isMovie) }))
+            rows.append(TVRow(id: TVRow.local, kind: .discover, title: FilmTopic.local.title, items: local.results.map { StageItem.film($0, isMovie: true) }))
+            rows.append(TVRow(id: TVRow.topics, title: "Filmy podľa témy", items: FilmTopic.all.map(StageItem.topic)))
         } else {
             rows.append(TVRow(id: "key", kind: .note, title: "Na objavovanie treba TMDB kľúč.", note: "Zadaj ho v Nastaveniach, v sekcii TMDB."))
         }
@@ -267,8 +273,12 @@ private struct TVStageView: View {
             StageShade(tint: tint, edge: .top, stops: [(0, 0.86), (0.11, 0.78), (0.18, 0.68), (0.27, 0.34), (0.35, 0.09), (0.41, 0)])
             Group {
                 if case .theme(let t)? = item {
-                    TVThemeText(item: t)
+                    TVListText(title: t.theme.title, line: [t.theme.note, t.caption].compactMap { $0 }.joined(separator: "  ·  "), text: t.names)
                         .id(t.id)
+                        .transition(.opacity)
+                } else if case .topic(let t)? = item {
+                    TVListText(title: t.title, line: "Obľúbené, najlepšie hodnotené aj najnovšie filmy", text: t.text)
+                        .id(item?.id)
                         .transition(.opacity)
                 } else if let title {
                     TVStageText(title: title, chosen: chosen, lines: isList ? 2 : 3)
@@ -322,6 +332,7 @@ private struct TVStageView: View {
         case .film: return "Podržaním uložíte do zoznamu"
         case .addon: return "Podržaním otvoríte celý zoznam"
         case .theme(let t): return t.theme.isOrdered ? "Filmy sú v správnom poradí" : "Stlačením otvoríte celý výber"
+        case .topic: return "Stlačením otvoríte všetky filmy"
         }
     }
 }
@@ -350,15 +361,17 @@ private struct TVStageText: View {
     }
 }
 
-/// Tematický výber na veľkom obrázku.
-private struct TVThemeText: View {
-    let item: ThemeItem
+/// Tematický výber alebo téma na veľkom obrázku.
+private struct TVListText: View {
+    let title: String
+    let line: String
+    let text: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            StageName(name: item.theme.title, size: 105)
-            Text([item.theme.note, item.caption].compactMap { $0 }.joined(separator: "  ·  ")).font(.system(size: 28, weight: .semibold))
-            Text(item.names)
+            StageName(name: title, size: 105)
+            Text(line).font(.system(size: 28, weight: .semibold))
+            Text(text)
                 .font(.system(size: 30))
                 .lineSpacing(5)
                 .lineLimit(3)
@@ -390,7 +403,9 @@ private struct TVRows: View {
     let rows: [TVRow]
     let stage: TVStage
     let actions: HomeActions
+    let local: DiscoverModel
     let onRow: (String) -> Void
+    @EnvironmentObject private var model: DiscoverModel
     @State private var current: String?
     @State private var memory = TVRowMemory()
     @State private var scrolled = ScrollSpot()
@@ -412,6 +427,7 @@ private struct TVRows: View {
                         Group {
                             if abs(i - at) <= 2 {
                                 row(r, isFirst: r.id == first, isDimmed: current != nil && i != at)
+                                    .environmentObject(r.id == TVRow.local ? local : model)
                             } else {
                                 Color.clear
                             }
@@ -455,7 +471,9 @@ private struct TVRows: View {
     @ViewBuilder private func row(_ r: TVRow, isFirst: Bool, isDimmed: Bool) -> some View {
         let onFocus = { if current != r.id { current = r.id } }
         VStack(alignment: .leading, spacing: 0) {
-            if r.kind == .discover {
+            if r.id == TVRow.local {
+                TVLocalSorts(title: r.title, onAll: { actions.openTopic(.local) }, onFocus: onFocus).padding(.top, 10).frame(height: 78, alignment: .top)
+            } else if r.kind == .discover {
                 TVSorts(onFocus: onFocus).padding(.top, 10).frame(height: 78, alignment: .top)
             } else {
                 heading(r, isDimmed: isDimmed)
@@ -590,7 +608,7 @@ private struct TVCards: View {
             HoldButton(name: title.title.name, menu: [
                 detail, HoldItem(name: "Skryť", icon: "eye.slash", isDestructive: true) { remove(item) },
             ], action: { actions.open(item) }) { face(item, title) }
-        case .theme:
+        case .theme, .topic:
             Button { actions.open(item) } label: { face(item, title) }
         case .film, .addon:
             TitleButton(title: title.title, onAll: row.catalog.map { c in { actions.openCatalog(c) } },
@@ -599,7 +617,7 @@ private struct TVCards: View {
     }
 
     private func face(_ item: StageItem, _ title: StageTitle) -> some View {
-        WideCard(title: title, size: Place.card, progress: item.progress, asks: row.asks, hidesName: true, showsMarks: !row.asks && row.id != TVRow.themes)
+        WideCard(title: title, size: Place.card, progress: item.progress, asks: row.asks, hidesName: true, showsMarks: !row.asks && row.id != TVRow.themes && row.id != TVRow.topics)
     }
 
     /// Výber prejde na susednú kartu; systém by ho mohol dať aj do iného riadka.
@@ -802,6 +820,43 @@ private struct TVBar: View {
         Gradient.Stop(color: .clear, location: 0.02), Gradient.Stop(color: .black, location: 0.041),
         Gradient.Stop(color: .black, location: 0.925), Gradient.Stop(color: .clear, location: 0.995),
     ], startPoint: .leading, endPoint: .trailing)
+}
+
+/// Nadpis slovenských a českých filmov, ich zoradenie a celý zoznam.
+private struct TVLocalSorts: View {
+    let title: String
+    let onAll: () -> Void
+    let onFocus: () -> Void
+
+    private enum Spot: Hashable { case sort(DiscoverModel.Sort), all }
+
+    @EnvironmentObject private var model: DiscoverModel
+    @EnvironmentObject private var tmdb: TMDBStore
+    @FocusState private var focused: Spot?
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title).font(.system(size: 32, weight: .bold)).foregroundStyle(.white).lineLimit(1).padding(.trailing, 24)
+            ForEach(DiscoverModel.Sort.allCases) { s in
+                button(s.label, .sort(s), isSelected: model.sort == s) { Task { await model.setSort(s) } }
+            }
+            button("Celý zoznam", .all, isSelected: false, action: onAll)
+            Spacer()
+        }
+        .frame(height: 57)
+        .focusSection()
+        .padding(.horizontal, Place.edge)
+        .onChange(of: focused) { _, spot in if spot != nil { onFocus() } }
+        // Riadok vznikne, až keď je výber blízko, dovtedy sa na filmy netreba pýtať.
+        .onAppear { model.start(tmdb) }
+    }
+
+    private func button(_ name: String, _ spot: Spot, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(name, action: action)
+            .buttonStyle(TVTextButtonStyle(isSelected: isSelected, size: 27, height: 57, inset: 21))
+            .focused($focused, equals: spot)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
 }
 
 /// Triedenie, poradie jazykov a prepínač filmov a seriálov.

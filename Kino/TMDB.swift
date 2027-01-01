@@ -231,7 +231,9 @@ final class DiscoverModel: ObservableObject {
     @Published private(set) var provider: Int?
     /// Vždy najviac jeden: nový výber nahradí predchádzajúci.
     @Published private(set) var genre: Int?
-    @Published private(set) var sort: Sort = .popular
+    @Published private(set) var sort: Sort
+    /// Zoznam na jednu tému alebo slovenské a české filmy; nil = objavovanie na Domove.
+    let topic: FilmTopic?
     /// Zoznam všetkých filmov alebo seriálov, bez zvolenej platformy a žánru.
     @Published private(set) var browsing = false
 
@@ -249,7 +251,7 @@ final class DiscoverModel: ObservableObject {
 
     /// Poradie podľa pôvodného jazyka: najprv SK, potom CZ, potom EN (iné jazyky sa neponúkajú).
     @Published private(set) var languageOrder = false
-    private static let languages = ["sk", "cs", "en"]
+    private var languages: [String] { topic.flatMap { $0.languages.isEmpty ? nil : $0.languages } ?? ["sk", "cs", "en"] }
     private var langIndex = 0
 
     /// Populárne filmy na Domove iPhonu. Výber platformy ani žánru ich nemení.
@@ -275,6 +277,14 @@ final class DiscoverModel: ObservableObject {
     private var loadedAt = Date.distantPast
 
     private var kind: String { isMovie ? "movie" : "tv" }
+
+    init(topic: FilmTopic? = nil) {
+        self.topic = topic
+        sort = topic.flatMap { UserDefaults.standard.string(forKey: Self.sortKey($0)) }.flatMap(Sort.init) ?? .popular
+    }
+
+    /// Zoradenie slovenských a českých filmov si zariadenie pamätá, majú ho aj na Domove.
+    private static func sortKey(_ t: FilmTopic) -> String { "topic.sort." + t.id }
 
     // MARK: Zmeny filtrov
 
@@ -374,6 +384,7 @@ final class DiscoverModel: ObservableObject {
     func setSort(_ s: Sort) async {
         guard s != sort || (results.isEmpty && !loading) else { return }
         sort = s
+        if let topic, !topic.languages.isEmpty { UserDefaults.standard.set(s.rawValue, forKey: Self.sortKey(topic)) }
         await reload()
     }
 
@@ -434,7 +445,7 @@ final class DiscoverModel: ObservableObject {
 
     private var hasMore: Bool {
         if page < totalPages { return true }
-        return languageOrder && langIndex + 1 < Self.languages.count
+        return languageOrder && langIndex + 1 < languages.count
     }
 
     private func fetchNext(_ gen: Int) async {
@@ -470,9 +481,6 @@ final class DiscoverModel: ObservableObject {
             "page": String(page + 1),
             "sort_by": sort.order(isMovie: isMovie),
         ]
-        if languageOrder {
-            q["with_original_language"] = Self.languages[langIndex]
-        }
         switch sort {
         case .popular:
             break
@@ -482,6 +490,8 @@ final class DiscoverModel: ObservableObject {
             q[isMovie ? "primary_release_date.lte" : "first_air_date.lte"] = Episodes.today
             q["vote_count.gte"] = "10"
         }
+        if let topic { q.merge(topic.query(sort)) { _, own in own } }
+        if languageOrder { q["with_original_language"] = languages[langIndex] }
         if let until {
             q["with_runtime.gte"] = String(TimeLimit.shortest)
             q["with_runtime.lte"] = String(max(TimeLimit.shortest, TimeLimit.minutes(until)))

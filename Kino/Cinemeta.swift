@@ -15,4 +15,20 @@ enum Cinemeta {
         return [list("movie", "top", "Populárne", ["search", "skip"]), list("series", "top", "Populárne", ["search", "skip"]),
                 list("movie", "imdbRating", "Odporúčané", ["skip"]), list("series", "imdbRating", "Odporúčané", ["skip"])]
     }()
+
+    private struct Rated: Decodable {
+        let meta: Lossy<MetaItem>?
+        let metasDetailed: [Lossy<MetaItem>]?
+    }
+
+    /// Hodnotenie z IMDb, 0 až 10. nil = Cinemeta neodpovedala, `.some(nil)` = titul hodnotenie nemá.
+    static func rating(_ imdb: String, isMovie: Bool) async -> Double?? {
+        // Celý seriál by mal aj stovky častí, tento zoznam má len posledné.
+        let path = isMovie ? "meta/movie/\(imdb)" : "catalog/series/last-videos/lastVideosIds=\(imdb)"
+        guard let url = URL(string: AddonClient.baseString(addon.manifestURL) + "/\(path).json"),
+              let (data, resp) = try? await AddonClient.session.data(from: url), (resp as? HTTPURLResponse)?.statusCode == 200,
+              let found = try? JSONDecoder().decode(Rated.self, from: data) else { return nil }
+        let item = found.meta?.value ?? found.metasDetailed?.compactMap(\.value).first
+        return .some(item?.id == imdb ? Rating.value(item?.imdbRating) : nil)
+    }
 }
