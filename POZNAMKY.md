@@ -44,12 +44,12 @@ Hotové na iPhone, Apple TV aj projektore. Commity: `main` `c0bf568` (oba buildy
 - Skúšky: `t29`, v `all.txt` `Themes ThemeList TimeLimit`; projektor `beh_novinky.js domov|sipky|hladanie|hrac|diel|zvuk|nemy`, `zive_vybery.js` (skutočná stránka). Spolu 28 prechodov.
 - Neoverené na zariadeniach: skutočný zvuk v noci, `--sub-margin`, či Tizen pustí zvuk videa do WebAudio.
 
-## Otázka: Kino na televízor LG (1. 1. 2027)
+## Televízor LG: používa sa cez web, balík sa zatiaľ nerobí (1. 1. 2027)
 
-Používateľ má aj LG 43UR78006LK (rok 2023, pôvodne webOS 23) a pýtal sa, či tam Kino pôjde. Bola to otázka, nie súhlas na stavbu.
-webOS 23 má Chromium 94, webOS 24 Chromium 108 (dokumentácia LG); web Kino je zostavené pre 108 a používa `inert` (102) a `AbortSignal.timeout` (103),
-pre webOS 23 by teda bolo treba nižší cieľ a náhrady. Tlačidlo Späť (461) už Kino pozná. Balík `.ipk`, inštalácia cez Developer Mode (bezplatný účet LG,
-1000 hodín, dá sa predlžovať, po vypršaní appky zmiznú) a Dev Manager pre Mac. Prvý krok bez inštalácie: otvoriť stránku Kina v prehliadači televízora.
+Používateľ má aj LG 43UR78006LK a Kino na ňom používa v prehliadači televízora. Na otázku o appke odpovedal: „Balik pre lg zatial nerob pouzivam to cez web“.
+Nerobiť bez nového súhlasu. Rozrobené a neodskúšané je odložené v `testy/projektor/lg/`: `balik-lg.patch` (pre vetvu `web`, commit `560e4cf`) a `beh_lg.js`.
+Keby sa k tomu vrátilo: balík `.ipk` vznikal a nástroj LG ho prečítal; inštalácia cez Developer Mode (bezplatný účet LG, 1000 hodín, dá sa predlžovať,
+po vypršaní appky zmiznú) a Dev Manager pre Mac (`webosbrew/dev-manager-desktop`). Zmeny webu teda skúšať aj s ovládačom LG: kurzor, Späť 461, kód 1536/1537.
 
 ## Stav: šesť vylepšení prehrávania a Domova (1. 1. 2027)
 

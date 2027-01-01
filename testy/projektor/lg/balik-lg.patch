@@ -1,0 +1,470 @@
+diff --git a/appka-lg/appinfo.json b/appka-lg/appinfo.json
+new file mode 100644
+index 0000000..d73db52
+--- /dev/null
++++ b/appka-lg/appinfo.json
+@@ -0,0 +1,15 @@
++{
++  "id": "com.tv.kino",
++  "version": "1.0.0",
++  "vendor": "Kino",
++  "type": "web",
++  "main": "index.html",
++  "title": "Kino",
++  "icon": "icon.png",
++  "largeIcon": "largeIcon.png",
++  "bgColor": "#121217",
++  "iconColor": "#121217",
++  "resolution": "1920x1080",
++  "disableBackHistoryAPI": true,
++  "requiredACG": []
++}
+diff --git a/appka-lg/icon.png b/appka-lg/icon.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..198ca7c6f6fbacffc675ba9b87ac29295639d277
+GIT binary patch
+literal 3895
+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
+FV1kQ#l70XH
+
+literal 0
+HcmV?d00001
+
+diff --git a/appka-lg/index.html b/appka-lg/index.html
+new file mode 100644
+index 0000000..a331cb4
+--- /dev/null
++++ b/appka-lg/index.html
+@@ -0,0 +1,14 @@
++<!DOCTYPE html>
++<html lang="sk" data-zariadenie="lg">
++<head>
++<meta charset="utf-8">
++<title>Kino</title>
++<meta name="viewport" content="width=device-width, initial-scale=1">
++<meta name="referrer" content="no-referrer">
++<style>html{background:#121217}</style>
++</head>
++<body>
++<main id="app"></main>
++<script src="start.js"></script>
++</body>
++</html>
+diff --git a/appka-lg/largeIcon.png b/appka-lg/largeIcon.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..ba6b3e26fef25518c231beb5797fb4b26c81228a
+GIT binary patch
+literal 5967
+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
+
+literal 0
+HcmV?d00001
+
+diff --git a/appka-lg/zabal.py b/appka-lg/zabal.py
+new file mode 100644
+index 0000000..55118e6
+--- /dev/null
++++ b/appka-lg/zabal.py
+@@ -0,0 +1,50 @@
++#!/usr/bin/env python3
++"""Zabalí priečinok do inštalačného balíka .ipk pre televízory LG (webOS). Rovnaký obsah dá vždy rovnaký balík.
++Použitie: zabal.py <priečinok> <výstup.ipk> <čas>"""
++import gzip, io, json, os, sys, tarfile
++
++src, out, when = sys.argv[1], sys.argv[2], int(sys.argv[3])
++info = json.load(open(os.path.join(src, 'appinfo.json'), encoding='utf-8'))
++ID, VERSION = info['id'], info['version']
++
++
++def targz(entries):
++    """entries = [(cesta, obsah alebo None pre priečinok)]"""
++    raw = io.BytesIO()
++    with tarfile.open(fileobj=raw, mode='w', format=tarfile.USTAR_FORMAT) as tar:
++        for path, data in entries:
++            t = tarfile.TarInfo(path)
++            t.mtime, t.mode = when, 0o755 if data is None else 0o644
++            if data is None:
++                t.type = tarfile.DIRTYPE
++                tar.addfile(t)
++            else:
++                t.size = len(data)
++                tar.addfile(t, io.BytesIO(data))
++    packed = io.BytesIO()
++    with gzip.GzipFile(fileobj=packed, mode='wb', mtime=when, filename='') as z:
++        z.write(raw.getvalue())
++    return packed.getvalue()
++
++
++files = [(n, open(os.path.join(src, n), 'rb').read()) for n in sorted(os.listdir(src))]
++app, package = f'usr/palm/applications/{ID}', f'usr/palm/packages/{ID}'
++folders = [(p, None) for p in ('usr', 'usr/palm', 'usr/palm/applications', app, 'usr/palm/packages', package)]
++data = targz(folders + [(f'{app}/{n}', d) for n, d in files]
++             + [(f'{package}/packageinfo.json', json.dumps({'id': ID, 'version': VERSION, 'app': ID}, indent=2).encode() + b'\n')])
++control = targz([('control', f'''Package: {ID}
++Version: {VERSION}
++Section: misc
++Priority: optional
++Architecture: all
++Installed-Size: {sum(len(d) for _, d in files)}
++Maintainer: N/A <nobody@example.com>
++Description: This is a webOS application.
++webOS-Package-Format-Version: 2
++webOS-Packager-Version: x.y.x
++'''.encode())])
++with open(out, 'wb') as f:
++    f.write(b'!<arch>\n')
++    for name, d in (('debian-binary', b'2.0\n'), ('control.tar.gz', control), ('data.tar.gz', data)):
++        f.write(f'{name:<16}{when:<12}{0:<6}{0:<6}{"100644":<8}{len(d):<10}`\n'.encode())
++        f.write(d + (b'\n' if len(d) % 2 else b''))
+diff --git a/zdroj/app.js b/zdroj/app.js
+index 7d46e49..e1b62d3 100644
+--- a/zdroj/app.js
++++ b/zdroj/app.js
+@@ -9,13 +9,13 @@ import './detail.js';
+ import { receive } from './pages.js';
+ import './player.js';
+ 
+-const tv = globalThis.tizen;
+-if (tv?.application) {
++const tv = globalThis.tizen, lg = document.documentElement.dataset.zariadenie === 'lg';
++if (tv?.application || lg) {
+   // Nainštalovaná appka na projektore alebo televízore: ovláda sa šípkami a má aj tlačidlá na prehrávanie.
+   document.body.classList.add('app');
+   setKeys(true);
+-  for (const k of ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaRewind', 'MediaFastForward']) try { tv.tvinputdevice.registerKey(k); } catch { /* ovládač ho nemá */ }
+-  onExit(async () => { if (await ask('Skončiť s Kinom?', null, [[true, 'Skončiť'], [false, 'Zostať']])) tv.application.getCurrentApplication().exit(); });
++  if (!lg) for (const k of ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaRewind', 'MediaFastForward']) try { tv.tvinputdevice.registerKey(k); } catch { /* ovládač ho nemá */ }
++  onExit(async () => { if (await ask('Skončiť s Kinom?', null, [[true, 'Skončiť'], [false, 'Zostať']])) lg ? window.close() : tv.application.getCurrentApplication().exit(); });
+ }
+ const sent = transfer.incoming();
+ if (sent) history.replaceState({ name: 'home', params: {}, n: 0 }, '');
+diff --git a/zdroj/detail.js b/zdroj/detail.js
+index ef0399b..dcf0120 100644
+--- a/zdroj/detail.js
++++ b/zdroj/detail.js
+@@ -223,7 +223,7 @@ define('sources', (el, { target, fromStart, note }, screen) => {
+       ...(r.items.length ? [h('div.lines', {}, r.items.map(line))] : []),
+       s.isDone && nothing && h('p', {}, empty),
+       ...group(isSeries ? 'Možno iný seriál' : 'Možno iný film', r.unsure, 'Z názvu súboru sa nedá určiť, či ide o tento titul.'),
+-      ...(s.isDone ? group('Tieto projektor asi neprehrá', r.cannot, 'Majú zvuk DTS alebo starší formát. Vyskúšať ich môžete.') : []),
++      ...(s.isDone ? group(`Tieto ${DEVICE} asi neprehrá`, r.cannot, 'Majú zvuk DTS alebo starší formát. Vyskúšať ich môžete.') : []),
+       r.hiddenSD.length && h('p', { style: 'margin-top:.4rem' }, btn(showsSD ? 'Skryť zdroje v SD' : `Zobraziť zdroje v SD (${r.hiddenSD.length})`, 'lines', () => { showsSD = !showsSD; draw(s); })),
+       ...(showsSD ? group('Nižšia kvalita', r.hiddenSD) : []),
+       r.others.length && h('p', { style: 'margin-top:.3rem' }, btn(showsOthers ? `Skryť iné ${kind}` : `Zobraziť iné ${kind} (${r.others.length})`, 'lines', () => { showsOthers = !showsOthers; draw(s); })),
+diff --git a/zdroj/pages.js b/zdroj/pages.js
+index 8ed0407..1ad7bb3 100644
+--- a/zdroj/pages.js
++++ b/zdroj/pages.js
+@@ -1,5 +1,5 @@
+ // Hľadanie, Môj zoznam, návrhy, ľudia, celé katalógy, nastavenia a prenos z iPhonu.
+-import { h, btn, round, icon, shelf, scroller, posterCard, personCard, define, go, back, spinner, toast, ask, once, home, isApp, field, write, focus } from './ui.js';
++import { h, btn, round, icon, shelf, scroller, posterCard, personCard, define, go, back, spinner, toast, ask, once, home, isApp, field, write, focus, DEVICE, isLG } from './ui.js';
+ import * as store from './store.js';
+ import * as addons from './addons.js';
+ import * as tmdb from './tmdb.js';
+@@ -272,7 +272,7 @@ define('lists', (el, _, screen) => {
+ define('report', el => {
+   const { body } = page(el, 'Správa o chybe'), two = n => String(n).padStart(2, '0');
+   const day = t => { const d = new Date(t); return `${d.getDate()}. ${d.getMonth() + 1}. ${d.getHours()}:${two(d.getMinutes())}`; }, time = t => { const d = new Date(t); return `${d.getHours()}:${two(d.getMinutes())}:${two(d.getSeconds())}`; };
+-  const version = document.documentElement.dataset.verzia ?? /\?v=(\w+)/.exec(document.querySelector('script[src*="kino.js"]')?.src)?.[1] ?? '?', tizen = /Tizen [\d.]+/.exec(navigator.userAgent)?.[0], chrome = /Chrome\/\d+/.exec(navigator.userAgent)?.[0];
++  const version = document.documentElement.dataset.verzia ?? /\?v=(\w+)/.exec(document.querySelector('script[src*="kino.js"]')?.src)?.[1] ?? '?', tizen = isLG ? 'LG' : /Tizen [\d.]+/.exec(navigator.userAgent)?.[0], chrome = /Chrome\/\d+/.exec(navigator.userAgent)?.[0];
+   const speeds = Object.entries(store.speed()?.sources ?? {}).map(([n, v]) => `${n} ${speed.format(v)}`);
+   const facts = [[`Kino ${version}`, isApp() ? 'appka' : 'prehliadač', tizen, chrome, `${screen.width}×${screen.height}`], [day(Date.now()), ...speeds],
+     ['Účty: ' + builtin.ALL.map(s => `${builtin.nameOf(s)} ${!s.account.isReady ? 'neprihlásený' : store.plans()[s.KEY]?.isPaid === false ? 'bez predplatného' : 'prihlásený'}`).join(', ')],
+@@ -356,7 +356,7 @@ define('transfer', (el, _, screen) => {
+   next.disabled = true;
+   const keys = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(d => h('button.btn', { onclick: () => type(d) }, String(d)));
+   const draw = () => body.replaceChildren(h('div.two', {},
+-    h('ol.steps', {}, h('li', {}, h('span', {}, 'iPhone aj projektor musia byť v tej istej Wi-Fi.')), h('li', {}, h('span', {}, 'V Kine na iPhone otvorte Nastavenia → Kino na televízore.')),
++    h('ol.steps', {}, h('li', {}, h('span', {}, `iPhone aj ${DEVICE} musia byť v tej istej Wi-Fi.`)), h('li', {}, h('span', {}, 'V Kine na iPhone otvorte Nastavenia → Kino na televízore.')),
+       h('li', {}, h('span', {}, 'Číslo, ktoré sa tam ukáže, naklikajte sem a zvoľte Pokračovať.')), h('li', {}, h('span', {}, 'Na iPhone potom prenos povoľte.'))),
+     h('div', {}, shown, h('div.pad', { style: 'margin:.16rem 0 .3rem' }, keys, h('button.btn', { onclick: () => type(null), ariaLabel: 'Zmazať poslednú číslicu' }, icon('erase')), h('button.btn', { onclick: () => type(0) }, '0')), next, problem)));
+   draw();
+diff --git a/zdroj/player.js b/zdroj/player.js
+index 0bc8e52..d6d93fc 100644
+--- a/zdroj/player.js
++++ b/zdroj/player.js
+@@ -1,5 +1,5 @@
+ // Prehrávač: vlastné ovládanie cez kurzor, titulky, pokračovanie, náhradné zdroje a ďalšia časť. Podľa PlayerRouter.swift.
+-import { h, btn, round, icon, define, go, back, replace, toast, enterFull, leaveFull, isFull, setKeys, isApp, focus } from './ui.js';
++import { h, btn, round, icon, define, go, back, replace, toast, enterFull, leaveFull, isFull, setKeys, isApp, focus, DEVICE } from './ui.js';
+ import * as store from './store.js';
+ import * as addons from './addons.js';
+ import * as sources from './sources.js';
+@@ -216,7 +216,7 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0, sizeLim
+     if (sound.silent < 12_000) return;
+     isNightBroken = true;
+     log.add('pokojný zvuk bol nemý, vypína sa');
+-    toast('Tento projektor zvuk filmu upraviť nedovolí.', 5);
++    toast(`Tento ${DEVICE} zvuk filmu upraviť nedovolí.`, 5);
+     use(current, true);
+   }
+ 
+diff --git a/zdroj/ui.js b/zdroj/ui.js
+index d06bc79..62b7124 100644
+--- a/zdroj/ui.js
++++ b/zdroj/ui.js
+@@ -46,19 +46,30 @@ export function field(props) {
+   if (!isApp()) return el;
+   el.readOnly = true;
+   el.addEventListener('blur', () => { el.readOnly = true; });
++  // Kurzorom (LG) stačí kliknúť.
++  el.addEventListener('click', () => el.readOnly && write(el));
+   return el;
+ }
+ export function write(el) { el.blur(); el.readOnly = false; el.focus(); }
++const stopWriting = el => { if (document.activeElement === el) { el.blur(); el.focus(); } };
++// LG o zavretí klávesnice povie samo a tlačidlo Späť si pri tom môže nechať pre seba.
++let closedAt = -Infinity;
++document.addEventListener('keyboardStateChange', e => {
++  const el = document.activeElement;
++  if (!isApp() || e.detail?.visibility !== false || !el?.classList.contains('field') || el.readOnly) return;
++  closedAt = Date.now();
++  stopWriting(el);
++});
+ // Hotovo (65376) a Zrušiť (65385) na klávesnici televízora; Späť ju len zavrie.
+ addEventListener('keydown', e => {
+   const el = e.target;
+   if (!isApp() || !(el instanceof HTMLInputElement) || !el.classList.contains('field')) return;
+   const take = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+-  if (el.readOnly) { if (e.key === 'Enter') { take(); write(el); } return; }
+-  if (![65376, 65385, 10009].includes(e.keyCode)) return;
++  if (el.readOnly) { if (e.key === 'Enter') { take(); write(el); } else if (e.keyCode === 461 && Date.now() - closedAt < 400) take(); return; }
++  if (![65376, 65385, 10009, 461].includes(e.keyCode)) return;
+   take();
+   if (e.keyCode === 65376) el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+-  if (document.activeElement === el) { el.blur(); el.focus(); }
++  stopWriting(el);
+ }, true);
+ 
+ export const btn = (label, name, onclick, cls = '') => h('button.btn', { class: cls, onclick }, name && icon(name), label);
+@@ -94,6 +105,9 @@ const screens = {}, stack = [];
+ const app = () => document.getElementById('app');
+ /** Nainštalovaná appka v televízore alebo projektore, nie stránka v prehliadači. */
+ export const isApp = () => document.body.classList.contains('app');
++/** Televízor LG: má ovládač s kurzorom. */
++export const isLG = /web0s/i.test(navigator.userAgent);
++export const DEVICE = isLG ? 'televízor' : 'projektor';
+ export const define = (name, make) => { screens[name] = make; };
+ export const current = () => stack.at(-1);
+ 
+@@ -255,7 +269,9 @@ export function setKeys(v) {
+   document.body.classList.toggle('keys', v);
+   if (v) ensureFocus();
+ }
+-addEventListener('mousemove', e => { if (isKeys && !isApp() && Math.abs(e.movementX) + Math.abs(e.movementY) > 2) setKeys(false); });
++// Ovládač LG hlási ukázanie a schovanie kurzora ako klávesy.
++if (isLG) addEventListener('keydown', e => { if (e.keyCode === 1536 || e.keyCode === 1537) e.stopImmediatePropagation(); }, true);
++addEventListener('mousemove', e => { if (isKeys && (!isApp() || isLG) && Math.abs(e.movementX) + Math.abs(e.movementY) > 2) setKeys(false); });
+ 
+ const root = () => document.querySelector('.ask') ?? document.querySelector('.panel') ?? document.querySelector('.pwait.asks') ?? document.querySelector('.nextcard') ?? current()?.el;
+ const usable = el => [...el.querySelectorAll('button, input, [tabindex="0"]')].filter(b => !b.disabled && b.tabIndex >= 0 && b.offsetParent !== null && !b.closest('[inert], .tools'));
+diff --git a/zostav.sh b/zostav.sh
+index 68951e6..633eb5c 100755
+--- a/zostav.sh
++++ b/zostav.sh
+@@ -1,5 +1,5 @@
+ #!/bin/bash
+-# Zloží zdroj/*.js do kino.js, dopíše číslo verzie do index.html a verzia.json a zabalí appku do kino.wgt.
++# Zloží zdroj/*.js do kino.js, dopíše číslo verzie do index.html a verzia.json a zabalí appku do kino.wgt (Samsung) a kino.ipk (LG).
+ # Po zmene v zdroj/ alebo style.css spustiť a nahrať všetko naraz. Použitie: zostav.sh [cesta k esbuild]
+ set -e
+ cd "$(dirname "$0")"
+@@ -17,4 +17,8 @@ grep -q "PACKED = $N;" "$T/start.js"
+ find "$T" -exec touch -d "@$N" {} +
+ rm -f kino.wgt
+ (cd "$T" && TZ=UTC zip -q -X -9 "$OLDPWD/kino.wgt" config.xml ikona.png index.html kino.js start.js style.css)
+-echo "verzia $N ($V): kino.js $(wc -c < kino.js) bajtov, kino.wgt $(wc -c < kino.wgt) bajtov"
++# Balík pre LG má tie isté súbory, len iný popis appky a bez rozhrania Samsungu.
++rm "$T/config.xml" "$T/ikona.png"
++cp appka-lg/index.html appka-lg/appinfo.json appka-lg/*.png "$T"
++python3 appka-lg/zabal.py "$T" kino.ipk "$N"
++echo "verzia $N ($V): kino.js $(wc -c < kino.js) bajtov, kino.wgt $(wc -c < kino.wgt), kino.ipk $(wc -c < kino.ipk) bajtov"
