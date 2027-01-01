@@ -5,7 +5,7 @@ import * as addons from './addons.js';
 import * as tmdb from './tmdb.js';
 import * as transfer from './transfer.js';
 import * as speed from './speed.js';
-import * as webshare from './webshare.js';
+import * as builtin from './builtin.js';
 import * as sources from './sources.js';
 import { plural } from './rules.js';
 import { open, errorText } from './home.js';
@@ -157,19 +157,25 @@ define('settings', (el, _, screen) => {
     try { const a = await addons.install(url.value); url.value = ''; problem.textContent = ''; toast(`${a.manifest.name} je pridaný.`); } catch (e) { problem.textContent = e.message; }
   };
   // Stav účtu sa zisťuje raz pri otvorení a po prenose, nie pri každom prekreslení.
-  let account = null, state = null;
-  const check = async () => {
-    const mine = account = store.webshare();
-    state = null;
-    if (!mine) return;
-    const r = await webshare.status();
-    if (account !== mine) return;
-    state = r;
+  const states = new Map();
+  const check = async source => {
+    const mine = { account: source.account.stored(), state: null };
+    states.set(source, mine);
+    if (!mine.account) return;
+    const r = await source.account.status();
+    if (states.get(source) !== mine) return;
+    mine.state = r;
     draw();
+  };
+  const accountPart = source => {
+    const name = builtin.nameOf(source), { account, state } = states.get(source);
+    return [heading(name), account ? h('div.lines', {}, h('div.line', {}, icon(state?.ok === false ? 'close' : 'check'), h('div', {}, h('b', {}, account.login), h('span.sub', {}, state?.text ?? 'Overujem účet…')),
+      btn('Odhlásiť', 'close', async () => { if (await ask(`Odhlásiť ${name}?`, 'Odhlási sa len v tomto zariadení.', [[true, 'Odhlásiť'], [false, 'Nechať']])) store.signOut(source.KEY); }, 'danger')))
+      : h('p.dim', {}, `Prihláste sa v Kine na iPhone (Nastavenia → ${name}) a potom tu zvoľte Preniesť z iPhonu.`)];
   };
   const draw = () => {
     const s = store.settings();
-    if (store.webshare() !== account) check();
+    for (const s of builtin.ALL) if (s.account.stored() !== states.get(s)?.account) check(s);
     body.replaceChildren(...[
       btn('Preniesť z iPhonu', 'phone', () => go('transfer'), 'main'),
       heading('Addony'),
@@ -178,10 +184,7 @@ define('settings', (el, _, screen) => {
         btn('Odstrániť', 'close', async () => { if (await ask(`Odstrániť ${a.manifest.name}?`, null, [[true, 'Odstrániť'], [false, 'Nechať']])) store.setAddons(store.addons().filter(x => x.url !== a.url)); }, 'danger')))),
       !store.addons().length ? h('p.dim', {}, 'Zatiaľ žiadne.') : '',
       h('div.inline', { style: 'margin-top:.2rem' }, url, btn('Pridať addon', 'plus', add)), problem,
-      heading('Webshare'),
-      account ? h('div.lines', {}, h('div.line', {}, icon(state?.ok === false ? 'close' : 'check'), h('div', {}, h('b', {}, account.login), h('span.sub', {}, state?.text ?? 'Overujem účet…')),
-        btn('Odhlásiť', 'close', async () => { if (await ask('Odhlásiť Webshare?', 'Odhlási sa len v tomto zariadení.', [[true, 'Odhlásiť'], [false, 'Nechať']])) store.setWebshare(null); }, 'danger')))
-        : h('p.dim', {}, 'Prihláste sa v Kine na iPhone (Nastavenia → Webshare) a potom tu zvoľte Preniesť z iPhonu.'),
+      ...builtin.ALL.flatMap(accountPart),
       heading('TMDB (objavovanie, hľadanie a slovenské popisy)'),
       store.tmdbKey() ? h('div.inline', {}, icon('check'), 'Kľúč je uložený v tomto zariadení.', btn('Odstrániť kľúč', 'close', () => store.setTmdbKey(''), 'danger'))
         : h('div.inline', {}, key, btn('Uložiť kľúč', 'check', () => { if (key.value.trim()) { store.setTmdbKey(key.value); key.value = ''; } })),
@@ -234,9 +237,9 @@ define('speed', (el, _, screen) => {
 export async function receive(sent) {
   try {
     toast('Preberám údaje z iPhonu…', 20);
-    const data = await transfer.open(sent), { films, seen, hasWebshare } = store.importData(data), r = await addons.installAll(Array.isArray(data.addons) ? data.addons.filter(u => typeof u === 'string') : []);
+    const data = await transfer.open(sent), { films, seen, accounts } = store.importData(data), r = await addons.installAll(Array.isArray(data.addons) ? data.addons.filter(u => typeof u === 'string') : []);
     home();
-    toast(['Prenesené', r.ok && plural(r.ok, 'addon', 'addony', 'addonov'), hasWebshare && 'Webshare', films && `${plural(films, 'titul', 'tituly', 'titulov')} do zoznamu`, seen && plural(seen, 'rozpozeraný', 'rozpozerané', 'rozpozeraných')]
+    toast(['Prenesené', r.ok && plural(r.ok, 'addon', 'addony', 'addonov'), ...builtin.ALL.filter(s => accounts.includes(s.KEY)).map(builtin.nameOf), films && `${plural(films, 'titul', 'tituly', 'titulov')} do zoznamu`, seen && plural(seen, 'rozpozeraný', 'rozpozerané', 'rozpozeraných')]
       .filter(Boolean).join(' · ') + (r.missing ? '. Niektorý addon neodpovedal, skúsim ho pri ďalšom otvorení.' : ''), 7);
   } catch (e) { toast(e.message?.startsWith('Prenos') ? e.message : 'Prenos sa nepodaril, skúste ho znova.', 7); home(); }
 }

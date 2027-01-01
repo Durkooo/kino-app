@@ -2,7 +2,7 @@
 import * as store from './store.js';
 import * as addons from './addons.js';
 import * as sources from './sources.js';
-import * as webshare from './webshare.js';
+import * as builtin from './builtin.js';
 import { formatSize, MAX_SIZE } from './rules.js';
 
 // MARK: Aký veľký súbor sa stihne
@@ -101,7 +101,8 @@ async function measure(name, found, seconds, signal) {
   for (const f of files.slice(0, 3)) {
     if (signal.aborted) break;
     let url = f.url;
-    if (webshare.owns(url)) try { url = await webshare.linkTo(url); } catch (e) { note = e.sentence ?? null; if (e.isFile) continue; break; }
+    const owner = builtin.ownerOf(url);
+    if (owner) try { url = await owner.linkTo(url); } catch (e) { note = e.sentence ?? null; if (e.isFile) continue; break; }
     let speed = await download(url, seconds, signal);
     if (speed === undefined) { isBlocked = true; speed = await watchPlayer(url, f.size, seconds, signal); }
     if (speed) return { name, speed };

@@ -3,7 +3,7 @@ import { h, btn, round, icon, define, go, back, replace, toast, enterFull, leave
 import * as store from './store.js';
 import * as addons from './addons.js';
 import * as sources from './sources.js';
-import * as webshare from './webshare.js';
+import * as builtin from './builtin.js';
 import { LANG, langBadge, wantsSubtitles } from './rules.js';
 import { fullTitle } from './detail.js';
 import { SIZES } from './pages.js';
@@ -87,12 +87,13 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0 }, scree
     // Bez vlastného hľadania by pri ručne zvolenom zdroji nebola náhrada.
     search ??= sources.searchFor(target);
     let url = s.url;
-    if (webshare.owns(url)) {
+    const owner = builtin.ownerOf(url);
+    if (owner) {
       const mine = {};
       asking = mine;
-      try { url = await webshare.linkTo(url, isFresh); } catch (e) {
+      try { url = await owner.linkTo(url, isFresh); } catch (e) {
         if (asking !== mine || current !== s || isGone) return;
-        reason = `Webshare: ${e.message}.`;
+        reason = `${builtin.nameOf(owner)}: ${e.message}.`;
         if (!e.isFile) failover.block(s);
         failed();
         return;
@@ -277,7 +278,8 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0 }, scree
   let list = null, cues = [], chosenSub = null, shift = 0, panel = null, wantsAuto = true, shownCue = '';
   const applySize = () => { subs.style.fontSize = SIZES[store.settings().subtitles][1] + 'rem'; };
   applySize();
-  const loadList = () => list ??= sources.findSubtitles(target, current?.filename).then(l => l, () => []);
+  /** Titulky, ktoré prišli priamo k tomuto videu, sú v rámci jazyka prvé. */
+  const loadList = async () => { const own = current?.ownSubtitles ?? [], found = await (list ??= sources.findSubtitles(target, current?.filename).catch(() => [])); return sources.sortSubtitles([...own, ...found]); };
   async function subtitlesFor(s) {
     // Anglický alebo neznámy zvuk: najprv slovenské, potom české titulky.
     if (!wantsAuto || !wantsSubtitles(s.lang) || chosenSub) return;
@@ -311,7 +313,7 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0 }, scree
       const option = (name, on, f) => h('button.opt', { onclick: f }, name, on && icon('check'));
       const pickOne = t => async () => { const ok = await pickSubtitle(t); if (!ok) toast('Tieto titulky sa nepodarilo načítať.'); if (panel === mine) draw(); };
       const top = mine.scrollTop;
-      mine.replaceChildren(h('h3', {}, 'Titulky'), option('Vypnuté', !chosenSub, pickOne(null)), ...all.map(t => option(t.label, chosenSub === t, pickOne(t))), ...(all.length ? [] : [h('p.dim', {}, 'Slovenské ani české titulky sa nenašli.')]),
+      mine.replaceChildren(h('h3', {}, 'Titulky'), option('Vypnuté', !chosenSub, pickOne(null)), ...all.map(t => option(t.label, chosenSub?.url === t.url, pickOne(t))), ...(all.length ? [] : [h('p.dim', {}, 'Slovenské ani české titulky sa nenašli.')]),
         ...(chosenSub ? [h('h3', {}, `Posun: ${shift ? (shift > 0 ? '+' : '−') + String(Math.abs(shift)).replace('.', ',') + ' s' : 'žiadny'}`), h('div.inline', {}, option('Skôr', false, () => { shift -= 0.5; draw(); }), option('Neskôr', false, () => { shift += 0.5; draw(); }))] : []),
         h('h3', {}, 'Veľkosť'), h('div.inline', {}, SIZES.map(([name], i) => option(name, false, () => { store.setSetting('subtitles', i); applySize(); }))));
       mine.scrollTop = top;

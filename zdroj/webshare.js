@@ -1,25 +1,19 @@
 // Webshare zabudovaný v Kine. Prenesené z Webshare.swift, FileSearch.swift a BuiltInSource.swift.
-// Hľadá sa bez prihlásenia, na prehratie treba účet s VIP. Prihlásenie príde z iPhonu ako odtlačok hesla, heslo samo sa sem nedostane.
-import { LANG, Q, fold, tokens, classify, detectQuality, plural } from './rules.js';
+// Hľadá sa bez prihlásenia, na prehratie treba účet s VIP.
+import { LANG, Q, fold, tokens, classify, detectQuality } from './rules.js';
+import { Account, Problem, badLogin } from './account.js';
 import { MATCH } from './match.js';
 import { within, namesOf } from './addons.js';
 import * as store from './store.js';
 import * as tmdb from './tmdb.js';
 
 export const ADDON = { url: null, manifest: { id: 'kino.webshare', name: 'Webshare' } };
+/** Pod týmto menom je prihlásenie uložené a tak sa volá aj v prenose z iPhonu. */
+export const KEY = 'webshare';
 /** Ten istý súbor vie nájsť aj addon tohto úložiska. */
 export const isAddon = name => name.toLowerCase().includes('webshare');
 const SCHEME = 'webshare:';
 export const owns = url => url.startsWith(SCHEME);
-export const isReady = () => !!store.webshare();
-
-/** isAccount = s účtom sa neprehrá nič; isFile = týka sa jediného súboru, ostatné môžu ísť. */
-export class Problem extends Error {
-  constructor(note, kind = null) { super(note); this.isAccount = kind === 'account'; this.isFile = kind === 'file'; }
-  get sentence() { return this.message[0].toUpperCase() + this.message.slice(1) + '.'; }
-}
-const signedOut = () => new Problem('chýba prihlásenie', 'account'), badLogin = () => new Problem('prihlásenie už neplatí, preneste ho z iPhonu znova', 'account');
-const noVIP = () => new Problem('účet nemá VIP, bez neho je sťahovanie na film pomalé', 'account');
 
 // MARK: Spojenie
 
@@ -81,51 +75,22 @@ export function md5(text) {
   return h.flatMap(x => [0, 8, 16, 24].map(s => (x >>> s & 255).toString(16).padStart(2, '0'))).join('');
 }
 
-/** Každé prihlásenie je pre server nové zariadenie, preto sa pamätá. Neplatné sa spozná podľa pomalého odkazu. */
-const VALID = 60 * 60_000, REFUSED = 5 * 60_000;
-let last = null, running = null;
-const sameAccount = (a, b) => !!a && !!b && a.login === b.login && a.key === b.key;
-
 async function signIn({ login, key }) {
   let session;
   try {
     session = (await ask('login', { username_or_email: login, password: key, digest: md5(`${login}:Webshare:${key}`), keep_logged_in: '1' })).value('token');
     if (!session) throw new Problem('odpovedi na prihlásenie appka nerozumie');
     const user = await ask('user_data', { wst: session });
-    return { session, hasVIP: user.value('vip') !== '0', days: parseInt(user.value('vip_days'), 10) || 0, date: Date.now() };
+    return { session, isPaid: user.value('vip') !== '0', days: parseInt(user.value('vip_days'), 10) || 0, date: Date.now() };
   } catch (e) {
     if (!(e instanceof Refusal)) throw e;
     throw e.code === 'LOGIN_FATAL_1' ? badLogin() : e.code === 'LOGIN_FATAL_3' ? new Problem('účet je zablokovaný') : e.problem('odmietol prihlásenie');
   }
 }
-/** isFresh = overiť účet znova, aj keď si ho ešte pamätáme (Nastavenia, zlyhané prehrávanie). */
-async function login(isFresh = false) {
-  const account = store.webshare();
-  if (!account) throw signedOut();
-  if (!isFresh && sameAccount(last?.account, account) && Date.now() < last.until) { if (last.problem) throw last.problem; return last.login; }
-  if (!sameAccount(running?.account, account)) running = { account, job: signIn(account) };
-  const mine = running;
-  try {
-    const l = await mine.job;
-    // Účet bez VIP môže byť o chvíľu predĺžený, preto sa nepamätá.
-    last = l.hasVIP ? { account, login: l, until: Date.now() + VALID } : null;
-    return l;
-  } catch (e) {
-    // Odmietnuté heslo sa neskúša stále dookola; po výpadku sa môže hneď znova.
-    last = e.isAccount ? { account, problem: e, until: Date.now() + REFUSED } : null;
-    throw e;
-  } finally { if (running === mine) running = null; }
-}
+/** Každé prihlásenie je pre server nové zariadenie, preto sa pamätá dlho. Neplatné sa spozná podľa pomalého odkazu. */
+export const account = new Account({ name: 'Webshare', plan: 'VIP', unpaid: 'účet nemá VIP, bez neho je sťahovanie na film pomalé', valid: 60 * 60_000, stored: store.webshare, signIn });
 /** Relácia mohla medzitým prestať platiť, napr. po prihlásení na inom zariadení. */
 const isOld = l => Date.now() - l.date > 5000;
-
-/** Stav účtu do Nastavení: { ok, text } */
-export async function status() {
-  try {
-    const l = await login(true);
-    return l.hasVIP ? { ok: true, text: l.days > 0 ? `VIP ešte ${plural(l.days, 'deň', 'dni', 'dní')}` : 'VIP' } : { ok: false, text: noVIP().sentence };
-  } catch (e) { return { ok: false, text: e.sentence ?? 'Webshare neodpovedá.' }; }
-}
 
 // MARK: Prehrávanie
 
@@ -149,7 +114,7 @@ async function link(url, l) {
 }
 /** Skutočná adresa videa. Server ju dá až pri prehrávaní a po čase prestane platiť. */
 export async function linkTo(url, isFresh = false) {
-  const get = async fresh => { const l = await login(fresh); if (!l.hasVIP) throw noVIP(); return [l, await link(url, l)]; };
+  const get = async fresh => { const l = await account.paid(fresh); return [l, await link(url, l)]; };
   let [l, r] = await get(isFresh);
   // Neplatnú reláciu server neohlási, len dá odkaz ako neprihlásenému.
   if (r.isSlow && isOld(l)) [l, r] = await get(true);
@@ -252,16 +217,16 @@ async function detailed(files, title) {
 /** Zdroje k filmu alebo časti v tvare, aký dávajú addony. info = prísľub s údajmi z TMDB (názvy a rok). */
 export async function streams(target, info = Promise.resolve(null)) {
   if (target.type !== 'movie' && (target.season == null || target.episode == null)) return { streams: [], note: 'hľadať sa dajú len filmy a časti seriálov' };
-  const account = login().then(l => l.hasVIP ? null : noVIP(), e => e), shown = target.localName ?? target.name;
+  const blocker = account.blocker(), shown = target.localName ?? target.name;
   const own = namesOf(target.metaId, target.name), names = [...own.titles, target.localName].filter(Boolean), title = within(8, tmdb.matcher(target));
   const find = list => Promise.all(list.map(q => searchFiles(q).catch(() => null)));
   // Na názvy, ktoré už máme, sa pýta hneď. Ostatné doplní TMDB.
   const first = queries(names, target.year ?? own.year, target), early = find(first), known = await within(8, info);
   const more = queries([...names, ...(known?.names ?? [])], target.year ?? own.year ?? known?.year, target).filter(q => !first.includes(q));
   const answers = [...await find(more), ...await early], matcher = await title ?? tmdb.basicMatcher(target, known), failed = answers.includes(null);
-  const found = merge(answers.filter(Boolean)).filter(f => accepts(f, matcher)), problem = await account;
-  // Účet, s ktorým sa nič neprehrá, nie je výpadok: opakované hľadanie by dopadlo rovnako. Po výpadku sa prihlásenie skúsi pri prehrávaní.
-  if (problem?.isAccount) return { streams: [], note: problem.message };
+  const found = merge(answers.filter(Boolean)).filter(f => accepts(f, matcher)), why = await blocker;
+  // Účet, s ktorým sa nič neprehrá, nie je výpadok: opakované hľadanie by dopadlo rovnako.
+  if (why) return { streams: [], note: why };
   const list = await detailed(choose(found, matcher), matcher);
   return { failed, note: list.length ? null : failed ? `neodpovedal pri hľadaní „${shown}“` : `„${shown}“ sa nenašlo`,
            streams: list.map(f => ({ url: SCHEME + f.id, behaviorHints: { filename: f.name, videoSize: f.size }, known: { lang: f.lang ?? null, quality: f.quality ?? null, duration: f.duration ?? null, risk: f.risk ?? null } })) };

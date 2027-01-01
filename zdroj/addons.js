@@ -1,6 +1,7 @@
 // Addony (protokol Stremio). Prenesené z AddonClient.swift, Models.swift a SourceBridge.swift.
 import { fold } from './rules.js';
 import * as store from './store.js';
+import * as sosac from './sosac.js';
 
 export const CINEMETA = 'https://v3-cinemeta.strem.io/manifest.json';
 
@@ -104,6 +105,7 @@ const cleanVideo = v => ({ id: v.id, title: str(v.title) ?? str(v.name), season:
                            released: str(v.released), thumbnail: str(v.thumbnail), overview: str(v.overview) ?? str(v.description) });
 
 export async function catalogPage(addon, cat, { search, skip = 0 } = {}) {
+  if (addon === sosac.ADDON) return sosac.catalogPage(cat, { search, skip });
   const extras = [];
   if (search) extras.push(['search', search]);
   if (skip > 0) extras.push(['skip', skip]);
@@ -113,15 +115,22 @@ export async function catalogPage(addon, cat, { search, skip = 0 } = {}) {
 /** Odkiaľ žiadať ďalšiu stranu. Sosáč má strany po 100, no na niektorých pár titulov chýba. */
 export const nextSkip = (skip, count) => skip + (count >= 90 && count < 100 ? 100 : count);
 
+const metaOf = async (addon, type, id) => {
+  if (addon === sosac.ADDON) return sosac.meta(id);
+  const r = await getJSON(resourceURL(addon.url, 'meta', type, id));
+  return r?.meta?.id ? cleanMeta(r.meta) : null;
+};
 const metaCache = new Map();
 /** Údaje o titule; Cinemeta je zdrojom seriálov, aj keď ju nikto nenainštaloval. */
 export async function meta(type, id) {
   const key = type + id, hit = metaCache.get(key);
   if (hit && Date.now() - hit.t < 30 * 60_000) return hit.v;
-  const list = store.addons().filter(a => supports(a.manifest, 'meta', type, id)).map(a => a.url);
-  if (id.startsWith('tt') && !list.includes(CINEMETA)) list.push(CINEMETA);
-  for (const url of list) {
-    const m = await getJSON(resourceURL(url, 'meta', type, id)).then(r => r?.meta?.id ? cleanMeta(r.meta) : null, () => null);
+  const list = store.addons().filter(a => supports(a.manifest, 'meta', type, id));
+  if (id.startsWith('tt') && !list.some(a => a.url === CINEMETA)) list.push({ url: CINEMETA });
+  // Tituly, ktoré ostali v histórii alebo v Mojom zozname po addone Sosáča.
+  if (sosac.isOwnID(id)) list.push(sosac.ADDON);
+  for (const addon of list) {
+    const m = await metaOf(addon, type, id).catch(() => null);
     if (m) {
       if (metaCache.size > 60) metaCache.clear();
       metaCache.set(key, { t: Date.now(), v: m });
@@ -132,16 +141,19 @@ export async function meta(type, id) {
 }
 
 const streamList = async (addon, type, id) => {
+  if (addon === sosac.ADDON) return sosac.streamList(id);
   const r = await getJSON(resourceURL(addon.url, 'stream', type, id), { timeout: 20_000 });
   return (Array.isArray(r?.streams) ? r.streams : []).filter(s => s && typeof s === 'object');
 };
 
 const TYPES = { movie: 'Filmy', series: 'Seriály', channel: 'Kanály', tv: 'TV' };
 export const typeLabel = t => TYPES[t] ?? t.charAt(0).toUpperCase() + t.slice(1);
+/** Zoznamy Sosáča dáva jeho addon. Kto ho nemá, ale je prihlásený do vstavaného Sosáča, má ich z neho. */
+const catalogAddons = () => [...store.addons(), ...(sosac.account.isReady && !store.addons().some(a => owns(a.manifest, 'sosac2_')) ? [sosac.ADDON] : [])];
 /** Katalógy na Domov a na hľadanie. */
-export const homeCatalogs = () => store.addons().flatMap(a => (a.manifest.catalogs ?? []).filter(isHome)
+export const homeCatalogs = () => catalogAddons().flatMap(a => (a.manifest.catalogs ?? []).filter(isHome)
   .map(c => ({ addon: a, cat: c, id: `${a.manifest.id}/${c.type}/${c.id}`, title: `${c.name ?? c.id} · ${typeLabel(c.type)}` })));
-export const searchCatalogs = () => store.addons().flatMap(a => (a.manifest.catalogs ?? []).filter(isSearch).map(c => ({ addon: a, cat: c })));
+export const searchCatalogs = () => catalogAddons().flatMap(a => (a.manifest.catalogs ?? []).filter(isSearch).map(c => ({ addon: a, cat: c })));
 export const sourceAddons = () => store.addons().filter(a => has(a.manifest, 'stream'));
 
 // MARK: Názvy v addonoch s vlastným ID (Sosáč)
@@ -177,7 +189,7 @@ export function exactMatch(items, names, year) {
   const want = new Set(names.map(plain).filter(Boolean));
   const hits = items.filter(i => {
     const p = parseName(i.name);
-    return p.titles.some(t => want.has(plain(t))) && !(year != null && p.year != null && Math.abs(year - p.year) > 1);
+    return [...p.titles, ...(i.aliases ?? [])].some(t => want.has(plain(t))) && !(year != null && p.year != null && Math.abs(year - p.year) > 1);
   });
   return hits.find(i => year != null && parseName(i.name).year === year) ?? hits[0] ?? null;
 }
@@ -187,7 +199,7 @@ export function looseMatch(items, names, year) {
   const want = names.map(plain).filter(n => n.length >= 5);
   return items.find(i => {
     const p = parseName(i.name);
-    return p.year === year && p.titles.map(plain).some(n => want.some(w => n.startsWith(w) || w.startsWith(n) && n.length >= 5));
+    return p.year === year && [...p.titles, ...(i.aliases ?? [])].map(plain).some(n => want.some(w => n.startsWith(w) || w.startsWith(n) && n.length >= 5));
   }) ?? null;
 }
 const shortened = name => {
@@ -243,13 +255,13 @@ async function bridge(addon, target, links, info) {
   }
   hit ??= looseMatch(results, names, year);
   const shown = target.localName ?? target.name;
-  if (!hit) return { streams: [], failed, note: failed ? `addon neodpovedal pri hľadaní „${shown}“` : `„${shown}“${year ? ` (${year})` : ''} sa v addone nenašlo` };
+  if (!hit) return { streams: [], failed, note: failed ? `neodpovedal pri hľadaní „${shown}“` : `„${shown}“${year ? ` (${year})` : ''} sa nenašlo` };
   return sourcesOf(addon, target, hit.id, false, hit.name);
 }
 
 async function sourcesOf(addon, target, id, isEpisode, name) {
   if (target.type === 'series' && !isEpisode) {
-    const full = await getJSON(resourceURL(addon.url, 'meta', 'series', id)).then(r => r?.meta && cleanMeta(r.meta), () => null);
+    const full = await metaOf(addon, 'series', id).catch(() => null);
     const v = full?.videos?.find(x => x.season === target.season && x.episode === target.episode);
     if (!v) return { streams: [], note: `seriál nájdený, ale časť S${target.season}E${target.episode} nie` };
     const s = await streamList(addon, 'series', v.id).catch(() => null);

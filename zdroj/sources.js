@@ -4,7 +4,8 @@ import * as store from './store.js';
 import * as addons from './addons.js';
 import * as tmdb from './tmdb.js';
 import * as speed from './speed.js';
-import * as webshare from './webshare.js';
+import * as builtin from './builtin.js';
+import { ADDON as SOSAC } from './sosac.js';
 import { MATCH } from './match.js';
 import { LANG, Q, langBadge, classify, classifyTrack, subtitleLanguages, detectQuality, estimateQuality, qualityLabel, formatSize, sizeIn, isTooBig,
          fromCinema, audioFormat, playRisk, lines, plural } from './rules.js';
@@ -17,28 +18,31 @@ const fileNameOf = s => s.behaviorHints?.filename || [s.title, s.description, s.
 const lastPart = url => { try { return decodeURIComponent(new URL(url).pathname.split('/').pop()); } catch { return null; } };
 const number = x => { const n = typeof x === 'string' ? parseFloat(x) : x; return Number.isFinite(n) ? n : null; };
 
-/** Kto pozeral cez addon Webshare, pokračuje tým istým súborom aj cez vstavaný zdroj a naopak. */
-const isSameAddon = (a, b) => a === b || webshare.isAddon(a) && webshare.isAddon(b);
+/** Podľa čoho sa spozná ten istý súbor v addone aj vo vstavanom zdroji: Webshare má názov súboru, Sosáč „CZ - HD“. */
+function twin(s, addon) {
+  const own = builtin.ALL.find(b => b.isAddon(addon.manifest.name)), text = own?.ADDON === SOSAC ? s.title ?? s.name : own && fileNameOf(s);
+  return typeof text !== 'string' ? null : own.ADDON === SOSAC ? 'sosac ' + text.split(' - ').slice(0, 2).join(' - ').toLowerCase() : text.toLowerCase();
+}
 
 /** groups = [{ addon, streams }]; title = TitleMatcher, alebo null, keď všetky zdroje patria k titulu.
  *  Poradie: SK, CZ, EN, neoznačené; potom istota prehratia, plynulosť na nameranom pripojení (speeds) a kvalita.
- *  Skryje sa iný jazyk, torrenty, 4K a súbory od 20 GB. Čo z addonu Webshare našiel aj vstavaný Webshare, čaká v copies ako náhrada. */
+ *  Skryje sa iný jazyk, torrenty, 4K a súbory od 20 GB. Čo z addonu Webshare alebo Sosáč našiel aj vstavaný zdroj, čaká v copies ako náhrada. */
 export function rank(groups, title = null, speeds = null) {
   const out = { items: [], unsure: [], others: [], hiddenSD: [], cannot: [], copies: [], isSeries: title?.isSeries ?? false, otherLanguage: 0, unsupported: 0, tooBig: 0 };
   const all = [], copies = [], own = new Map(), places = {};
   let n = 0;
-  // Čo našiel vstavaný Webshare: názov súboru a veľkosť. Miesto v poradí mu ostáva po addone.
-  for (const g of groups) if (g.addon === webshare.ADDON) for (const s of g.streams) { const k = fileNameOf(s)?.toLowerCase(); if (k && !own.has(k)) own.set(k, number(s.behaviorHints?.videoSize)); }
+  // Čo našiel vstavaný Webshare a Sosáč, aj s veľkosťou. Miesto v poradí im ostáva po addone.
+  for (const g of groups) if (builtin.of(g.addon)) for (const s of g.streams) { const k = twin(s, g.addon); if (k && !own.has(k)) own.set(k, number(s.behaviorHints?.videoSize)); }
   for (const g of groups) g.streams.forEach((s, i) => {
     n++;
-    const isOwn = g.addon === webshare.ADDON, known = isOwn ? s.known : null;
+    const isOwn = !!builtin.of(g.addon), known = isOwn ? s.known : null;
     if (typeof s.url !== 'string' || !isOwn && !/^https?:/i.test(s.url)) { out.unsupported++; return; }
     const parts = [s.name, s.title, s.description, s.behaviorHints?.filename ?? lastPart(s.url)].filter(x => typeof x === 'string');
-    const size = number(s.behaviorHints?.videoSize) ?? sizeIn(parts), name = fileNameOf(s), key = name?.toLowerCase() ?? '';
+    const size = number(s.behaviorHints?.videoSize) ?? sizeIn(parts), name = fileNameOf(s), key = twin(s, g.addon);
     let lang = classify(parts, g.addon.manifest.name);
     // Čo názov neprezradil, vie samotné video.
     if (known?.lang != null && (lang === LANG.unknown || known.lang <= LANG.cz && known.lang < lang)) lang = known.lang;
-    const isCopy = !isOwn && own.has(key) && webshare.isAddon(g.addon.manifest.name) && (own.get(key) == null || size == null || Math.abs(own.get(key) - size) < own.get(key) * 0.1);
+    const isCopy = !isOwn && own.has(key) && (own.get(key) == null || size == null || Math.abs(own.get(key) - size) < own.get(key) * 0.1);
     const match = title && name ? title.judge(name, size, known?.duration ?? null) : MATCH.right;
     // Koľko je skrytých, zaujíma len pri zdrojoch, ktoré k titulu patria.
     const counts = match === MATCH.other || isCopy ? 0 : 1;
@@ -53,7 +57,7 @@ export function rank(groups, title = null, speeds = null) {
     if (Object.keys(s.behaviorHints?.proxyHeaders?.request ?? {}).length) risk = Math.max(risk, 1);
     if (isCopy) places[key] = Math.min(places[key] ?? n, n);
     (isCopy ? copies : all).push({ n: isOwn ? places[key] ?? n : n, id: `${g.addon.manifest.id}#${i}`, addon: g.addon.manifest.name, url: s.url, lang, quality, isEstimate: quality !== stated, match, size,
-               audio: audioFormat(parts), subtitles: subtitleLanguages(parts), cinema: fromCinema(parts), risk, isHeavy: speed.isHeavy(speeds, size, g.addon.manifest.name, out.isSeries, known?.duration), filename: name ?? lastPart(s.url),
+               audio: audioFormat(parts), subtitles: subtitleLanguages(parts), cinema: fromCinema(parts), risk, isHeavy: speed.isHeavy(speeds, size, g.addon.manifest.name, out.isSeries, known?.duration), filename: name ?? (isOwn ? null : lastPart(s.url)), ownSubtitles: Array.isArray(s.subtitles) ? s.subtitles : [],
                label: String(s.behaviorHints?.filename ?? s.title ?? s.name ?? '').slice(0, 120),
                text: lines([s.title, s.description, s.behaviorHints?.filename, s.name].find(x => typeof x === 'string' && x.trim()) ?? '').map(l => l.trim()).filter(Boolean).join(' · ') });
   });
@@ -80,14 +84,14 @@ export const EMPTY = rank([]);
 export const hintOf = s => ({ addon: s.addon, lang: s.lang, quality: s.quality, label: s.label });
 function best(r, hint) {
   // Súbor, ktorý si človek pri titule už vybral, platí vždy, aj nahrávka z kina.
-  const same = hint?.label && [...r.items, ...r.unsure, ...r.others].find(s => isSameAddon(s.addon, hint.addon) && s.label === hint.label);
+  const same = hint?.label && [...r.items, ...r.unsure, ...r.others].find(s => builtin.isSameAddon(s.addon, hint.addon) && s.label === hint.label);
   if (same) return [same, 100];
   let items = r.items.filter(s => !s.cinema);
   if (!items.length && r.isSeries) items = r.unsure.filter(s => !s.cinema);
   if (!hint) return [items[0] ?? null, 0];
   let found = [null, -Infinity];
   for (const s of items) {
-    const n = (s.lang === hint.lang ? 8 : 0) + (isSameAddon(s.addon, hint.addon) ? 4 : 0) + (s.quality === hint.quality ? 2 : 0) - s.risk - (s.isHeavy ? 7 : 0);
+    const n = (s.lang === hint.lang ? 8 : 0) + (builtin.isSameAddon(s.addon, hint.addon) ? 4 : 0) + (s.quality === hint.quality ? 2 : 0) - s.risk - (s.isHeavy ? 7 : 0);
     if (n > found[1]) found = [s, n];
   }
   return found;
@@ -137,8 +141,8 @@ export class Failover {
 
 // MARK: Hľadanie
 
-/** Kde sa hľadajú zdroje: addony a po nich vstavaný Webshare, ak je prihlásený. */
-export const searched = () => [...addons.sourceAddons(), ...(webshare.isReady() ? [webshare.ADDON] : [])];
+/** Kde sa hľadajú zdroje: addony a po nich vstavané zdroje, do ktorých je zariadenie prihlásené. */
+export const searched = () => [...addons.sourceAddons(), ...builtin.ready().map(s => s.ADDON)];
 
 /** Hľadá vo všetkých addonoch naraz; onChange sa zavolá po každej odpovedi. */
 class SourceSearch {
@@ -161,9 +165,9 @@ class SourceSearch {
     await Promise.all([
       compares && addons.within(8, tmdb.matcher(target)).then(m => { if (m) { title = m; update(); } }),
       ...list.map(async (addon, i) => {
-        const name = addon.manifest.name, r = await addons.within(25, addon === webshare.ADDON ? webshare.streams(target, known) : addons.streams(addon, target, { links, info: known }));
+        const name = addon.manifest.name, own = builtin.of(addon), r = await addons.within(25, own ? own.streams(target, known, links) : addons.streams(addon, target, { links, info: known }));
         if (r?.streams.length) groups[i] = { addon, streams: r.streams };
-        else notes[i] = `${name}: ${r ? r.note ?? 'žiadne zdroje' : 'addon neodpovedal'}`;
+        else notes[i] = `${name}: ${r ? r.note ?? 'žiadne zdroje' : 'neodpovedal'}`;
         if (!r || r.failed) this.isComplete = false;
         update();
       })]);
@@ -180,7 +184,7 @@ const searches = new Map();
 /** Hľadanie začne už detail a „Prehrať“ sa k nemu len pridá. */
 export function searchFor(target, fresh = false) {
   for (const [k, s] of searches) if (!s.isUsable) searches.delete(k);
-  const key = [target.videoId, target.name, target.year, store.speed()?.date, store.webshare()?.login, store.webshare()?.key, ...store.addons().map(a => a.url)].join('|');
+  const key = [target.videoId, target.name, target.year, store.speed()?.date, ...builtin.ready().flatMap(s => Object.values(s.account.stored())), ...store.addons().map(a => a.url)].join('|');
   if (fresh || !searches.has(key)) searches.set(key, new SourceSearch(target));
   return searches.get(key);
 }
@@ -201,12 +205,12 @@ export function sortSubtitles(items, perLanguage = 8) {
   return [...out.sk.slice(0, perLanguage).map((url, i) => ({ url, lang: LANG.sk, label: `Slovenské ${i + 1}` })),
           ...out.cz.slice(0, perLanguage).map((url, i) => ({ url, lang: LANG.cz, label: `České ${i + 1}` }))];
 }
-/** Slovenské a za nimi české titulky. */
+/** Titulky z internetu a z addonov ako [{ url, lang }], ešte neroztriedené. */
 export async function findSubtitles(target, filename) {
   const urls = [SUBTITLES + '/manifest.json', ...store.addons().filter(a => addons.has(a.manifest, 'subtitles')).map(a => a.url)];
   const extras = filename ? [['filename', filename]] : [];
   const lists = await Promise.all([...new Set(urls)].map(u => addons.getJSON(addons.resourceURL(u, 'subtitles', target.type, target.videoId, extras)).then(r => r?.subtitles ?? [], () => [])));
-  return sortSubtitles(lists.flat());
+  return lists.flat();
 }
 export async function loadSubtitles(url) {
   const r = await fetch(url, { signal: AbortSignal.timeout(15_000), credentials: 'omit', referrerPolicy: 'no-referrer' });

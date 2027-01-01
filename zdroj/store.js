@@ -47,7 +47,9 @@ export const speed = () => read('speed', null);
 export const setSpeed = v => { if (v) write('speed', v); else forget('speed'); changed('speed'); };
 /** Prihlásenie do Webshare z iPhonu: { login, key }, kde key je odtlačok hesla. */
 export const webshare = () => read('webshare', null);
-export const setWebshare = v => { if (v) write('webshare', v); else forget('webshare'); changed('webshare'); };
+/** Prihlásenie na Streamuj.tv, kde sú videá zo Sosáča, v rovnakom tvare. */
+export const sosac = () => read('sosac', null);
+export const signOut = key => { forget(key); changed(key); };
 export const searches = () => read('searches', []);
 export const rememberSearch = q => write('searches', [q, ...searches().filter(x => x.toLowerCase() !== q.toLowerCase())].slice(0, 10));
 
@@ -180,8 +182,8 @@ export function importData(d) {
   const text = x => typeof x === 'string' && x ? x : null, num = x => Number.isFinite(x) ? x : null;
   const type = x => x === 'series' ? 'series' : 'movie';
   if (text(d.tmdb)) write('tmdb', d.tmdb);
-  const hasWebshare = !!text(d.webshare?.login) && !!text(d.webshare?.key);
-  if (hasWebshare) write('webshare', { login: d.webshare.login, key: d.webshare.key });
+  const accounts = ['webshare', 'sosac'].filter(k => text(d[k]?.login) && text(d[k]?.key));
+  for (const k of accounts) write(k, { login: d[k].login, key: d[k].key });
   let films = 0, seen = 0;
   const saved = [...list()];
   for (const m of Array.isArray(d.list) ? d.list : []) {
@@ -205,5 +207,5 @@ export function importData(d) {
   saveProgress(all);
   if (Array.isArray(d.watched)) write('watched', [...new Set([...read('watched', []), ...d.watched.filter(text)])].slice(-4000));
   changed('all');
-  return { films, seen, hasWebshare };
+  return { films, seen, accounts };
 }
