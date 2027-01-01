@@ -6,6 +6,10 @@ struct HomeLayout: Codable, Hashable {
     private(set) var order: [String] = []
     private(set) var hidden: [String] = []
     private(set) var changed = Date.distantPast
+    /// Filmy, ktoré už boli pozreté, sa na Domove neukazujú. Pribudlo neskôr, preto voliteľné.
+    private var hidesWatched: Bool?
+
+    var showsWatched: Bool { hidesWatched != true }
 
     var isOriginal: Bool { order.isEmpty && hidden.isEmpty }
 
@@ -31,6 +35,12 @@ struct HomeLayout: Codable, Hashable {
         touch()
     }
 
+    mutating func setShowsWatched(_ shows: Bool) {
+        hidesWatched = !shows
+        touch()
+    }
+
+    /// Len poradie a skryté zoznamy, pozretých filmov sa netýka.
     mutating func reset() {
         order = []
         hidden = []

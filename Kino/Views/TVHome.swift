@@ -52,6 +52,7 @@ private struct TVRow: Identifiable {
     enum Kind { case cards, discover, note, loading }
 
     static let discover = "discover"
+    static let themes = "themes"
 
     let id: String
     var kind = Kind.cards
@@ -85,6 +86,7 @@ struct TVHome: View {
     @EnvironmentObject private var tmdb: TMDBStore
     @Environment(TVMenu.self) private var menu
     @Environment(TVStage.self) private var stage
+    @Environment(WatchlistManager.self) private var watchlist
     /// Katalógy addonov sú až pod objavovaním, načítajú sa, keď sa k nemu výber dostane.
     @State private var wantsCatalogs = false
     /// Zmena presunie výber na prvú platformu alebo na prvý žáner.
@@ -161,11 +163,12 @@ struct TVHome: View {
         } else {
             rows.append(TVRow(id: "key", kind: .note, title: "Na objavovanie treba TMDB kľúč.", note: "Zadaj ho v Nastaveniach, v sekcii TMDB."))
         }
+        rows.append(TVRow(id: TVRow.themes, title: "Výbery", items: content.themes.map(StageItem.theme)))
         guard showsCatalogs else { return rows }
         let sources = addons.homeCatalogs
         let found = catalogs.rows(sources)
         rows += found.map { c in
-            TVRow(id: c.id, title: c.title, items: c.items.prefix(30).map(StageItem.addon), catalog: c)
+            TVRow(id: c.id, title: c.title, items: watchlist.unwatched(c.items, if: !addons.layout.showsWatched).prefix(30).map(StageItem.addon), catalog: c)
         }
         if catalogs.isLoading(sources) {
             rows.append(TVRow(id: "loading", kind: .loading, title: found.isEmpty ? "Načítavam katalógy…" : "Načítavam ďalšie…"))
@@ -180,7 +183,8 @@ struct TVHome: View {
     private var list: some View {
         VStack(alignment: .leading, spacing: 7) {
             TVSorts()
-            if model.results.isEmpty {
+            let unfinished = model.until.map { TimeLimit.unfinished(content.resume, until: $0) } ?? []
+            if model.results.isEmpty && unfinished.isEmpty {
                 TVListState()
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, Place.edge)
@@ -188,6 +192,10 @@ struct TVHome: View {
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 27) {
+                        ForEach(unfinished) { r in
+                            let item = StageItem.resume(r)
+                            TVPoster(title: item.title.title, progress: r.fraction, onFocus: { stage.focus(item, in: Self.listRow) }) { actions.play(item) }
+                        }
                         ForEach(model.results) { t in poster(t) }
                         if model.error != nil { TVEndCard(again: model, size: Place.poster, scale: 1.127) }
                     }
@@ -197,7 +205,7 @@ struct TVHome: View {
                 .scrollClipDisabled()
                 .focusSection()
                 // Iný výber sa ukazuje od začiatku.
-                .id("\(model.isMovie) \(model.provider ?? 0) \(model.genre ?? 0) \(model.sort.rawValue) \(model.languageOrder)")
+                .id("\(model.isMovie) \(model.provider ?? 0) \(model.genre ?? 0) \(model.sort.rawValue) \(model.languageOrder) \(model.until?.timeIntervalSince1970 ?? 0)")
             }
         }
         .padding(.top, Place.sorts)
@@ -258,7 +266,11 @@ private struct TVStageView: View {
             StageShade(tint: tint, edge: .bottom, stops: [(0, 0.94), (0.3, 0.76), (0.6, 0)])
             StageShade(tint: tint, edge: .top, stops: [(0, 0.86), (0.11, 0.78), (0.18, 0.68), (0.27, 0.34), (0.35, 0.09), (0.41, 0)])
             Group {
-                if let title {
+                if case .theme(let t)? = item {
+                    TVThemeText(item: t)
+                        .id(t.id)
+                        .transition(.opacity)
+                } else if let title {
                     TVStageText(title: title, chosen: chosen, lines: isList ? 2 : 3)
                         .id(title.id)
                         .transition(.opacity)
@@ -279,7 +291,7 @@ private struct TVStageView: View {
             }
         }
         .foregroundStyle(.white)
-        .animation(.easeInOut(duration: 0.3), value: title?.id)
+        .animation(.easeInOut(duration: 0.3), value: item?.id)
         .animation(.easeInOut(duration: 0.3), value: isList)
     }
 
@@ -309,6 +321,7 @@ private struct TVStageView: View {
         case .dubbed: return "Podržaním film skryjete"
         case .film: return "Podržaním uložíte do zoznamu"
         case .addon: return "Podržaním otvoríte celý zoznam"
+        case .theme(let t): return t.theme.isOrdered ? "Filmy sú v správnom poradí" : "Stlačením otvoríte celý výber"
         }
     }
 }
@@ -323,6 +336,7 @@ private struct TVStageText: View {
         VStack(alignment: .leading, spacing: 18) {
             StageName(name: info.name ?? title.title.name, size: 105)
             StageMeta(info: info, isMovie: title.isMovie, chosen: chosen, size: 28)
+            StageEnd(info: info, size: 28)
             if let overview = info.overview {
                 Text(overview)
                     .font(.system(size: 30))
@@ -331,6 +345,25 @@ private struct TVStageText: View {
                     .foregroundStyle(.white.opacity(0.95))
                     .frame(width: 810, alignment: .leading)
             }
+        }
+        .frame(width: 1050, alignment: .leading)
+    }
+}
+
+/// Tematický výber na veľkom obrázku.
+private struct TVThemeText: View {
+    let item: ThemeItem
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            StageName(name: item.theme.title, size: 105)
+            Text([item.theme.note, item.caption].compactMap { $0 }.joined(separator: "  ·  ")).font(.system(size: 28, weight: .semibold))
+            Text(item.names)
+                .font(.system(size: 30))
+                .lineSpacing(5)
+                .lineLimit(3)
+                .foregroundStyle(.white.opacity(0.95))
+                .frame(width: 810, alignment: .leading)
         }
         .frame(width: 1050, alignment: .leading)
     }
@@ -557,6 +590,8 @@ private struct TVCards: View {
             HoldButton(name: title.title.name, menu: [
                 detail, HoldItem(name: "Skryť", icon: "eye.slash", isDestructive: true) { remove(item) },
             ], action: { actions.open(item) }) { face(item, title) }
+        case .theme:
+            Button { actions.open(item) } label: { face(item, title) }
         case .film, .addon:
             TitleButton(title: title.title, onAll: row.catalog.map { c in { actions.openCatalog(c) } },
                         action: { actions.open(item) }) { face(item, title) }
@@ -564,7 +599,7 @@ private struct TVCards: View {
     }
 
     private func face(_ item: StageItem, _ title: StageTitle) -> some View {
-        WideCard(title: title, size: Place.card, progress: item.progress, asks: row.asks, hidesName: true, showsMarks: !row.asks)
+        WideCard(title: title, size: Place.card, progress: item.progress, asks: row.asks, hidesName: true, showsMarks: !row.asks && row.id != TVRow.themes)
     }
 
     /// Výber prejde na susednú kartu; systém by ho mohol dať aj do iného riadka.
@@ -637,6 +672,8 @@ struct TVCardStyle: ButtonStyle {
 /// Plagát v žánri. Čo je to za film, povie veľký obrázok.
 private struct TVPoster: View {
     let title: PosterTitle
+    /// Rozpozeraný film.
+    var progress: Double? = nil
     let onFocus: () -> Void
     let onOpen: () -> Void
     @Environment(WatchlistManager.self) private var watchlist
@@ -645,6 +682,9 @@ private struct TVPoster: View {
         TitleButton(title: title, action: onOpen) {
             PosterFace(title: title, marks: watchlist.marks(for: title))
                 .frame(width: Place.poster.width, height: Place.poster.height)
+                .overlay(alignment: .bottom) {
+                    if let progress { ProgressLine(value: progress, height: 9).padding(16) }
+                }
         }
         .buttonStyle(TVCardStyle(scale: 1.127, onFocus: onFocus))
     }
@@ -768,7 +808,8 @@ private struct TVBar: View {
 private struct TVSorts: View {
     var onFocus: () -> Void = {}
 
-    private enum Spot: Hashable { case sort(DiscoverModel.Sort), language, movies, series }
+    private enum Spot: Hashable { case sort(DiscoverModel.Sort), language, until, movies, series }
+    @State private var picksTime = false
 
     @EnvironmentObject private var model: DiscoverModel
     @FocusState private var focused: Spot?
@@ -779,6 +820,8 @@ private struct TVSorts: View {
                 button(s.label, .sort(s), isSelected: model.sort == s) { await model.setSort(s) }
             }
             button("SK › CZ › EN", .language, isSelected: model.languageOrder) { await model.setLanguageOrder(!model.languageOrder) }
+            button(UntilDialog.label(model.until), .until, isSelected: model.until != nil) { picksTime = true }
+                .untilDialog(isPresented: $picksTime, keepsList: false)
             Spacer()
             HStack(spacing: 0) {
                 button("Filmy", .movies, isSelected: model.isMovie) { await model.setType(true) }

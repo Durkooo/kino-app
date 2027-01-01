@@ -22,6 +22,9 @@ struct HomeView: View {
     @EnvironmentObject private var library: LibraryStore
     @EnvironmentObject private var episodes: NewEpisodesModel
     @EnvironmentObject private var dubbing: DubbingWatch
+    @EnvironmentObject private var addons: AddonStore
+    @Environment(WatchlistManager.self) private var watchlist
+    @Environment(\.scenePhase) private var phase
     @State private var opened: DetailRequest?
     @State private var resume: PlaybackTarget?
     @State private var openedCatalog: CatalogRow?
@@ -40,10 +43,21 @@ struct HomeView: View {
                 .navigationDestination(item: $opened) { DetailView(item: $0.item, part: $0.part, playsAtOnce: $0.plays) }
                 .navigationDestination(item: $resume) { StreamsView(target: $0, autoplay: true) }
                 .navigationDestination(item: $openedCatalog) { CatalogListView(row: $0) }
+                .onChange(of: HiddenKey(shows: addons.layout.showsWatched, index: watchlist.index, known: watchlist.revision), initial: true) { _, key in hideWatched(key.shows) }
+                .onChange(of: phase) { _, now in if now == .active { Task { await model.refreshUntil() } } }
                 .task(id: tmdb.credential) { load() }
                 .refreshesDubbing()
                 .refreshesEpisodes()
         }
+    }
+
+    private struct HiddenKey: Equatable {
+        let shows: Bool, index: TitleIndex, known: Int
+    }
+
+    private func hideWatched(_ shows: Bool) {
+        let marks = watchlist
+        model.setHidden(shows ? nil : { marks.marks(for: PosterTitle($0, isMovie: true)).isWatched })
     }
 
     @ViewBuilder private var screen: some View {
@@ -60,12 +74,13 @@ struct HomeView: View {
     }
 
     private var content: HomeContent {
-        let resume = library.continueWatching
+        let resume = library.continueWatching, watched = library.watchedIDs
         return HomeContent(
             resume: resume,
-            episodes: NewEpisodes.items(from: episodes.news, watched: library.watchedIDs.union(episodes.hidden),
+            episodes: NewEpisodes.items(from: episodes.news, watched: watched.union(episodes.hidden),
                                         offered: Set(resume.map(\.target.videoId))),
-            dubbed: Dubbing.news(library.watchlist, records: dubbing.records, watched: library.watchedIDs))
+            dubbed: Dubbing.news(library.watchlist, records: dubbing.records, watched: watched),
+            themes: ThemeItem.all(watched: watched))
     }
 
     /// Po návrate z detailu sa nesmie načítať odznova, stratilo by sa miesto v zozname.
@@ -95,6 +110,8 @@ struct HomeView: View {
             opened = DetailRequest(item: f.meta, plays: plays)
         case .addon(let m):
             opened = DetailRequest(item: m, plays: plays)
+        case .theme(let t):
+            openedCatalog = t.theme.row
         case .film(let t, let isMovie):
             guard !resolving else { return }
             resolving = true
@@ -112,7 +129,7 @@ struct HomeView: View {
             case .resume(let r): library.dismissFromContinue(metaId: r.target.metaId)
             case .episode(let e): episodes.hide(e)
             case .dubbed(let f): dubbing.hide(f.id)
-            case .film, .addon: break
+            case .film, .addon, .theme: break
             }
         }
     }

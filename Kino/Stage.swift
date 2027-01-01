@@ -138,6 +138,7 @@ enum StageItem: Identifiable, Hashable {
     case dubbed(DubbedFilm)
     case film(TMDBItem, isMovie: Bool)
     case addon(MetaItem)
+    case theme(ThemeItem)
 
     var title: StageTitle {
         switch self {
@@ -146,6 +147,7 @@ enum StageItem: Identifiable, Hashable {
         case .dubbed(let f): return StageTitle(f.meta)
         case .film(let t, let isMovie): return StageTitle(t, isMovie: isMovie)
         case .addon(let m): return StageTitle(m)
+        case .theme(let t): return StageTitle(t.cover)
         }
     }
 
@@ -156,6 +158,7 @@ enum StageItem: Identifiable, Hashable {
         case .dubbed(let f): return f.id
         case .film(let t, let isMovie): return "\(isMovie ? "movie" : "tv")-\(t.id)"
         case .addon(let m): return m.id
+        case .theme(let t): return t.id
         }
     }
 
@@ -170,6 +173,7 @@ enum StageItem: Identifiable, Hashable {
         case .resume(let r): return r.status
         case .episode(let e): return e.caption
         case .dubbed(let f): return f.caption
+        case .theme(let t): return t.caption
         case .film, .addon: return nil
         }
     }
@@ -182,6 +186,7 @@ enum StageItem: Identifiable, Hashable {
         case .dubbed(let f): return f.isSlovak ? "Pribudol slovenský dabing" : "Pribudol český dabing"
         case .film(_, let isMovie): return isMovie ? "Populárny film" : "Populárny seriál"
         case .addon: return "Z addonu"
+        case .theme: return "Výber"
         }
     }
 
@@ -189,7 +194,7 @@ enum StageItem: Identifiable, Hashable {
     var isRemovable: Bool {
         switch self {
         case .resume, .episode, .dubbed: return true
-        case .film, .addon: return false
+        case .film, .addon, .theme: return false
         }
     }
 }

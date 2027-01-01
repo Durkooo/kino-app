@@ -9,6 +9,21 @@ struct HomeListsView: View {
         List {
             Section {
                 #if os(tvOS)
+                Button { change { $0.setShowsWatched(!addons.layout.showsWatched) } } label: {
+                    HStack {
+                        Text("Skryť pozreté filmy")
+                        Spacer()
+                        Text(addons.layout.showsWatched ? "Nie" : "Áno").foregroundStyle(.secondary)
+                    }
+                }
+                #else
+                Toggle("Skryť pozreté filmy", isOn: Binding(get: { !addons.layout.showsWatched }, set: { hides in change { $0.setShowsWatched(!hides) } }))
+                #endif
+            } footer: {
+                Text("Filmy, ktoré ste už videli, sa na Domove neukážu. V Knižnici, v hľadaní a vo výberoch ostanú.")
+            }
+            Section {
+                #if os(tvOS)
                 ForEach(all) { row($0, in: all) }
                 #else
                 ForEach(all) { row($0) }
@@ -34,7 +49,7 @@ struct HomeListsView: View {
                 }
             }
         }
-        .navigationTitle("Zoznamy na Domove")
+        .navigationTitle("Domov")
         #if os(iOS)
         // Čiarky na posúvanie sú viditeľné hneď, bez tlačidla Upraviť.
         .environment(\.editMode, .constant(.active))

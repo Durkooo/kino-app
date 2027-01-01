@@ -41,7 +41,7 @@ struct SettingsView: View {
                 Section("Domov") {
                     NavigationLink(value: Page.lists) {
                         HStack {
-                            Label("Zoznamy na Domove", systemImage: "list.bullet.indent")
+                            Label("Zoznamy a pozreté filmy", systemImage: "list.bullet.indent")
                             Spacer()
                             Text("\(addons.homeCatalogs.count)").foregroundStyle(.secondary)
                         }

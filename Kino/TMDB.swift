@@ -235,8 +235,17 @@ final class DiscoverModel: ObservableObject {
     /// Zoznam všetkých filmov alebo seriálov, bez zvolenej platformy a žánru.
     @Published private(set) var browsing = false
 
-    /// Je zvolená platforma alebo žáner, takže namiesto Domova je na obrazovke zoznam.
-    var isList: Bool { provider != nil || genre != nil || browsing }
+    /// Len filmy, ktoré sa skončia do tohto času.
+    @Published private(set) var until: Date?
+
+    /// Je zvolená platforma, žáner alebo čas, takže namiesto Domova je na obrazovke zoznam.
+    var isList: Bool { provider != nil || genre != nil || until != nil || browsing }
+
+    /// Ktoré filmy z TMDB na Domov nepatria, lebo ich už niekto videl; nil = ukazujú sa všetky.
+    private var isHidden: ((TMDBItem) -> Bool)?
+    /// Všetko načítané, aj skryté.
+    private var allResults: [TMDBItem] = []
+    private var allPopular: [TMDBItem] = []
 
     /// Poradie podľa pôvodného jazyka: najprv SK, potom CZ, potom EN (iné jazyky sa neponúkajú).
     @Published private(set) var languageOrder = false
@@ -246,6 +255,8 @@ final class DiscoverModel: ObservableObject {
     /// Populárne filmy na Domove iPhonu. Výber platformy ani žánru ich nemení.
     @Published private(set) var popular: [TMDBItem] = []
     @Published private(set) var popularFailed = false
+    /// Všetky populárne filmy, ktoré sa na Domove ukazujú, sú už načítané.
+    var popularEnded: Bool { popularPage >= Self.popularPages }
     private var popularPage = 0
     private var popularLoading = false
     static let popularPages = 5
@@ -261,6 +272,7 @@ final class DiscoverModel: ObservableObject {
     /// Už sa o zoznam požiadalo; dovtedy prázdny zoznam nič neznamená.
     var isLoaded: Bool { generation > 0 }
     private var loadingGen: Int?
+    private var loadedAt = Date.distantPast
 
     private var kind: String { isMovie ? "movie" : "tv" }
 
@@ -269,6 +281,7 @@ final class DiscoverModel: ObservableObject {
     func setType(_ movie: Bool) async {
         guard movie != isMovie else { return }
         isMovie = movie
+        if !movie { until = nil }
         if let g = genre {
             genre = Genres.counterpart(of: g, isMovie: movie)
             // Napríklad horory medzi seriálmi nie sú. Ukážu sa všetky, nie Domov.
@@ -300,15 +313,55 @@ final class DiscoverModel: ObservableObject {
     /// Žáner aj typ naraz (iPhone). Bez žánru sú to všetky filmy alebo seriály.
     func pick(genre id: Int?, movies: Bool) async {
         isMovie = movies
+        if !movies { until = nil }
         genre = id
         browsing = id == nil
         await reload()
+    }
+
+    /// „Stihnem do 22:30“. Seriály sa tak hľadať nedajú, preto sú to vždy filmy.
+    /// - Parameter keepsList: po zrušení času ostanú všetky filmy, nie Domov (iPhone)
+    func setUntil(_ date: Date?, keepsList: Bool = false) async {
+        guard date != until || (results.isEmpty && !loading) else { return }
+        if date != nil { isMovie = true } else if keepsList && genre == nil && provider == nil { browsing = true }
+        until = date
+        await reload()
+    }
+
+    /// Čas beží: čo sa ešte pred hodinou stihlo, teraz už nemusí.
+    func refreshUntil(now: Date = Date()) async {
+        guard let until else { return }
+        if TimeLimit.isOver(until, now: now) { await setUntil(nil) } else if now.timeIntervalSince(loadedAt) > 15 * 60 { await reload() }
+    }
+
+    // MARK: Pozreté
+
+    func setHidden(_ isHidden: ((TMDBItem) -> Bool)?) {
+        self.isHidden = isHidden
+        show()
+        // Zo zoznamu mohlo ostať len pár filmov a ďalšie by sa načítali až pri posúvaní.
+        if !allResults.isEmpty, results.count < 12 {
+            let gen = generation
+            Task { await fetchNext(gen) }
+        }
+    }
+
+    private func show() {
+        let r = shown(allResults, areMovies: isMovie), p = shown(allPopular, areMovies: true)
+        if r != results { results = r }
+        if p != popular { popular = p }
+    }
+
+    private func shown(_ items: [TMDBItem], areMovies: Bool) -> [TMDBItem] {
+        guard areMovies, let isHidden else { return items }
+        return items.filter { !isHidden($0) }
     }
 
     /// Späť na Domov.
     func close() async {
         provider = nil
         genre = nil
+        until = nil
         browsing = false
         await reload()
     }
@@ -331,15 +384,20 @@ final class DiscoverModel: ObservableObject {
         guard !credential.isEmpty, !popularLoading, popularPage < Self.popularPages else { return }
         popularLoading = true
         defer { popularLoading = false }
-        let query = ["language": "sk-SK", "include_adult": "false", "sort_by": Sort.popular.order(isMovie: true), "page": String(popularPage + 1)]
-        guard let r = try? await TMDBClient.get(TMDBPage.self, path: "discover/movie", query: query, credential: credential) else {
-            popularFailed = !Task.isCancelled && popular.isEmpty
-            return
-        }
-        popularFailed = false
-        popularPage += 1
-        var seen = Set(popular.map(\.id))
-        popular += r.results.compactMap(\.value).filter { $0.posterPath != nil && seen.insert($0.id).inserted }
+        let before = popular.count
+        // Keď sú na strane skoro všetky už pozreté, berie sa aj ďalšia.
+        repeat {
+            let query = ["language": "sk-SK", "include_adult": "false", "sort_by": Sort.popular.order(isMovie: true), "page": String(popularPage + 1)]
+            guard let r = try? await TMDBClient.get(TMDBPage.self, path: "discover/movie", query: query, credential: credential) else {
+                popularFailed = !Task.isCancelled && popular.isEmpty
+                return
+            }
+            popularFailed = false
+            popularPage += 1
+            var seen = Set(allPopular.map(\.id))
+            allPopular += r.results.compactMap(\.value).filter { $0.posterPath != nil && seen.insert($0.id).inserted }
+            show()
+        } while popular.count < before + 5 && popularPage < Self.popularPages
     }
 
     /// Po chybe: prvá strana, prípadne len tá, ktorá chýba.
@@ -356,8 +414,10 @@ final class DiscoverModel: ObservableObject {
         page = 0
         totalPages = 1
         langIndex = 0
+        allResults = []
         results = []
         error = nil
+        loadedAt = Date()
         guard fillsHome || isList else {
             // Nový výber sa začína filmami.
             isMovie = true
@@ -422,6 +482,10 @@ final class DiscoverModel: ObservableObject {
             q[isMovie ? "primary_release_date.lte" : "first_air_date.lte"] = Episodes.today
             q["vote_count.gte"] = "10"
         }
+        if let until {
+            q["with_runtime.gte"] = String(TimeLimit.shortest)
+            q["with_runtime.lte"] = String(max(TimeLimit.shortest, TimeLimit.minutes(until)))
+        }
         if let genre { q["with_genres"] = String(genre) }
         if let p = provider {
             q["with_watch_providers"] = String(p)
@@ -435,10 +499,11 @@ final class DiscoverModel: ObservableObject {
             page = r.page
             totalPages = min(r.totalPages, 500)
             if error != nil { error = nil }
-            var seen = Set(results.map(\.id))
-            let fresh = r.results.compactMap(\.value).filter { $0.posterPath != nil && seen.insert($0.id).inserted }
-            results += fresh
-            return fresh.count
+            var seen = Set(allResults.map(\.id))
+            let before = results.count
+            allResults += r.results.compactMap(\.value).filter { $0.posterPath != nil && seen.insert($0.id).inserted }
+            show()
+            return results.count - before
         } catch {
             // Odchod z obrazovky nie je chyba.
             if gen == generation, !Task.isCancelled {

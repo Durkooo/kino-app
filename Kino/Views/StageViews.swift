@@ -13,6 +13,7 @@ struct HomeContent {
     var resume: [ResumeItem] = []
     var episodes: [NewEpisodeItem] = []
     var dubbed: [DubbedFilm] = []
+    var themes: [ThemeItem] = []
 }
 
 /// Čo sa dá s titulom na Domove urobiť.
@@ -53,6 +54,23 @@ struct StageMeta: View {
         .lineLimit(1)
         .minimumScaleFactor(0.75)
         .foregroundStyle(.white)
+    }
+}
+
+/// „Skončí o 22:24“ pri výbere podľa času.
+struct StageEnd: View {
+    let info: StageInfo
+    var size: CGFloat = 15
+    @EnvironmentObject private var model: DiscoverModel
+
+    var body: some View {
+        if model.until != nil, let minutes = info.runtime {
+            TimelineView(.everyMinute) { _ in
+                if let text = EndTime.text(remaining: Double(minutes) * 60) {
+                    Label(text, systemImage: "clock").font(.system(size: size, weight: .semibold)).foregroundStyle(Color.gold)
+                }
+            }
+        }
     }
 }
 

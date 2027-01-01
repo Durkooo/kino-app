@@ -38,6 +38,8 @@ struct CatalogRow: Identifiable, Hashable {
     var source: CatalogSource?
     /// Od koľkého titulu pokračuje druhá strana.
     var next = 0
+    /// Na poradí záleží, tituly sa číslujú.
+    var isOrdered = false
 }
 
 /// Riadky „Katalógy addonov“ na Domove. Pribúdajú zhora nadol, ako addony odpovedajú.

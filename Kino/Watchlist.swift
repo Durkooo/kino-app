@@ -12,7 +12,7 @@ final class WatchlistManager {
     /// Titul, ktorý sa nepodarilo uložiť.
     var failed: String?
     /// Zmení sa, keď sa zistia ďalšie ID, aby sa značky prekreslili.
-    private var revision = 0
+    private(set) var revision = 0
     @ObservationIgnored private var library: LibraryStore?
     @ObservationIgnored private var changes: [AnyCancellable] = []
     @ObservationIgnored private var indexed: (watched: Set<String>, list: [MetaItem])?
@@ -30,6 +30,11 @@ final class WatchlistManager {
     func marks(for t: PosterTitle) -> PosterMarks {
         _ = revision
         return index.marks(for: t, imdb: Self.imdb(t))
+    }
+
+    /// Bez filmov, ktoré už boli pozreté.
+    func unwatched(_ items: [MetaItem], if hides: Bool) -> [MetaItem] {
+        hides ? items.filter { $0.type != "movie" || !marks(for: PosterTitle($0)).isWatched } : items
     }
 
     /// Uloží titul do zoznamu alebo ho z neho odstráni. Čo už platí, nechá tak.

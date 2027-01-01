@@ -40,6 +40,8 @@ struct PhoneHome: View {
     @State private var current: String?
     @State private var picksGenre = false
     @State private var showsCatalogs = false
+    @State private var showsThemes = false
+    @State private var picksTime = false
     @State private var plan: PlanNotice?
 
     var body: some View {
@@ -51,7 +53,7 @@ struct PhoneHome: View {
             ZStack(alignment: .top) {
                 Color.black
                 if isList {
-                    PhoneList(place: place, actions: actions) { picksGenre = true }
+                    PhoneList(place: place, actions: actions, resume: content.resume) { picksGenre = true }
                         .transition(.opacity)
                 } else {
                     pager(pages, place)
@@ -70,6 +72,8 @@ struct PhoneHome: View {
                 .environmentObject(addons)
         }
         .navigationDestination(isPresented: $showsCatalogs) { PhoneCatalogs() }
+        .navigationDestination(isPresented: $showsThemes) { ThemesView(themes: content.themes) }
+        .untilDialog(isPresented: $picksTime, keepsList: true)
         .alert(plan?.title ?? "", isPresented: Binding(get: { plan != nil }, set: { if !$0 { plan = nil } }), presenting: plan) { p in
             Button("Rozumiem") { withAnimation { addons.markRead(p) } }
             Button("Pripomenúť neskôr", role: .cancel) {}
@@ -110,7 +114,7 @@ struct PhoneHome: View {
     private func ending(isEmpty: Bool) -> PhoneNote.Note? {
         if !tmdb.hasCredential { return .key }
         if model.popularFailed { return .failed }
-        return model.popular.isEmpty ? .loading : nil
+        return model.popular.isEmpty && !model.popularEnded ? .loading : nil
     }
 
     private func header(_ place: PhonePlace) -> some View {
@@ -128,6 +132,8 @@ struct PhoneHome: View {
                             }
                         }
                     }
+                    Button("Výbery") { showsThemes = true }
+                    if tmdb.hasCredential { Button(UntilDialog.label(nil)) { picksTime = true } }
                     Button("Katalógy") { showsCatalogs = true }
                 }
                 .buttonStyle(PillButtonStyle(background: Color(red: 0.08, green: 0.055, blue: 0.055).opacity(0.46)))
@@ -341,11 +347,13 @@ private struct PhoneNote: View {
 private struct PhoneList: View {
     let place: PhonePlace
     let actions: HomeActions
+    let resume: [ResumeItem]
     let onGenres: () -> Void
 
     @EnvironmentObject private var model: DiscoverModel
     @Environment(WatchlistManager.self) private var watchlist
     @State private var tint = StageTint.neutral
+    @State private var picksTime = false
     /// Pod nadpisom a platformami sú už plagáty, nie veľký obrázok.
     @State private var isScrolled = false
 
@@ -358,12 +366,13 @@ private struct PhoneList: View {
                 VStack(alignment: .leading, spacing: 16) {
                     if let t = model.results.first { stage(.film(t, isMovie: model.isMovie)) } else { Color.clear.frame(height: place.top + 100) }
                     sorts
+                    unfinished
                     if model.results.isEmpty { state } else { posters }
                 }
                 .padding(.bottom, place.bottom + 27)
             }
             // Iný výber sa ukazuje od začiatku.
-            .id("\(model.isMovie) \(model.genre ?? 0) \(model.provider ?? 0) \(model.sort.rawValue) \(model.languageOrder)")
+            .id("\(model.isMovie) \(model.genre ?? 0) \(model.provider ?? 0) \(model.sort.rawValue) \(model.languageOrder) \(model.until?.timeIntervalSince1970 ?? 0)")
             StageShade(tint: tint, edge: .top, stops: isScrolled ? [(0, 1), (0.72, 0.96), (1, 0)] : [(0, 0.8), (0.45, 0.46), (1, 0)])
                 .frame(height: place.top + 150)
             header
@@ -397,7 +406,8 @@ private struct PhoneList: View {
     }
 
     private var heading: String {
-        Genres.find(model.genre, isMovie: model.isMovie)?.name ?? (model.isMovie ? "Všetky filmy" : "Všetky seriály")
+        Genres.find(model.genre, isMovie: model.isMovie)?.name
+            ?? (model.until.map { "Stihnem do " + TimeLimit.text($0) } ?? (model.isMovie ? "Všetky filmy" : "Všetky seriály"))
     }
 
     private func stage(_ item: StageItem) -> some View {
@@ -409,6 +419,7 @@ private struct PhoneList: View {
             VStack(alignment: .leading, spacing: 11) {
                 StageName(name: info.name ?? title.title.name, size: place.isLow ? 30 : 38)
                 StageMeta(info: info, isMovie: title.isMovie, chosen: model.genre, size: 15, weight: .medium)
+                StageEnd(info: info)
                 PhoneButtons(title: title.title, play: "Prehrať", size: 50, onPlay: { actions.play(item) }, onDetail: { actions.open(item) })
             }
             .frame(maxWidth: 560, alignment: .leading)
@@ -434,6 +445,9 @@ private struct PhoneList: View {
                 ForEach(DiscoverModel.Sort.allCases) { s in
                     tab(s.shortLabel, isSelected: model.sort == s) { await model.setSort(s) }
                 }
+                Button(UntilDialog.label(model.until)) { picksTime = true }
+                    .buttonStyle(PillButtonStyle(isSelected: model.until != nil))
+                    .untilDialog(isPresented: $picksTime, keepsList: true)
                 tab("SK › CZ › EN", isSelected: model.languageOrder) { await model.setLanguageOrder(!model.languageOrder) }
                 TypeSwitch(movies: model.isMovie) { movies in Task { await model.setType(movies) } }
             }
@@ -445,6 +459,30 @@ private struct PhoneList: View {
         Button(name) { Task { await action() } }
             .buttonStyle(PillButtonStyle(isSelected: isSelected))
             .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    /// Rozpozerané filmy, ktoré sa do zvoleného času dajú dopozerať.
+    @ViewBuilder private var unfinished: some View {
+        let items = model.until.map { TimeLimit.unfinished(resume, until: $0) } ?? []
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Stihnete dopozerať").font(.headline).foregroundStyle(.white).padding(.horizontal, 20 + place.side)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(items) { r in
+                            let item = StageItem.resume(r)
+                            Button { actions.play(item) } label: {
+                                WideCard(title: item.title, size: CGSize(width: 190, height: 107), progress: r.fraction, asks: true, showsMarks: false)
+                                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Pokračovať v pozeraní")
+                        }
+                    }
+                    .padding(.horizontal, 16 + place.side)
+                }
+            }
+        }
     }
 
     /// Prvý film je už na veľkom obrázku.

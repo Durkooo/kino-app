@@ -6,7 +6,11 @@ struct CatalogRowView: View {
     let onOpen: (MetaItem) -> Void
     let onAll: () -> Void
 
+    @EnvironmentObject private var addons: AddonStore
+    @Environment(WatchlistManager.self) private var watchlist
+
     var body: some View {
+        let items = watchlist.unwatched(row.items, if: !addons.layout.showsWatched)
         VStack(alignment: .leading, spacing: 0) {
             Button(action: onAll) {
                 HStack(spacing: 8) {
@@ -22,7 +26,7 @@ struct CatalogRowView: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: Metrics.spacing) {
-                    ForEach(Array(row.items.prefix(30))) { item in
+                    ForEach(Array(items.prefix(30))) { item in
                         let title = PosterTitle(item)
                         TitleCard(title: title, caption: title.year.map(String.init)) { onOpen(item) }
                     }
@@ -56,25 +60,33 @@ struct CatalogRowView: View {
 /// Celý katalóg ako mriežka, ďalšie tituly pribúdajú pri rolovaní.
 struct CatalogListView: View {
     let title: String
+    private let isOrdered: Bool
+    /// Zoznam z Domova; v tematických výberoch ostávajú aj pozreté filmy.
+    private let canHide: Bool
     @StateObject private var model: CatalogListModel
     @State private var opened: MetaItem?
+    @EnvironmentObject private var addons: AddonStore
+    @Environment(WatchlistManager.self) private var watchlist
 
     init(row: CatalogRow) {
         title = row.title
+        isOrdered = row.isOrdered
+        canHide = row.source != nil
         _model = StateObject(wrappedValue: CatalogListModel(row))
     }
 
     var body: some View {
+        let items = watchlist.unwatched(model.items, if: canHide && !addons.layout.showsWatched)
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 #if os(tvOS)
                 Text(title).font(.title2.bold()).padding(.horizontal, Metrics.edge)
                 #endif
                 PosterGrid {
-                    ForEach(model.items) { item in
+                    ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
                         let shown = PosterTitle(item)
-                        TitleCard(title: shown, caption: shown.year.map(String.init)) { opened = item }
-                            .onAppear { model.loadMoreIfNeeded(current: item) }
+                        TitleCard(title: shown, caption: [isOrdered ? "\(i + 1). film" : nil, shown.year.map(String.init)].compactMap { $0 }.joined(separator: " · ")) { opened = item }
+                            .onAppear { if i >= items.count - 12 { Task { await model.loadMore() } } }
                     }
                 }
                 if model.loading {
@@ -88,6 +100,8 @@ struct CatalogListView: View {
         #if !os(tvOS)
         .navigationTitle(title)
         #endif
+        // Keby boli z načítaných skoro všetky skryté, nebolo by čím posúvať.
+        .task(id: model.items.count) { if items.count < 12 { await model.loadMore() } }
         .navigationDestination(item: $opened) { DetailView(item: $0) }
     }
 }

@@ -104,6 +104,7 @@ enum ProjectorLink {
         if let webshare { all["webshare"] = ["login": webshare.login, "key": webshare.password] }
         if let sosac { all["sosac"] = ["login": sosac.login, "key": sosac.password] }
         if !layout.isOriginal { all["lists"] = ["order": layout.order, "hidden": layout.hidden] }
+        all["hideWatched"] = !layout.showsWatched
         if !reports.isEmpty { all["reports"] = reports.prefix(200).map { [$0.id, $0.type] } }
         return (try? JSONSerialization.data(withJSONObject: all)) ?? Data()
     }
