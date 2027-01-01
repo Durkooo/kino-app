@@ -1,10 +1,11 @@
 // Domov: film na celej obrazovke, hore platformy a žánre, dole riadky. Prenesené z TVHome.swift.
-import { h, btn, round, icon, shelf, stage as makeStage, wideCard, posterCard, define, go, spinner, toast, nameSize, facts, enterFull, leaveFull, isFull, move, focus, pushSub, isSub, back } from './ui.js';
+import { h, btn, round, icon, shelf, stage as makeStage, wideCard, posterCard, define, go, spinner, toast, nameSize, facts, enterFull, leaveFull, isFull, move, focus, pushSub, isSub, back, ask } from './ui.js';
 import * as store from './store.js';
 import * as addons from './addons.js';
 import * as tmdb from './tmdb.js';
 import * as builtin from './builtin.js';
 import { newEpisodes } from './sources.js';
+import { planNotices, markRead } from './care.js';
 
 /** Zvolená platforma, žáner a poradie; pamätá sa, kým je stránka otvorená. */
 const chosen = { isMovie: true, provider: null, genre: null, sort: 'popular', byLanguage: false };
@@ -43,8 +44,11 @@ define('home', (el, _, screen) => {
   const platforms = h('nav'), genres = h('div.genres'), pager = h('div.pager');
   const up = round('up', 'Predchádzajúci riadok', () => select(at - 1)), down = round('down', 'Ďalší riadok', () => select(at + 1));
   pager.append(up, down);
+  const plan = h('div.plan');
+  // Kurzorom sa dá otvoriť, šípkami nie, aby pri nich nezavadzalo.
+  const drawPlan = () => plan.replaceChildren(...planNotices().map(n => h('button', { tabIndex: -1, onclick: async () => { if (await ask(n.title, n.text, [[true, 'Rozumiem'], [false, 'Pripomenúť neskôr']])) markRead(n); } }, icon('info'), `${n.title}. ${n.text.split('. ').at(-1)}`)));
   const full = round('full', 'Celá obrazovka', () => isFull() ? leaveFull() : enterFull(), 'full');
-  el.append(text, clip, listBox, genres,
+  el.append(text, clip, listBox, genres, plan,
     h('div.topbar', {}, platforms, h('nav', {}, round('search', 'Hľadať', () => go('search')), round('list', 'Môj zoznam', () => go('saved')),
       round('sparkle', 'Pretože ste pozerali', () => go('suggestions')), round('gear', 'Nastavenia', () => go('settings')), full)), pager);
 
@@ -243,7 +247,8 @@ define('home', (el, _, screen) => {
   }
 
   screen.cleanup(store.onChange(what => {
-    if (what === 'settings' || what === 'speed') return;
+    if (what === 'plans' || what === 'all') drawPlan();
+    if (['settings', 'speed', 'plans', 'reports'].includes(what)) return;
     if (what === 'addons') pages.clear();
     dirty = true;
     if (!el.inert) setTimeout(() => dirty && draw());
@@ -254,6 +259,7 @@ define('home', (el, _, screen) => {
     if (dirty) { draw(); loadNews(); }
   };
   draw();
+  drawPlan();
   loadNews();
   el.addEventListener('wheel', e => { if (!isList() && Math.abs(e.deltaY) > 20 && Date.now() - wheeled > 350) { wheeled = Date.now(); select(at + Math.sign(e.deltaY)); } }, { passive: true });
   let wheeled = 0;

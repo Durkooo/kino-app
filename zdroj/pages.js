@@ -1,5 +1,5 @@
 // Hľadanie, Môj zoznam, návrhy, ľudia, celé katalógy, nastavenia a prenos z iPhonu.
-import { h, btn, round, icon, shelf, scroller, posterCard, personCard, define, go, back, spinner, toast, ask, once, home, isApp, field, write } from './ui.js';
+import { h, btn, round, icon, shelf, scroller, posterCard, personCard, define, go, back, spinner, toast, ask, once, home, isApp, field, write, focus } from './ui.js';
 import * as store from './store.js';
 import * as addons from './addons.js';
 import * as tmdb from './tmdb.js';
@@ -8,6 +8,7 @@ import * as speed from './speed.js';
 import * as builtin from './builtin.js';
 import * as sources from './sources.js';
 import { plural } from './rules.js';
+import { log, clean, planNotices, markRead } from './care.js';
 import { open, errorText } from './home.js';
 
 /** Obrazovka s nadpisom, posúvaním a šípkou späť. */
@@ -178,6 +179,8 @@ define('settings', (el, _, screen) => {
     for (const s of builtin.ALL) if (s.account.stored() !== states.get(s)?.account) check(s);
     body.replaceChildren(...[
       btn('Preniesť z iPhonu', 'phone', () => go('transfer'), 'main'),
+      // Ovládačom sa upozornenie na Domove nedá označiť, odloží sa tu.
+      ...planNotices().map(n => h('div.line', { style: 'margin-top:.3rem; max-width:15.6rem' }, icon('info'), h('div', {}, h('b', {}, n.title), h('span.sub', {}, n.text)), btn('Rozumiem', 'check', () => markRead(n)))),
       heading('Addony'),
       h('div.lines', {}, store.addons().map(a => h('div.line', {}, icon('check'), h('div', {}, h('b', {}, a.manifest.name), h('span.sub', {}, [a.manifest.version && `verzia ${a.manifest.version}`,
         addons.has(a.manifest, 'stream') && 'zdroje', addons.has(a.manifest, 'catalog') && 'katalógy', addons.has(a.manifest, 'subtitles') && 'titulky'].filter(Boolean).join(' · '))),
@@ -190,6 +193,10 @@ define('settings', (el, _, screen) => {
         : h('div.inline', {}, key, btn('Uložiť kľúč', 'check', () => { if (key.value.trim()) { store.setTmdbKey(key.value); key.value = ''; } })),
       heading('Rýchlosť pripojenia'),
       h('div.inline', {}, btn('Zmerať rýchlosť', 'bolt', () => go('speed')), h('span.dim', {}, store.speed() ? speed.isOld(store.speed()) ? 'Meranie je staršie ako mesiac, treba ho zopakovať.' : 'Filmy sa vyberajú podľa merania.' : 'Kino potom vyberie súbory, ktoré sa nebudú sekať.')),
+      heading('Domov'),
+      h('div.inline', {}, btn('Zoznamy na Domove', 'lines', () => go('lists')), h('span.dim', {}, 'Zmeňte ich poradie alebo skryte tie, ktoré nepotrebujete.')),
+      heading('Keď niečo nejde'),
+      h('div.inline', {}, btn('Správa o chybe', 'info', () => go('report')), h('span.dim', {}, 'Čo sa dialo pri posledných filmoch. Stačí ju odfotiť.')),
       heading('Veľkosť titulkov'),
       h('div.inline', {}, SIZES.map(([name], i) => h('button.chip', { class: s.subtitles === i ? 'on' : '', onclick: () => store.setSetting('subtitles', i) }, name))),
       !isApp() && heading('Prehrávanie na celej obrazovke'),
@@ -201,6 +208,54 @@ define('settings', (el, _, screen) => {
   url.addEventListener('keydown', e => e.key === 'Enter' && add());
   screen.cleanup(store.onChange(w => w !== 'progress' && draw()));
   draw();
+});
+
+// MARK: Zoznamy na Domove
+
+define('lists', (el, _, screen) => {
+  const { body } = page(el, 'Zoznamy na Domove'), rows = h('div.lines'), reset = h('p', { style: 'margin-top:.3rem' });
+  body.append(h('p.dim', { style: 'margin-bottom:.3rem' }, 'Ako prvé ostáva pokračovanie v pozeraní, nové časti a objavovanie.'), rows, reset);
+  const change = patch => store.setLayout({ ...store.layout(), ...patch });
+  function shift(id, by) {
+    const ids = addons.allCatalogs().map(c => c.id), i = ids.indexOf(id);
+    ids.splice(i, 1);
+    ids.splice(i + by, 0, id);
+    // Zoznamy, ktoré tu práve nie sú (napr. po odhlásení zo Sosáča), si miesto pamätajú ďalej.
+    change({ order: [...ids, ...store.layout().order.filter(x => !ids.includes(x))] });
+  }
+  function draw() {
+    const all = addons.allCatalogs(), { order, hidden } = store.layout();
+    // Po posunutí ostáva výber na tom istom zozname, nie na tom istom mieste.
+    const a = document.activeElement?.closest('.shiftable'), id = a?.dataset.id, label = document.activeElement?.ariaLabel ?? document.activeElement?.textContent;
+    rows.replaceChildren(...all.map((c, i) => {
+      const isHidden = hidden.includes(c.id);
+      return h('div.line.shiftable', { 'data-id': c.id, class: isHidden ? 'off' : '' }, h('span.dim', {}, `${i + 1}.`), h('div', {}, h('b', {}, c.title), h('span.sub', {}, isHidden ? 'Skrytý' : c.addon.manifest.name)),
+        h('div.inline', {}, round('up', 'Vyššie', () => i && shift(c.id, -1)), round('down', 'Nižšie', () => i < all.length - 1 && shift(c.id, 1)),
+          btn(isHidden ? 'Zobraziť' : 'Skryť', null, () => change({ hidden: isHidden ? hidden.filter(x => x !== c.id) : [...hidden, c.id] }))));
+    }));
+    reset.replaceChildren(...(order.length || hidden.length ? [btn('Obnoviť pôvodné poradie', 'again', () => store.setLayout({}))] : []));
+    const row = id && [...rows.children].find(r => r.dataset.id === id), b = row && ([...row.querySelectorAll('button')].find(x => (x.ariaLabel ?? x.textContent) === label) ?? row.querySelector('.btn'));
+    if (b) focus(b);
+  }
+  screen.cleanup(store.onChange(w => ['lists', 'addons', 'all'].includes(w) && draw()));
+  draw();
+});
+
+// MARK: Správa o chybe
+
+define('report', el => {
+  const { body } = page(el, 'Správa o chybe'), two = n => String(n).padStart(2, '0');
+  const day = t => { const d = new Date(t); return `${d.getDate()}. ${d.getMonth() + 1}. ${d.getHours()}:${two(d.getMinutes())}`; }, time = t => { const d = new Date(t); return `${d.getHours()}:${two(d.getMinutes())}:${two(d.getSeconds())}`; };
+  const version = document.documentElement.dataset.verzia ?? /\?v=(\w+)/.exec(document.querySelector('script[src*="kino.js"]')?.src)?.[1] ?? '?', tizen = /Tizen [\d.]+/.exec(navigator.userAgent)?.[0], chrome = /Chrome\/\d+/.exec(navigator.userAgent)?.[0];
+  const speeds = Object.entries(store.speed()?.sources ?? {}).map(([n, v]) => `${n} ${speed.format(v)}`);
+  const facts = [[`Kino ${version}`, isApp() ? 'appka' : 'prehliadač', tizen, chrome, `${screen.width}×${screen.height}`], [day(Date.now()), ...speeds],
+    ['Účty: ' + builtin.ALL.map(s => `${builtin.nameOf(s)} ${!s.account.isReady ? 'neprihlásený' : store.plans()[s.KEY]?.isPaid === false ? 'bez predplatného' : 'prihlásený'}`).join(', ')],
+    ['Addony: ' + (store.addons().map(a => `${a.manifest.name} ${a.manifest.version ?? ''}`.trim()).join(', ') || 'žiadne')], [`TMDB kľúč: ${store.tmdbKey() ? 'áno' : 'nie'}`]].map(x => clean(x.filter(Boolean).join(' · ')));
+  // Každý film sa dá označiť, aby sa šípkami dalo prejsť až na koniec.
+  const block = (title, rows) => h('div.block', { tabIndex: 0 }, title && h('b', {}, title), rows.map(r => h('p', {}, r)));
+  const films = log.films().slice().reverse();
+  body.append(h('p.dim', { style: 'margin-bottom:.3rem' }, 'Odfoťte túto obrazovku a fotku pošlite. Sú v nej názvy filmov a súborov, nie však heslá, mená účtov ani adresy.'),
+    h('div.report', {}, block(null, facts), films.map(f => block(f.title + (f.lines.length ? ' · ' + day(f.lines[0][0]) : ''), f.lines.map(([t, x]) => `${time(t)} ${x}`))), !films.length && block(null, ['Zatiaľ sa nič neprehrávalo.'])));
 });
 
 // MARK: Skúška rýchlosti

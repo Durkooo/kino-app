@@ -88,7 +88,7 @@ async function signIn({ login, key }) {
   }
 }
 /** Každé prihlásenie je pre server nové zariadenie, preto sa pamätá dlho. Neplatné sa spozná podľa pomalého odkazu. */
-export const account = new Account({ name: 'Webshare', plan: 'VIP', unpaid: 'účet nemá VIP, bez neho je sťahovanie na film pomalé', valid: 60 * 60_000, stored: store.webshare, signIn });
+export const account = new Account({ key: KEY, name: 'Webshare', plan: 'VIP', unpaid: 'účet nemá VIP, bez neho je sťahovanie na film pomalé', valid: 60 * 60_000, stored: store.webshare, signIn });
 /** Relácia mohla medzitým prestať platiť, napr. po prihlásení na inom zariadení. */
 const isOld = l => Date.now() - l.date > 5000;
 

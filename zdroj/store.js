@@ -49,7 +49,27 @@ export const setSpeed = v => { if (v) write('speed', v); else forget('speed'); c
 export const webshare = () => read('webshare', null);
 /** Prihlásenie na Streamuj.tv, kde sú videá zo Sosáča, v rovnakom tvare. */
 export const sosac = () => read('sosac', null);
-export const signOut = key => { forget(key); changed(key); };
+export const signOut = key => { forget(key); forgetPlan(key); changed(key); };
+/** Do kedy platí predplatné: { webshare: { ends, checked, isPaid } }. Posledný deň a po konci už server dni nepovie, vtedy ostáva, čo je známe. */
+export const plans = () => read('plans', {});
+export function savePlan(key, { isPaid, days }) {
+  write('plans', { ...plans(), [key]: { ends: days > 0 ? Date.now() + days * 86_400_000 : plans()[key]?.ends ?? null, checked: Date.now(), isPaid } });
+  changed('plans');
+}
+const forgetPlan = key => { const { [key]: _, ...rest } = plans(); write('plans', rest); };
+export const touchPlans = () => changed('plans');
+
+/** Poradie a skryté zoznamy na Domove podľa ID zoznamu. Prázdne = tak, ako ich dávajú addony. */
+export const layout = () => ({ order: [], hidden: [], ...read('lists', {}) });
+export const setLayout = v => { write('lists', v); changed('lists'); };
+
+/** Nahlásené súbory: { kľúč: [dôvod, kedy] } */
+export const reports = () => read('reports', {});
+export function setReport(key, reason) {
+  const { [key]: _, ...rest } = reports();
+  write('reports', Object.fromEntries(Object.entries(reason ? { ...rest, [key]: [reason, Date.now()] } : rest).sort((a, b) => b[1][1] - a[1][1]).slice(0, 500)));
+  changed('reports');
+}
 export const searches = () => read('searches', []);
 export const rememberSearch = q => write('searches', [q, ...searches().filter(x => x.toLowerCase() !== q.toLowerCase())].slice(0, 10));
 
@@ -97,6 +117,15 @@ export function record(target, position, duration, source, next) {
     write('list', list().filter(m => m.id !== target.metaId));
     changed('list');
   }
+  changed('progress');
+}
+
+/** Hral iný film, než mal. Kam sa v ňom došlo, k tomuto titulu nepatrí. */
+export function undo(target, old) {
+  const all = progress(), p = old ?? all[target.videoId];
+  if (!p) return;
+  all[target.videoId] = { ...p, ...(old ? {} : { position: 0, source: null }), updated: Date.now() };
+  saveProgress(all);
   changed('progress');
 }
 
@@ -183,7 +212,10 @@ export function importData(d) {
   const type = x => x === 'series' ? 'series' : 'movie';
   if (text(d.tmdb)) write('tmdb', d.tmdb);
   const accounts = ['webshare', 'sosac'].filter(k => text(d[k]?.login) && text(d[k]?.key));
-  for (const k of accounts) write(k, { login: d[k].login, key: d[k].key });
+  for (const k of accounts) { if (read(k, null)?.login !== d[k].login) forgetPlan(k); write(k, { login: d[k].login, key: d[k].key }); }
+  const texts = x => Array.isArray(x) ? x.filter(text) : [];
+  if (d.lists) write('lists', { order: texts(d.lists.order), hidden: texts(d.lists.hidden) });
+  if (Array.isArray(d.reports)) write('reports', { ...Object.fromEntries(d.reports.filter(r => Array.isArray(r) && text(r[0]) && text(r[1])).map(([k, v]) => [k, [v, Date.now()]])), ...reports() });
   let films = 0, seen = 0;
   const saved = [...list()];
   for (const m of Array.isArray(d.list) ? d.list : []) {

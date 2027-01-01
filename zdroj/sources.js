@@ -7,6 +7,7 @@ import * as speed from './speed.js';
 import * as builtin from './builtin.js';
 import { ADDON as SOSAC } from './sosac.js';
 import { MATCH } from './match.js';
+import { reasonsFor } from './care.js';
 import { LANG, Q, langBadge, classify, classifyTrack, subtitleLanguages, detectQuality, estimateQuality, qualityLabel, formatSize, sizeIn, isTooBig,
          fromCinema, audioFormat, playRisk, lines, plural } from './rules.js';
 
@@ -24,11 +25,17 @@ function twin(s, addon) {
   return typeof text !== 'string' ? null : own.ADDON === SOSAC ? 'sosac ' + text.split(' - ').slice(0, 2).join(' - ').toLowerCase() : text.toLowerCase();
 }
 
-/** groups = [{ addon, streams }]; title = TitleMatcher, alebo null, keď všetky zdroje patria k titulu.
+/** Podľa čoho sa ten istý súbor spozná nabudúce aj v iPhone. Adresa videa sa stále mení. */
+function identityOf(s, addon, label, quality, size) {
+  const same = twin(s, addon);
+  return same ? (same.startsWith('sosac ') ? same : 'webshare ' + same) : `${addon.manifest.name} ${label ? label.toLowerCase() : `${quality} ${Math.trunc(size ?? 0)}`}`;
+}
+
+/** reasonOf = dôvod, pre ktorý bol súbor pri tomto videu nahlásený; taký sa sám nepustí, ale dá sa vrátiť. groups = [{ addon, streams }]; title = TitleMatcher, alebo null, keď všetky zdroje patria k titulu.
  *  Poradie: SK, CZ, EN, neoznačené; potom istota prehratia, plynulosť na nameranom pripojení (speeds) a kvalita.
  *  Skryje sa iný jazyk, torrenty, 4K a súbory od 20 GB. Čo z addonu Webshare alebo Sosáč našiel aj vstavaný zdroj, čaká v copies ako náhrada. */
-export function rank(groups, title = null, speeds = null) {
-  const out = { items: [], unsure: [], others: [], hiddenSD: [], cannot: [], copies: [], isSeries: title?.isSeries ?? false, otherLanguage: 0, unsupported: 0, tooBig: 0 };
+export function rank(groups, title = null, speeds = null, reasonOf = () => null) {
+  const out = { items: [], unsure: [], others: [], hiddenSD: [], cannot: [], copies: [], reported: [], isSeries: title?.isSeries ?? false, otherLanguage: 0, unsupported: 0, tooBig: 0 };
   const all = [], copies = [], own = new Map(), places = {};
   let n = 0;
   // Čo našiel vstavaný Webshare a Sosáč, aj s veľkosťou. Miesto v poradí im ostáva po addone.
@@ -55,14 +62,17 @@ export function rank(groups, title = null, speeds = null) {
     if (known?.risk != null) risk = playRisk([/\.\w+$/.exec(name ?? '')?.[0] ?? ''], '') || known.risk;
     // Stránka nevie k videu pridať vlastné hlavičky.
     if (Object.keys(s.behaviorHints?.proxyHeaders?.request ?? {}).length) risk = Math.max(risk, 1);
+    const label = String(s.behaviorHints?.filename ?? s.title ?? s.name ?? '').slice(0, 120), identity = identityOf(s, g.addon, label, quality, size), reason = reasonOf(identity);
+    if (reason && isCopy) return;
     if (isCopy) places[key] = Math.min(places[key] ?? n, n);
-    (isCopy ? copies : all).push({ n: isOwn ? places[key] ?? n : n, id: `${g.addon.manifest.id}#${i}`, addon: g.addon.manifest.name, url: s.url, lang, quality, isEstimate: quality !== stated, match, size,
+    (reason ? out.reported : isCopy ? copies : all).push({ identity, reason, n: isOwn ? places[key] ?? n : n, id: `${g.addon.manifest.id}#${i}`, addon: g.addon.manifest.name, url: s.url, lang, quality, isEstimate: quality !== stated, match, size,
                audio: audioFormat(parts), subtitles: subtitleLanguages(parts), cinema: fromCinema(parts), risk, isHeavy: speed.isHeavy(speeds, size, g.addon.manifest.name, out.isSeries, known?.duration), filename: name ?? (isOwn ? null : lastPart(s.url)), ownSubtitles: Array.isArray(s.subtitles) ? s.subtitles : [],
-               label: String(s.behaviorHints?.filename ?? s.title ?? s.name ?? '').slice(0, 120),
+               label,
                text: lines([s.title, s.description, s.behaviorHints?.filename, s.name].find(x => typeof x === 'string' && x.trim()) ?? '').map(l => l.trim()).filter(Boolean).join(' · ') });
   });
   // Keď sa nestíha žiadny, najmenej sa seká ten najmenší.
   const order = l => [...l].sort((a, b) => a.lang - b.lang || a.risk - b.risk || a.isHeavy - b.isHeavy || a.isHeavy && a.size - b.size || b.quality - a.quality || a.isEstimate - b.isEstimate || a.n - b.n);
+  out.reported = order(out.reported);
   out.copies = order(copies.filter(s => s.risk < 2));
   out.cannot = order(all.filter(s => s.risk === 2 && s.match !== MATCH.other));
   const can = all.filter(s => s.risk < 2), better = [];
@@ -128,13 +138,16 @@ export class Failover {
   failed(s) { this.attempts++; this.tried.add(s.id); this.byAddon[s.addon] = (this.byAddon[s.addon] ?? 0) + 1; }
   /** Z tohto zdroja sa teraz neprehrá nič, napr. pre účet bez VIP. */
   block(s) { this.blocked.add(s.id.split('#')[0]); }
+  /** Súbor nezlyhal, len sa už nemá ponúknuť. */
+  skip(s) { this.tried.add(s.id); }
+  isFresh(s) { return !this.tried.has(s.id) && !this.blocked.has(s.id.split('#')[0]); }
   /** Zdroj chvíľu hral, takže predošlé zlyhania sa už nerátajú do limitu. */
   played() { this.attempts = 0; }
   /** Najprv rovnaký jazyk, potom druhý dabing (aj v SD), až potom ostatné. Addon, z ktorého zlyhali už dva zdroje, ide na koniec. */
   next(pool, lang) {
     const penalty = s => (s.quality === Q.sd ? 2 : 0) + s.risk * 3 + (s.lang === lang ? 0 : lang <= LANG.cz && s.lang <= LANG.cz ? 1 : 4) + ((this.byAddon[s.addon] ?? 0) >= 2 ? 10 : 0);
     let best = null;
-    for (const s of pool) if (!this.tried.has(s.id) && !this.blocked.has(s.id.split('#')[0]) && (!best || penalty(s) < penalty(best))) best = s;
+    for (const s of pool) if (this.isFresh(s) && (!best || penalty(s) < penalty(best))) best = s;
     return best;
   }
 }
@@ -147,6 +160,8 @@ export const searched = () => [...addons.sourceAddons(), ...builtin.ready().map(
 /** Hľadá vo všetkých addonoch naraz; onChange sa zavolá po každej odpovedi. */
 class SourceSearch {
   streams = EMPTY; notes = []; isLate = false; isDone = false; isComplete = true; finished = 0; #listeners = new Set();
+  /** Zoradí známe zdroje znova, napr. po nahlásení súboru. */
+  rerank = () => {};
 
   constructor(target) { this.run(target); }
 
@@ -159,7 +174,8 @@ class SourceSearch {
     const compares = list.length && ['movie', 'series'].includes(target.type);
     // Kým neodpovie TMDB, súbory sa porovnávajú len s názvom z addonu.
     let title = compares ? tmdb.basicMatcher(target) : null;
-    const update = () => { this.streams = rank(groups.filter(Boolean), title, speed.current()); this.notes = notes.filter(Boolean); this.#changed(); };
+    const update = () => { this.streams = rank(groups.filter(Boolean), title, speed.current(), reasonsFor(target.videoId)); this.notes = notes.filter(Boolean); this.#changed(); };
+    this.rerank = update;
     const late = setTimeout(() => { this.isLate = true; this.#changed(); }, 6000);
     const known = tmdb.info({ id: target.metaId, type: target.type, name: target.name }), links = tmdb.linksOf(target);
     await Promise.all([
@@ -178,7 +194,7 @@ class SourceSearch {
     this.#listeners.clear();
   }
   /** Bežiace alebo čerstvé a úplné. Odkazy na videá časom prestávajú platiť a po výpadku addonu sa hľadá odznova. */
-  get isUsable() { return !this.isDone || this.isComplete && this.streams.items.length > 0 && Date.now() - this.finished < 10 * 60_000; }
+  get isUsable() { return !this.isDone || this.isComplete && this.streams.items.length + this.streams.reported.length > 0 && Date.now() - this.finished < 10 * 60_000; }
 }
 const searches = new Map();
 /** Hľadanie začne už detail a „Prehrať“ sa k nemu len pridá. */

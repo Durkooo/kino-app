@@ -4,6 +4,7 @@ import * as store from './store.js';
 import * as addons from './addons.js';
 import * as sources from './sources.js';
 import * as builtin from './builtin.js';
+import * as care from './care.js';
 import { LANG, langBadge, wantsSubtitles } from './rules.js';
 import { fullTitle } from './detail.js';
 import { SIZES } from './pages.js';
@@ -12,7 +13,7 @@ export const clock = s => { s = Math.max(0, Math.floor(s || 0)); const p = n => 
 /** Zdroj, ktorý sa za tento čas nespustí, sa nahradí iným. */
 const START_LIMIT = 25_000, STALL_LIMIT = 20_000;
 
-define('player', (el, { target, fromStart, source: asked, automatic = 0 }, screen) => {
+define('player', (el, { target, fromStart, source: asked, automatic = 0, sizeLimit = null }, screen) => {
   screen.leavesWithFull = true;
   const wantsFull = store.settings().fullscreen, enters = wantsFull && !isFull();
   if (enters) enterFull();
@@ -20,7 +21,11 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0 }, scree
   const video = h('video', { playsInline: true, preload: 'auto', disablePictureInPicture: true }), subs = h('div.subs');
   let current = null, position = asked || !fromStart ? store.resumeAt(target.videoId) : 0, hasStarted = false, isGone = false, next = target.next ?? null, search = null, stop = null;
   if (fromStart) position = 0;
-  const failover = new sources.Failover();
+  const failover = new sources.Failover(), isSeries = target.type === 'series';
+  /** Kam bolo video dopozerané pred otvorením, ak by sa v ňom ukázal iný film. */
+  const before = store.progressOf(target.videoId) ? { ...store.progressOf(target.videoId) } : null;
+  const describe = s => [langBadge(s.lang), sources.summary(s), s.addon].filter(Boolean).join(' · '), { log } = care;
+  log.begin(fullTitle(target));
   el.append(video, subs);
 
   // MARK: Ovládanie na obrazovke
@@ -31,13 +36,13 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0 }, scree
   const play = h('button.round.big', { onclick: () => toggle() });
   const now = h('span', {}, '0:00'), left = h('span', {}, ''), bar = h('i.now'), buffered = h('i'), tip = h('output');
   const seek = h('div.seek', { tabIndex: 0, role: 'slider', ariaLabel: 'Miesto vo filme' }, h('div.rail', {}, buffered, bar), tip);
-  const about = h('span'), nextButton = btn('Ďalšia časť', 'skip', () => playNext(false)), subButton = btn('Titulky', 'text', () => panel ? closePanel() : openSubtitles());
+  const about = h('span'), nextButton = btn('Ďalšia časť', 'skip', () => playNext(false)), subButton = btn('Titulky', 'text', () => panel ? closePanel() : openSubtitles()), ends = h('div.ends');
   const controls = h('div.controls', {},
-    h('div.ptop', {}, round('back', 'Späť', back), h('div', {}, h('b', {}, fullTitle(target)), about)),
+    h('div.ptop', {}, round('back', 'Späť', back), h('div', {}, h('b', {}, fullTitle(target)), about), ends),
     h('div.pmid', {}, h('button.round', { onclick: () => jump(-10), title: 'O 10 sekúnd späť', ariaLabel: 'O 10 sekúnd späť' }, h('b', { style: 'font-size:.36rem' }, '−10')), play,
       h('button.round', { onclick: () => jump(10), title: 'O 10 sekúnd ďalej', ariaLabel: 'O 10 sekúnd ďalej' }, h('b', { style: 'font-size:.36rem' }, '+10'))),
     h('div.pbot', {}, h('div.time', {}, now, seek, left),
-      h('div.pbtns', {}, btn('Od začiatku', 'again', () => { seekTo(0); video.play().catch(() => {}); }), subButton, btn('Iný zdroj', 'lines', () => { save(); replace('sources', { target }); }), nextButton)));
+      h('div.pbtns', {}, btn('Od začiatku', 'again', () => { seekTo(0); video.play().catch(() => {}); }), subButton, btn('Iný zdroj', 'lines', () => { save(); replace('sources', { target }); }), btn('Problém', 'flag', () => panel ? closePanel() : openProblem()), nextButton)));
   el.append(wait, controls);
   nextButton.hidden = !next;
 
@@ -71,7 +76,9 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0 }, scree
     let chosen = false;
     stop = search.watch(s => {
       if (chosen || isGone) return;
-      const best = sources.pick(s.streams, hint);
+      let best = sources.pick(s.streams, hint);
+      // Predošlá časť sa sekala, na tomto pripojení treba menší súbor.
+      if (best && sizeLimit && best.size > sizeLimit) best = care.smaller(sources.poolOf(s.streams, best.match), best) ?? best;
       if (best && (s.isDone || s.isLate || best.lang === LANG.sk || sources.isCloseMatch(s.streams, hint))) { chosen = true; use(best); return; }
       if (s.isDone && !best) { chosen = true; replace('sources', { target, fromStart, note: s.streams.unsure.length || s.streams.others.length || s.streams.cannot.length ? 'Zdroj sa nedal vybrať automaticky, vyberte ho zo zoznamu.' : null }); }
     });
@@ -80,7 +87,10 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0 }, scree
   async function use(s, isFresh = false) {
     current = s;
     hasStarted = false;
-    about.textContent = [langBadge(s.lang), sources.summary(s), s.addon].filter(Boolean).join(' · ');
+    about.textContent = describe(s);
+    log.add(`${describe(s)} · ${s.filename ?? s.label}`);
+    watch = new care.StutterWatch(); startedAt = Date.now(); isLogged = false;
+    closeSmaller();
     say(`Spúšťam ${fullTitle(target)}…`);
     clearTimeout(startTimer);
     startTimer = setTimeout(() => failed('čas'), START_LIMIT);
@@ -94,6 +104,7 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0 }, scree
       try { url = await owner.linkTo(url, isFresh); } catch (e) {
         if (asking !== mine || current !== s || isGone) return;
         reason = `${builtin.nameOf(owner)}: ${e.message}.`;
+        log.add(reason);
         if (!e.isFile) failover.block(s);
         failed();
         return;
@@ -113,31 +124,113 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0 }, scree
   function failed() {
     if (isGone || !current) return;
     clearTimeout(startTimer); clearTimeout(stallTimer);
+    log.add(`${hasStarted ? 'video vypadlo pri ' + clock(video.currentTime) : 'video sa nespustilo'}${video.error ? `, chyba ${video.error.code} ${video.error.message}` : ''}`);
     // Rozohraný zdroj dostane ešte jednu šancu: často vypadlo len spojenie.
     if (hasStarted && playedFor > 20 && retried < 2) { retried++; toast('Spojenie vypadlo, pokračujem.'); use(current, true); return; }
-    asking = null;
     failover.failed(current);
-    const lang = current.lang, match = current.match;
-    video.removeAttribute('src');
-    video.load();
-    say('Zdroj nejde, hľadám náhradný…');
-    stop?.();
-    let done = false;
     const why = reason;
     reason = null;
+    change('Zdroj nejde, hľadám náhradný…', 'Náhradný zdroj', why);
+  }
+  /** Nájde a pustí iný súbor, než je tento. */
+  function change(text, label, why = null, title) {
+    const lang = current.lang, match = current.match;
+    let done = false;
+    asking = null;
+    video.removeAttribute('src');
+    video.load();
+    say(text);
+    stop?.();
     stop = search.watch(s => {
       if (done || isGone) return;
       const other = failover.exhausted ? null : failover.next(sources.poolOf(s.streams, match), lang);
-      if (other) { done = true; retried = 0; toast((why ? why + ' ' : '') + 'Náhradný zdroj: ' + [langBadge(other.lang), sources.summary(other), other.addon].filter(Boolean).join(' · ')); use(other); return; }
-      if (s.isDone || failover.exhausted) { done = true; giveUp(why); }
+      if (other) { done = true; retried = 0; toast(`${why ? why + ' ' : ''}${label}: ${describe(other)}`); use(other); return; }
+      if (s.isDone || failover.exhausted) { done = true; giveUp(why, title); }
     });
   }
-  function giveUp(why) {
+  function giveUp(why, title = 'Skúšané zdroje sa nedajú prehrať.') {
+    log.add('iný súbor sa nenašiel');
     current = null;
     wake();
     wait.hidden = false; wait.classList.add('asks');
-    wait.replaceChildren(h('p', {}, 'Skúšané zdroje sa nedajú prehrať.'), h('p.dim', {}, why ?? 'Skontrolujte internet a skúste to znova, alebo vyberte iný zdroj zo zoznamu.'),
-      h('div.inline', { style: 'pointer-events:auto' }, btn('Skúsiť znova', 'again', () => replace('player', { target })), btn('Zoznam zdrojov', 'lines', () => replace('sources', { target }))));
+    wait.replaceChildren(h('p', {}, title), h('p.dim', {}, why ?? 'Skontrolujte internet a skúste to znova, alebo vyberte iný zdroj zo zoznamu.'),
+      h('div.inline', { style: 'pointer-events:auto' }, btn('Skúsiť znova', 'again', () => replace('player', { target })), btn('Zoznam zdrojov', 'lines', () => replace('sources', { target })), btn('Správa o chybe', 'info', () => replace('report'))));
+  }
+
+  // MARK: Zlý alebo priveľký súbor
+
+  let watch = new care.StutterWatch(), startedAt = 0, isLogged = false, tickTime = null, smallCard = null;
+  const offered = new Set();
+  const pulse = setInterval(() => {
+    ends.textContent = care.endText(length() - video.currentTime) ?? '';
+    if (!current || !hasStarted) return;
+    const t = video.currentTime, isMoving = t !== tickTime;
+    tickTime = t;
+    if (isMoving && !isLogged) { isLogged = true; log.add(`hrá po ${Math.round((Date.now() - startedAt) / 1000)} s: ${video.videoWidth}×${video.videoHeight}, dĺžka ${clock(length())}`); }
+    if (video.paused || video.seeking || video.ended || document.visibilityState === 'hidden') { watch.interrupted(); return; }
+    if (!watch.tick(isMoving, video.readyState < 3) || offered.has(current.id)) return;
+    offered.add(current.id);
+    log.add(`seká sa pri ${clock(t)}: ${watch.summary}`);
+    offerSmaller();
+  }, 500);
+  /** Menší súbor v rovnakom jazyku. Na pomalšie addony sa chvíľu počká. */
+  async function findSmaller() {
+    const s = current, pick = () => care.smaller(sources.poolOf(search.streams, s.match), s, x => x.identity !== s.identity && failover.isFresh(x));
+    let found = pick();
+    for (let i = 0; !found && !search.isDone && i < 20; i++) { await new Promise(r => setTimeout(r, 500)); found = pick(); }
+    return isGone || current !== s ? null : found;
+  }
+  const closeSmaller = () => { smallCard?.remove(); smallCard = null; };
+  async function offerSmaller() {
+    const s = current, found = await findSmaller();
+    if (isGone || current !== s || nextCard) return;
+    if (!found) { toast('Film sa seká. Menší súbor v rovnakom jazyku sa nenašiel.', 5); return; }
+    const mine = smallCard = h('div.nextcard', {}, h('b', {}, 'Film sa seká'), h('span.dim', {}, 'Menší súbor bude pokračovať od tohto miesta:', h('br'), describe(found)),
+      h('div.inline', {}, btn('Prepnúť', 'down', () => takeSmaller(found), 'main'), btn('Nechať tento', 'close', closeSmaller)));
+    el.append(mine);
+    setTimeout(() => { if (smallCard === mine) closeSmaller(); }, 25_000);
+  }
+  function takeSmaller(s) {
+    save();
+    log.add(`prechod na menší súbor pri ${clock(position)}`);
+    if (current.size) sizeLimit = current.size * 0.8;
+    retried = 0;
+    toast('Menší súbor: ' + describe(s));
+    video.removeAttribute('src');
+    video.load();
+    use(s);
+  }
+  async function askSmaller() {
+    say('Hľadám menší súbor…');
+    const s = current, found = await findSmaller();
+    if (isGone || current !== s) return;
+    say(null);
+    if (found) takeSmaller(found); else toast('Menší súbor v rovnakom jazyku sa nenašiel.');
+  }
+  /** Súbor sa pri tomto titule už neponúkne, hneď sa pustí iný. */
+  async function report(why) {
+    // Za titulky z internetu súbor nemôže, stačí skúsiť ďalšie.
+    if (why === 'subtitles' && chosenSub) { nextSubtitles(); return; }
+    if (!current) return;
+    log.add(`nahlásené: ${care.reasonLabel(why, isSeries).toLowerCase()}, pri ${clock(video.currentTime)}`);
+    failover.skip(current);
+    if (why === 'title') {
+      // Ak sa ten istý súbor pozeral už minule, aj uložená pozícia je z iného filmu.
+      const old = before?.source?.label === current.label && before.source.addon === current.addon ? null : before;
+      hasStarted = false;
+      store.undo(target, old);
+      position = store.resumeAt(target.videoId);
+    } else save();
+    care.report(target.videoId, current.identity, why);
+    search.rerank();
+    change('Súbor je nahlásený, hľadám iný…', 'Iný súbor', null, 'Iný vhodný súbor sa nenašiel.');
+  }
+  function openProblem() {
+    if (!current) return;
+    const option = (name, f) => h('button.opt', { onclick: () => { closePanel(); f(); } }, name);
+    panel = h('div.panel', {}, h('h3', {}, 'Film sa seká'), option('Nájsť menší súbor', askSmaller),
+      h('h3', {}, 'Nahlásiť súbor, Kino ho už neponúkne'), ...care.REASONS.map(r => option(care.reasonLabel(r, isSeries), () => report(r))));
+    el.append(panel);
   }
   video.addEventListener('error', () => { if (current && video.getAttribute('src')) failed(); });
   video.addEventListener('loadedmetadata', () => { if (position > 1 && position < video.duration - 5) video.currentTime = position; });
@@ -185,6 +278,7 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0 }, scree
   function seekTo(t) {
     if (!length()) return;
     touched();
+    watch.interrupted();
     position = Math.max(0, Math.min(t, length() - 2));
     video.currentTime = position;
     lastTime = null;
@@ -229,6 +323,7 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0 }, scree
   function offerNext(rest) {
     if (!next || !wantsNext || rest > 40 || rest < 1) { if (nextCard && rest > 45) { nextCard.remove(); nextCard = null; } return; }
     if (nextCard) return;
+    closeSmaller();
     nextCard = h('div.nextcard', {}, h('b', {}, `Ďalšia časť ${nextName()}`), h('span.dim', {}, 'Spustí sa po skončení tejto časti'), h('div.inline', {}, btn('Pustiť hneď', 'play', () => playNext(false), 'main'), btn('Nepúšťať', 'close', () => { wantsNext = false; nextCard.remove(); nextCard = null; })));
     el.append(nextCard);
   }
@@ -236,11 +331,11 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0 }, scree
     if (!next) return;
     clearInterval(countdown);
     save();
-    replace('player', { target: nextTarget(), automatic: isAutomatic ? count + 1 : 0 });
+    replace('player', { target: nextTarget(), automatic: isAutomatic ? count + 1 : 0, sizeLimit });
   }
   /** Koniec časti: cez obraz otázka alebo odpočet s dvoma tlačidlami. */
   function cover(main, ...content) {
-    nextCard?.remove(); nextCard = null; wantsNext = false;
+    nextCard?.remove(); nextCard = null; wantsNext = false; closeSmaller();
     if (panel) closePanel();
     wake(); say(null);
     confirm = main;
@@ -297,6 +392,14 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0 }, scree
     drawSubtitle();
     return true;
   }
+  async function nextSubtitles() {
+    const all = await loadList(), i = all.findIndex(t => t.url === chosenSub?.url), rest = [...all.slice(i + 1), ...all.slice(0, Math.max(i, 0))];
+    for (const t of [...rest.filter(t => t.lang === chosenSub?.lang), ...rest.filter(t => t.lang !== chosenSub?.lang)]) {
+      if (isGone) return;
+      if (await pickSubtitle(t)) { toast(`Titulky: ${t.label.toLowerCase()}`, 2.5); return; }
+    }
+    toast('Iné titulky sa nenašli.');
+  }
   function drawSubtitle() {
     const t = video.currentTime - shift;
     const text = cues.length ? cues.filter(c => c.from <= t && c.to > t).map(c => c.text).join('\n') : '';
@@ -324,7 +427,7 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0 }, scree
   // MARK: Ovládač
 
   screen.first = () => isIdle() ? null : wait.querySelector('button') ?? play;
-  screen.onback = () => { if (panel) { closePanel(); return true; } if (nextCard) { wantsNext = false; nextCard.remove(); nextCard = null; return true; } return false; };
+  screen.onback = () => { if (panel) { closePanel(); return true; } if (smallCard) { closeSmaller(); return true; } if (nextCard) { wantsNext = false; nextCard.remove(); nextCard = null; return true; } return false; };
   const keys = { MediaPlayPause: toggle, MediaPlay: () => confirm ? confirm() : video.play().catch(() => {}), MediaPause: () => video.pause(), MediaStop: back, MediaRewind: () => jump(-10), MediaFastForward: () => jump(10), ' ': toggle };
   // Číselné kódy pre televízory, ktoré tlačidlám nedávajú mená.
   const codes = { 415: 'MediaPlay', 19: 'MediaPause', 413: 'MediaStop', 412: 'MediaRewind', 417: 'MediaFastForward', 10252: 'MediaPlayPause' };
@@ -334,7 +437,7 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0 }, scree
     if (f && !(e.key === ' ' && document.activeElement?.tagName === 'BUTTON')) { e.preventDefault(); wake(); f(); return; }
     const side = { ArrowLeft: -10, ArrowRight: 10 }[e.key];
     if (side && (isIdle() || document.activeElement === seek)) { e.preventDefault(); setKeys(true); wake(); seek.focus(); jump(side); return; }
-    if (isIdle() && !nextCard && ['Enter', 'ArrowUp', 'ArrowDown'].includes(e.key)) { e.preventDefault(); setKeys(true); wake(); play.focus(); return; }
+    if (isIdle() && !nextCard && !smallCard && ['Enter', 'ArrowUp', 'ArrowDown'].includes(e.key)) { e.preventDefault(); setKeys(true); wake(); play.focus(); return; }
     if (!(e.keyCode === 10009 || e.keyCode === 461)) wake();
   };
   addEventListener('keydown', onKey, true);
@@ -362,7 +465,8 @@ define('player', (el, { target, fromStart, source: asked, automatic = 0 }, scree
     isGone = true;
     stop?.();
     [startTimer, stallTimer, idleTimer].forEach(clearTimeout);
-    clearInterval(ticker); clearInterval(countdown);
+    clearInterval(ticker); clearInterval(countdown); clearInterval(pulse);
+    log.end();
     removeEventListener('keydown', onKey, true); removeEventListener('mouseup', drop); removeEventListener('pagehide', save);
     document.removeEventListener('visibilitychange', onHide);
     current = null;

@@ -151,8 +151,13 @@ const TYPES = { movie: 'Filmy', series: 'Seriály', channel: 'Kanály', tv: 'TV'
 export const typeLabel = t => TYPES[t] ?? t.charAt(0).toUpperCase() + t.slice(1);
 /** Zoznamy dávajú addony. Kto addon Cinemeta alebo Sosáč nemá, dostane ich zo vstavaných (zo Sosáča po prihlásení). */
 const catalogAddons = () => [...(usesOwnCinemeta() ? [CINEMETA] : []), ...store.addons(), ...(sosac.account.isReady && !store.addons().some(a => owns(a.manifest, 'sosac2_')) ? [sosac.ADDON] : [])];
-/** Katalógy na Domov a na hľadanie. */
-export const homeCatalogs = () => catalogAddons().flatMap(a => (a.manifest.catalogs ?? []).filter(isHome)
+/** Katalógy na Domov v zvolenom poradí, aj skryté. Zoznam, ktorý pribudol neskôr, ide na koniec. */
+export function allCatalogs() {
+  const { order } = store.layout(), place = new Map(order.map((id, i) => [id, i]));
+  return everyCatalog().map((c, i) => [place.get(c.id) ?? order.length + i, c]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+}
+export const homeCatalogs = () => { const { hidden } = store.layout(); return allCatalogs().filter(c => !hidden.includes(c.id)); };
+const everyCatalog = () => catalogAddons().flatMap(a => (a.manifest.catalogs ?? []).filter(isHome)
   .map(c => ({ addon: a, cat: c, id: `${a.manifest.id}/${c.type}/${c.id}`, title: `${c.name ?? c.id} · ${typeLabel(c.type)}` })));
 export const searchCatalogs = () => catalogAddons().flatMap(a => (a.manifest.catalogs ?? []).filter(isSearch).map(c => ({ addon: a, cat: c })));
 export const sourceAddons = () => store.addons().filter(a => has(a.manifest, 'stream'));

@@ -151,7 +151,7 @@ export function daysLeft(value, now = Date.now()) {
   } else end = end < 1e8 ? 0 : end > 1e12 ? end : end * 1000;
   return end > now ? Math.ceil((end - now) / 86_400_000) : 0;
 }
-export const account = new Account({ name: 'Sosáč', plan: 'Premium', unpaid, valid: 5 * 60_000, stored: store.sosac, signIn });
+export const account = new Account({ key: KEY, name: 'Sosáč', plan: 'Premium', unpaid, valid: 5 * 60_000, stored: store.sosac, signIn });
 
 // MARK: Spojenie
 

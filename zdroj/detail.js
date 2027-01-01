@@ -7,6 +7,7 @@ import * as sources from './sources.js';
 import { open } from './home.js';
 import { LANG, langBadge } from './rules.js';
 import { MATCH } from './match.js';
+import { endText, report, reasonLabel, REASONS } from './care.js';
 
 const pause = ms => new Promise(r => setTimeout(r, ms));
 export const resumeText = s => { const m = Math.max(1, Math.floor(s / 60)); return m >= 60 ? `Pokračovať od ${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}` : `Pokračovať od ${m}. minúty`; };
@@ -21,7 +22,7 @@ define('detail', (el, { title, season, episode }, screen) => {
   scroller(el, hero, parts);
   el.append(round('back', 'Späť', back, 'back'));
 
-  const name = h('div'), second = h('div.second'), factsBox = h('div'), about = h('div.about'), sound = h('div.sound'), actions = h('div.actions');
+  const name = h('div'), second = h('div.second'), factsBox = h('div'), about = h('div.about'), sound = h('div.sound'), ends = h('span.ends'), actions = h('div.actions');
   hero.append(h('div', {}, name, second), factsBox, about, sound, actions);
   const episodesBox = h('div.part'), more = h('div');
   parts.append(episodesBox, more);
@@ -73,13 +74,21 @@ define('detail', (el, { title, season, episode }, screen) => {
     about.textContent = shown.overview ?? '';
     drawActions();
   }
+  /** Kedy by sa skončilo to, čo pustí hlavné tlačidlo. Addon pri seriáli uvádza dĺžku jednej časti. */
+  function drawEnd() {
+    const m = main(), p = m && store.resumeAt(m.videoId) > 0 && store.progressOf(m.videoId), minutes = isSeries() ? tmdb.minutes(meta?.runtime) : T.type === 'movie' ? info?.runtime ?? T.runtime ?? tmdb.minutes(meta?.runtime) : null;
+    ends.textContent = endText(p ? p.duration - p.position : minutes * 60) ?? '';
+  }
+  const clock = setInterval(drawEnd, 20_000);
+  screen.cleanup(() => clearInterval(clock));
   const soundText = () => ({ unknown: '', searching: 'Hľadám zdroje…', found: best && sources.headline(best, info?.language), others: 'Nájdené zdroje nie sú isté, vyberte zo zoznamu',
                              none: sources.searched().length ? 'Zatiaľ bez zdrojov' : 'Chýba addon so zdrojmi, pridajte ho v nastaveniach' }[state]);
   function drawActions() {
     const m = main(), position = m ? store.resumeAt(m.videoId) : 0, saved = store.isSaved(id);
     const label = isSeries() ? resumeEpisode() && season == null ? `Pokračovať S${m.season}E${m.episode}` : m?.episode != null && (season != null || link?.episode != null) ? `Prehrať S${m.season}E${m.episode}` : 'Prehrať' : position > 0 ? resumeText(position) : 'Prehrať';
     const text = soundText();
-    sound.replaceChildren(...(text ? [icon('sound'), text] : []));
+    sound.replaceChildren(ends, ...(text ? [icon('sound'), text] : []));
+    drawEnd();
     actions.replaceChildren(waitingPlay ? h('button.btn.main', { disabled: true }, h('div.spin'), 'Pripravujem…') : btn(label, 'play', () => play(), 'main'));
     if (position > 0) actions.append(btn('Od začiatku', 'again', () => play({ fromStart: true })));
     actions.append(btn('Zdroje', 'lines', () => play({ list: true })));
@@ -165,7 +174,7 @@ define('detail', (el, { title, season, episode }, screen) => {
       // Po prvej odpovedi sa ešte môže nájsť lepší. Lepší než slovenský nie.
       if (b && (s.isDone || s.isLate || b.lang === LANG.sk)) { best = b; state = 'found'; } else if (s.isDone && !b) {
         const r = s.streams;
-        state = r.items.length || r.unsure.length || r.others.length || r.cannot.length ? 'others' : 'none';
+        state = r.items.length || r.unsure.length || r.others.length || r.cannot.length || r.reported.length ? 'others' : 'none';
       } else return;
       drawActions();
     });
@@ -187,20 +196,26 @@ define('detail', (el, { title, season, episode }, screen) => {
 
 define('sources', (el, { target, fromStart, note }, screen) => {
   const box = h('div.page'), head = h('div'), listBox = h('div');
-  let showsOthers = false, showsSD = false, search = null, stop = null;
+  let showsOthers = false, showsSD = false, showsReported = false, search = null, stop = null;
   box.append(head, listBox);
   scroller(el, box);
   el.append(round('back', 'Späť', back, 'back'));
   screen.cleanup(() => stop?.());
   const isSeries = target.type === 'series', kind = isSeries ? 'časti a seriály' : 'filmy';
-  const line = s => h('button.line', { onclick: () => go('player', { target, fromStart, source: s }) },
+  async function change(s, reason) { report(target.videoId, s.identity, reason); search.rerank(); if (!search.streams.reported.length) showsReported = false; draw(search); }
+  async function choose(s) {
+    const r = await ask('Čo je na súbore zlé?', `${sources.summary(s)}. Kino ho pri tomto titule už neponúkne, v zozname zdrojov sa bude dať vrátiť.`, [...REASONS.map(r => [r, reasonLabel(r, isSeries)]), [null, 'Zrušiť']]);
+    if (r) change(s, r);
+  }
+  const line = s => h('div.pair', {}, source(s), s.reason ? round('again', 'Vrátiť medzi zdroje', () => change(s, null)) : round('flag', 'Nahlásiť zlý súbor', () => choose(s)));
+  const source = s => h('button.line', { onclick: () => go('player', { target, fromStart, source: s }) },
     h('div.badge', { class: s.lang === LANG.unknown ? 'none' : '' }, langBadge(s.lang) ?? '?'),
-    h('div', {}, h('b', { class: s.cinema || s.risk || s.isHeavy ? 'orange' : '' }, sources.summary(s) + (s.risk === 1 ? ' · možno bez zvuku' : s.risk === 2 ? ' · projektor ho asi neprehrá' : '') + (s.isHeavy ? ' · môže sa sekať' : '')), h('span.sub', {}, s.text)), h('span.dim.tiny', {}, s.addon));
+    h('div', {}, h('b', { class: s.cinema || s.risk || s.isHeavy || s.reason ? 'orange' : '' }, (s.reason ? reasonLabel(s.reason, isSeries) + ' · ' : '') + sources.summary(s) + (s.risk === 1 ? ' · možno bez zvuku' : s.risk === 2 ? ' · projektor ho asi neprehrá' : '') + (s.isHeavy ? ' · môže sa sekať' : '')), h('span.sub', {}, s.text)), h('span.dim.tiny', {}, s.addon));
   const group = (title, items, text) => items.length ? [h('h2', {}, title), text && h('p.dim', {}, text), h('div.lines', {}, items.map(line))] : [];
 
   function draw(s) {
     const r = s.streams, nothing = !r.items.length && !r.unsure.length;
-    const empty = r.tooBig ? 'Našli sa len zdroje v 4K alebo súbory od 20 GB, tie sa nezobrazujú.' : r.others.length
+    const empty = r.reported.length ? 'Ostali len súbory, ktoré ste nahlásili.' : r.tooBig ? 'Našli sa len zdroje v 4K alebo súbory od 20 GB, tie sa nezobrazujú.' : r.others.length
       ? isSeries ? 'Túto časť zatiaľ addony nemajú. Našli sa len iné s podobným názvom.' : 'Tento film zatiaľ addony nemajú. Našli sa len iné s podobným názvom.'
       : sources.searched().length ? 'Žiadne zdroje v slovenčine, češtine ani angličtine.' : 'Chýba addon so zdrojmi. Preneste addony z iPhonu v nastaveniach.';
     listBox.replaceChildren(...[
@@ -213,6 +228,8 @@ define('sources', (el, { target, fromStart, note }, screen) => {
       ...(showsSD ? group('Nižšia kvalita', r.hiddenSD) : []),
       r.others.length && h('p', { style: 'margin-top:.3rem' }, btn(showsOthers ? `Skryť iné ${kind}` : `Zobraziť iné ${kind} (${r.others.length})`, 'lines', () => { showsOthers = !showsOthers; draw(s); })),
       ...(showsOthers ? group(`Iné ${kind}`, r.others) : []),
+      s.isDone && r.reported.length && h('p', { style: 'margin-top:.3rem' }, btn(showsReported ? 'Skryť nahlásené súbory' : `Nahlásené súbory (${r.reported.length})`, 'flag', () => { showsReported = !showsReported; draw(s); })),
+      ...(showsReported ? group('Nahlásené súbory', r.reported) : []),
       s.isDone && sources.hiddenNote(r) && h('p.dim.tiny', { style: 'margin-top:.4rem' }, sources.hiddenNote(r)),
       s.isDone && s.notes.length > 0 && h('p.dim.tiny', {}, s.notes.join(' · ')),
       s.isDone && h('p', { style: 'margin-top:.3rem' }, btn('Hľadať znova', 'again', () => run(true))),

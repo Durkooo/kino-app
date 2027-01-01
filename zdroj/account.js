@@ -1,5 +1,6 @@
 // Účet pri zdroji zabudovanom v Kine. Prenesené z BuiltInSource.swift. Prihlásenie príde z iPhonu ako odtlačok hesla, heslo samo sa sem nedostane.
 import { plural } from './rules.js';
+import { savePlan } from './store.js';
 
 /** isAccount = s účtom sa neprehrá nič; isFile = týka sa jediného súboru, ostatné môžu ísť. */
 export class Problem extends Error {
@@ -14,7 +15,7 @@ const isSame = (a, b) => !!a && !!b && a.login === b.login && a.key === b.key;
 export class Account {
   #last = null; #running = null;
   /** stored = uložený { login, key }; signIn(účet) → { session, isPaid, days, date }; plan = ako sa predplatné volá; unpaid = prečo sa bez neho neprehrá. */
-  constructor({ name, plan, unpaid, valid, stored, signIn }) { Object.assign(this, { name, plan, valid, stored, signIn }); this.unpaid = () => new Problem(unpaid, 'account'); }
+  constructor({ key, name, plan, unpaid, valid, stored, signIn }) { Object.assign(this, { key, name, plan, valid, stored, signIn }); this.unpaid = () => new Problem(unpaid, 'account'); }
 
   get isReady() { return !!this.stored(); }
 
@@ -28,6 +29,7 @@ export class Account {
     const mine = this.#running;
     try {
       const l = await mine.job;
+      if (isSame(this.stored(), account)) savePlan(this.key, l);
       // Účet bez predplatného môže byť o chvíľu predĺžený, preto sa nepamätá.
       this.#last = l.isPaid ? { account, login: l, until: Date.now() + this.valid } : null;
       return l;
