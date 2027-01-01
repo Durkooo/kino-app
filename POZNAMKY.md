@@ -24,7 +24,7 @@ a ten ide do TestFlightu. Text `[ci skip]` v správe commitu build nespustí.
 
 ## Stav: témy, slovenské a české filmy, vek a IMDb – „Nasad 26,27,28,29“ (1. 1. 2027)
 
-Hotové na iPhone, Apple TV aj na webe (projektor, LG). Commity: `main` `d57cf11` (buildy: bežia), `web` `dd4156e` (na stránke, samoaktualizácia z `560e4cf` overená).
+Hotové na iPhone, Apple TV aj na webe (projektor, LG). Commity: `main` `d57cf11` (oba buildy prešli), `web` `dd4156e` (na stránke, samoaktualizácia z `560e4cf` overená).
 
 - **26 Filmy podľa témy** (`Topics.swift`, `TopicsView.swift`, web `topics.js`): 24 tém cez kľúčové slová TMDB (`with_keywords`, „|“ = stačí jedno), pri niektorých aj žáner,
   aby v zozname neboli filmy, kde je téma len na okraj. Čísla slov sú overené na stránkach TMDB (`files.tmdb.org` je odtiaľto zakázaný). Zoznam do webu prepisuje skript z `Topics.swift`, zhodu stráži `logika_temy.mjs`.
