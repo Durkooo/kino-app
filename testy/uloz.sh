@@ -12,6 +12,7 @@ cp $S/uloz.sh $S/priprava.sh $P/testy/
 mkdir -p $P/testy/projektor/webrules
 cp $S/webtest/{vsetko.sh,zaklad.js,makety.js,srv.py,srv_rychlost.py,zapecat.py,mriezka.py,ikona.js,navod.js,nazivo.js,aktualizacia.js,titulky.mjs,cisla.mjs,import.mjs,zive_webshare.mjs,zive_sosac.mjs} $S/webtest/beh_*.js $P/testy/projektor/
 cp $S/tc/webrules/{main.swift,porovnaj.mjs,priprav.py} $P/testy/projektor/webrules/
+cp $S/pozn.md $P/POZNAMKY.md
 cd $R; git add -A -N; git diff --binary HEAD > $P/rozpracovane.patch; git rev-parse HEAD > $P/rozpracovane.zaklad; git reset -q
 cd $P
 if grep -rnEi "api_key=[0-9a-f]{8}|userId=[0-9A-Za-z]{4}|pass=[0-9A-Za-z]{4}|wst=[0-9A-Za-z]{4}|[^0-9a-f][0-9a-f]{32}[^0-9a-f]|@gmail|eyJhbG" --exclude-dir=.git . | grep -vE "uloz.sh" | head -5 | grep .; then echo "POZOR: možný kľúč, nenahrávam"; exit 1; fi

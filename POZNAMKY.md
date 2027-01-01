@@ -22,6 +22,25 @@ a ten ide do TestFlightu. Text `[ci skip]` v správe commitu build nespustí.
 - Do repozitára (je verejný) nikdy kľúče, tokeny, adresy addonov s osobnými parametrami ani odkazy na videá.
 - Robiť len to, čo bolo odsúhlasené; ďalšie nápady najprv ponúknuť.
 
+## Stav: Sosáč zabudovaný v Kine (1. 1. 2027)
+
+Schválené slovami „Ano, zabuduj aj sosac“. Addony ostávajú. Torrenty ani Bombuj schválené nie sú (boli to len otázky „Vieme…?“, odporúčanie: nerobiť).
+
+- Commity: `main` `9e8c327` „Sosáč built into the app“ (oba archívy, iOS aj tvOS, v poriadku), `web` `ac1a90e` „Sosáč built into the projector version“.
+- Účet je na **Streamuj.tv** (ten istý, ktorý chce aj addon), účet na sosac.tv Kino nepotrebuje. Ukladá sa meno a MD5 hesla, do projektora ide prenosom (`sosac: { login, key }`).
+- Appka: `Sosac.swift`, `BuiltInSource.swift` rozdelený na `SourceService` a `FileService`. Projektor: `zdroj/sosac.js`, `zdroj/account.js` (prihlásenie spoločné s Webshare),
+  `zdroj/builtin.js` (zoznam vstavaných zdrojov).
+- Zoznam titulov `https://kodi-api.sosac.to/` bez účtu, CORS `*`: `movies|serials/simple-search?q=&pocet=100&stranka=`, `movies/<id>`, `serials/<id>`, `episodes/<id>`,
+  `movies/lists/…`, `serials/lists/…`, `episodes/lists/…`. Strana má 94–100 položiek, za koncom `[]`, neexistujúci titul HTTP 404. Názvy (`n`) môžu chýbať. `l` = označenie videa na Streamuj.tv.
+- Videá `https://www.streamuj.tv/json_api_player.php?action=get-video-links&d=19&link=<l>&location=1|2`, prihlásenie v tele POST. Na adrese kvality je len text s adresou MP4,
+  platí pre zariadenie, ktoré si ju vypýtalo. Bez premium server dá odkazy tiež, ale len na časť filmu, a povie to iba v `errormessage`. `action=check-user` → 0 nepozná, 1 bez premium, 2 premium;
+  výsledok pod 2 sa ešte overí na filme Matrix, lebo otázka vraj niekedy odmietne aj dobrý účet.
+- ID titulov sú rovnaké ako v addone (`sosac2_<id>:movies` …), takže história a Môj zoznam platia pri oboch. Zoznamy na Domov dáva vstavaný Sosáč, len keď je prihlásený a addon chýba.
+  Rovnaké video z addonu aj zo vstavaného zdroja („CZ - HD“) je v zozname raz, druhé čaká ako náhrada. Titulky od videa sú v rámci jazyka prvé.
+- Skúšky: `t26` (umelý Sosáč a Streamuj.tv, 78 kontrol), `zivysos` naostro kódom appky (`LIMIT=100 ./bt.sh zivysos $(cat all.txt) SourceSearch ProjectorLink Failover`),
+  `beh_sosac.js hrac|chyby|sam`, `zive_sosac.mjs` naostro kódom projektora, `t23` a `beh_prenos.js` prenášajú aj účet Sosáča.
+- NEOVERENÉ: skutočný účet s premium a samotné prehratie (súbory sú na `sNN.streamuj.tv`, účet tu nie je a heslo sa nepýta), skutočné zariadenia.
+
 ## Stav: Webshare zabudovaný v Kine (31. 12. 2026)
 
 Schválené slovami „Zabuduj ale zatial ponechaj aj addony“ (najprv iPhone a Apple TV, potom projektor). Addony ostávajú.
@@ -40,12 +59,6 @@ Schválené slovami „Zabuduj ale zatial ponechaj aj addony“ (najprv iPhone a
   `zive_webshare.mjs` naostro kódom projektora, `webrules` porovnáva aj 300 zoznamov so zdvojenými súbormi (240 160 zhodných).
 - NEOVERENÉ: skutočné prihlásenie s VIP a prehratie (účet tu nie je a heslo sa nepýta). Predpoklad: VIP odkazy sú na `vip.*`, pomalé na `free.*`.
 - V prostredí `kino-app` je povolený aj host `webshare.cz`; `*.wsfiles.cz` (samotné súbory) nie.
-
-### Sosáč priamo v Kine: zistenia, NESCHVÁLENÉ
-
-- Nastavovacia stránka addonu chce dva účty (sosac.tv a streamuj.tv). Odtlačky hesiel jej počíta `tv.sosac.to/md5_api.php`, účet overuje `kodi-api.sosac.to`.
-  Priame napojenie na rozhranie pre Kodi teda vyzerá možné. Hosty `kodi-api.sosac.to`, `tv.sosac.to` a `streamuj.tv` treba najprv povoliť v prostredí.
-- Odkaz na nastavenie addonu obsahuje osobné ID, do repozitára nepatrí.
 
 ## Stav: ďalšia časť bez čakania a skúška rýchlosti (31. 12. 2026)
 
