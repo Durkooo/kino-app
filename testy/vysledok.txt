@@ -1,0 +1,55 @@
+== t3: 17 ok  VSETKO OK exit 0 
+== t4: 25 ok  VSETKO OK exit 0 
+== t5: 23 ok  VSETKO OK exit 0 
+== t6: 0 ok  VSETKO OK exit 0 
+== t9: 41 ok  VSETKO OK exit 0 
+== t11: 39 ok  VSETKO OK exit 0 
+== t14: 49 ok  VSETKO OK exit 0 
+== t16: 0 ok  VSETKO OK exit 0 
+== t17: 166 ok  VSETKO OK exit 0 
+== t18: 74 ok  VSETKO OK exit 0 
+== t19: 67 ok  VSETKO OK exit 0 
+== t20: 51 ok  VSETKO OK exit 0 
+== t21: 64 ok  VSETKO OK exit 0 
+== t22: 100 ok  VSETKO OK exit 0 
+== t23: 0 ok  VSETKO ok (33) exit 0 
+== t24: 43 ok  VSETKO OK exit 0 
+== t25: 87 ok  VSETKO OK exit 0 
+== t26: 97 ok  VSETKO OK exit 0 
+== t27: 75 ok  VSETKO OK exit 0 
+== t28: 84 ok  VSETKO OK exit 0 
+== t29: 53 ok  VSETKO OK exit 0 
+== t30: 43 ok  VSETKO OK exit 0 
+== t31: 22 ok  VSETKO OK exit 0 
+== IOS
+/tmp/claude-0/s/774781586305/scratchpad/tc/out/IOS/src/ReportView.swift:32:9: warning: result of call to 'sysctlbyname' is unused
+30 |     private static var machine: String {
+31 |         var size = 0
+32 |         sysctlbyname("hw.machine", nil, &size, nil, 0)
+   |         `- warning: result of call to 'sysctlbyname' is unused
+33 |         guard size > 0 else { return "?" }
+34 |         var name = [CChar](repeating: 0, count: size)
+/tmp/claude-0/s/774781586305/scratchpad/tc/out/IOS/src/ReportView.swift:35:9: warning: result of call to 'sysctlbyname' is unused
+33 |         guard size > 0 else { return "?" }
+34 |         var name = [CChar](repeating: 0, count: size)
+35 |         sysctlbyname("hw.machine", &name, &size, nil, 0)
+   |         `- warning: result of call to 'sysctlbyname' is unused
+36 |         return String(decoding: name.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
+37 |     }
+OK IOS
+== TVOS
+/tmp/claude-0/s/774781586305/scratchpad/tc/out/TVOS/src/ReportView.swift:32:9: warning: result of call to 'sysctlbyname' is unused
+30 |     private static var machine: String {
+31 |         var size = 0
+32 |         sysctlbyname("hw.machine", nil, &size, nil, 0)
+   |         `- warning: result of call to 'sysctlbyname' is unused
+33 |         guard size > 0 else { return "?" }
+34 |         var name = [CChar](repeating: 0, count: size)
+/tmp/claude-0/s/774781586305/scratchpad/tc/out/TVOS/src/ReportView.swift:35:9: warning: result of call to 'sysctlbyname' is unused
+33 |         guard size > 0 else { return "?" }
+34 |         var name = [CChar](repeating: 0, count: size)
+35 |         sysctlbyname("hw.machine", &name, &size, nil, 0)
+   |         `- warning: result of call to 'sysctlbyname' is unused
+36 |         return String(decoding: name.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
+37 |     }
+OK TVOS

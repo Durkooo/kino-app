@@ -50,6 +50,15 @@ a ten ide do TestFlightu. Text `[ci skip]` v správe commitu build nespustí.
   aj údaje prídu po 0,32 s pokoja. Všade: veľký obrázok sa rozbalí vopred (`decode`), poradie výberu sa počíta pri snímke, pamäte (`Cache`) sa zapisujú až po 3 s pokoja a pri zatvorení.
 - Meranie `plynulost.js` (6× spomalený procesor, skutočné JPEG z `jpg/`, na snímky nad 50 ms): doprava 11/174 → 0/335, držanie šípky 11/38 → 1/79, nadol 13/75 → 3/121. Skúška správania `beh_svetle.js`.
 - Ak sa seká film: Problém → Nájsť menší súbor, Nastavenia → Zmerať rýchlosť; pokojný zvuk v noci ide cez Web Audio a môže slabému projektoru škodiť (neoverené).
+- **Prvé skutočné čísla z projektora** (fotka správy, verzia 18:21): Domov 76× 4 % pomalých, najdlhšia 503 ms; film 82× 3 %, 834 ms; hľadanie 20× 4 %, 371 ms; osoba 19× 9 %, 322 ms; nastavenia 7 %, 70 ms. Spomalenie 8× v Chromiu tomu zodpovedá (film 907 ms).
+- Príčina: po odpovedi z Webshare sa stovky názvov porovnávali naraz. Tretie kolo (`web` `92a6b31`): `calm.js` (`each` = práca po 8 ms, `later` = karty medzi snímkami, `timed` = meno práce), `titleOf` a `fitOf` v `match.js` si pamätajú rozobraté názvy, `fillSlots` pre časti seriálu, zápis `Cache` až v pokoji. Film 907 → 76 ms, seriál 220 → 101 ms.
+- Správa o chybe má nový riadok **Najdlhšie práce** (obrazovka, názov práce, ms; „iné“ = nepomenovaná). Merá sa skriptom `webtest/zaseknutia.js 8 '' <domov|osoba|seriál>`.
+
+## Zámena seriálov (Bluey × Blue Planet II)
+
+- Webshare hľadá voľne: na „Bluey S00E05“ vráti ako prvé „Blue Planet II S00E05“. Keď má titul v TMDB krátky názov („Blue“), súbor bol „neistý“ a pri seriáloch sa neistý púšťal sám.
+- Oprava vo webe aj v appke: iné číslo za názvom pri označenej časti = iný seriál (`FIT.conflict`); neistý súbor z vstavaného zdroja (hľadá podľa slov) sa nikdy nepustí sám (`isOwn`, v Swifte `isFoundByWords`), v zozname ostane. Z addonu áno, ten hľadá podľa čísla titulu.
+- Bez označenia časti je číslo jej poradím („Planet Earth 03“), to ostáva neisté. Skúšky: `webtest/logika_serialy.mjs`, `tc/t31` (skutočné odpovede v `serialy.json`).
 
 ## Stav: témy, slovenské a české filmy, vek a IMDb – „Nasad 26,27,28,29“ (1. 1. 2027)
 
