@@ -33,6 +33,7 @@ function tmdb(u) {
   if ((m = /^find\/tt([78])(\d+)$/.exec(p))) { const f = film(+m[2], m[1] === '8'); return [200, m[1] === '8' ? { movie_results: [], tv_results: [f] } : { movie_results: [f], tv_results: [] }]; }
   if ((m = /^(movie|tv)\/(\d+)\/external_ids$/.exec(p))) return [200, { imdb_id: imdb(+m[2], m[1] === 'tv') }];
   if ((m = /^person\/(\d+)\/combined_credits$/.exec(p))) return [200, { cast: page(1).results.map(f => ({ ...f, character: 'Niekto' })), crew: [] }];
+  if (p.startsWith('find/') && state.posters) return [200, { movie_results: [{ ...film(700 + p.length), poster_path: '/plagat.jpg' }], tv_results: [] }];
   if (p.startsWith('find/')) return [200, { movie_results: [], tv_results: [] }];
   if (p.startsWith('collection/')) return [200, { name: 'Tichý (séria)', parts: [film(1), film(9), film(17)] }];
   if ((m = /^(movie|tv)\/(\d+)$/.exec(p))) {
@@ -145,6 +146,9 @@ exports.route = async ctx => ctx.route(u => u.hostname !== '127.0.0.1' && u.host
   const pic = (w, h) => r.fulfill({ contentType: 'image/svg+xml', headers: { 'Access-Control-Allow-Origin': '*' }, body: svg(w, h, u.pathname.split('/').pop() + u.pathname.split('/')[4]) });
   if (state.slow) await new Promise(f => setTimeout(f, state.slow));
   if (state.dead?.test(u.pathname)) return r.abort();
+  // Server, ktorý spojenie prijme, ale nikdy neodpovie.
+  if (state.hang?.test(u.hostname)) { state.hung = (state.hung ?? 0) + 1; return new Promise(() => {}); }
+  if (state.seen) state.seen.push(u.hostname + u.pathname);
   switch (u.hostname) {
     case 'api.themoviedb.org': return send(tmdb(u));
     case 'v3-cinemeta.strem.io': return send(cinemeta(u));

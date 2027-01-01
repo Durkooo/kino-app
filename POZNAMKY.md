@@ -11,7 +11,13 @@ a ten ide do TestFlightu. Text `[ci skip]` v správe commitu build nespustí.
 - `web` `9cf9c44`: Nastavenia → **Aktualizovať Kino** (`zdroj/update.js`: nájde, stiahne, zapne, inak napíše dôvod; funguje aj v starom balíku, keď sa raz aktualizuje),
   číslo verzie ako dátum, oznam o stiahnutej verzii, `start.js` si zapíše posledný výsledok (`kino-stav`, je v Správe o chybe), vie aj bez `crypto.subtle` (dĺžky `jb`, `cb` vo `verzia.json`),
   stiahnutú verziu otvorí po návrate na Domov už po 30 s. Skúška `beh_verzia.js`.
-- Používateľ dostal postup: najprv úplne zavrieť, potom nová inštalácia `kino.wgt` z Macu. **Čaká sa na odpoveď**, čo uvidí; ak zlyhá aj tlačidlo, pýtať fotku hlášky.
+- Používateľ dostal postup: najprv úplne zavrieť, potom nová inštalácia `kino.wgt` z Macu. Potom poslal fotku výberu „Oscar za najlepší film“ v projektore (je až od `560e4cf`) → **aktualizácia prešla**, ktorou cestou, nevieme.
+
+## Plagáty vo výberoch v projektore (1. 1. 2027, „Nenacitalo mi plagaty filmov“)
+- Výbery mali plagát len z `images.metahub.space`. Odtiaľto odpovedá, v projektore ostali karty prázdne bez názvu, teda obrázok neohlásil ani chybu: server mlčal. Prečo (sieť, DNS, operátor), nevieme.
+- Web: vo výberoch ide prvý plagát z TMDB (`posterOf` v `tmdb.js`, pamätá sa), metahub je náhrada. `picture` v `ui.js` čaká na server najviac 6 s, potom skúsi ďalší zdroj, naostatok ukáže názov;
+  server, ktorý mlčal, ide do konca spustenia ako posledný. Platí pre všetky plagáty. Skúška `beh_plagaty.js`.
+- iPhone a Apple TV (`Themes.swift`, `PosterView`) berú výbery tiež len z metahub a náhradu nemajú. Nemenené, používateľ dostal otázku, či sa mu tam plagáty ukazujú.
 
 ## Ako pokračovať
 
@@ -30,6 +36,15 @@ a ten ide do TestFlightu. Text `[ci skip]` v správe commitu build nespustí.
 - Bez pull requestov, priamo na `main`. Výsledok buildu overiť vždy sám, nepýtať sa naň.
 - Do repozitára (je verejný) nikdy kľúče, tokeny, adresy addonov s osobnými parametrami ani odkazy na videá.
 - Robiť len to, čo bolo odsúhlasené; ďalšie nápady najprv ponúknuť.
+
+
+## Plynulosť na projektore (1. 1. 2027, „Na projektore to seka“)
+- `web` `05c2657` (plagáty `b3df760`), na stránke, samoaktualizácia z balíka v projektore overená.
+- Nevieme, či sa seká pohyb v Kine alebo film. Používateľ dostal otázku. Zrýchlené je zatiaľ kreslenie obrazoviek.
+- `body.light` (Tizen, webOS, `app.js`): bez prelínania veľkého obrázka, bez masky riadkov a bez prechodu tieňa, vzdialené riadky Domova sa nekreslia, pri rýchlom prechádzaní sa hneď mení len text a veľký obrázok
+  aj údaje prídu po 0,32 s pokoja. Všade: veľký obrázok sa rozbalí vopred (`decode`), poradie výberu sa počíta pri snímke, pamäte (`Cache`) sa zapisujú až po 3 s pokoja a pri zatvorení.
+- Meranie `plynulost.js` (6× spomalený procesor, skutočné JPEG z `jpg/`, na snímky nad 50 ms): doprava 11/174 → 0/335, držanie šípky 11/38 → 1/79, nadol 13/75 → 3/121. Skúška správania `beh_svetle.js`.
+- Ak sa seká film: Problém → Nájsť menší súbor, Nastavenia → Zmerať rýchlosť; pokojný zvuk v noci ide cez Web Audio a môže slabému projektoru škodiť (neoverené).
 
 ## Stav: témy, slovenské a české filmy, vek a IMDb – „Nasad 26,27,28,29“ (1. 1. 2027)
 
