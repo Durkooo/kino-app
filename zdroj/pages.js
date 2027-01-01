@@ -182,7 +182,7 @@ define('settings', (el, _, screen) => {
       h('div.lines', {}, store.addons().map(a => h('div.line', {}, icon('check'), h('div', {}, h('b', {}, a.manifest.name), h('span.sub', {}, [a.manifest.version && `verzia ${a.manifest.version}`,
         addons.has(a.manifest, 'stream') && 'zdroje', addons.has(a.manifest, 'catalog') && 'katalógy', addons.has(a.manifest, 'subtitles') && 'titulky'].filter(Boolean).join(' · '))),
         btn('Odstrániť', 'close', async () => { if (await ask(`Odstrániť ${a.manifest.name}?`, null, [[true, 'Odstrániť'], [false, 'Nechať']])) store.setAddons(store.addons().filter(x => x.url !== a.url)); }, 'danger')))),
-      !store.addons().length ? h('p.dim', {}, 'Zatiaľ žiadne.') : '',
+      !store.addons().length ? h('p.dim', {}, 'Žiadne. Cinemeta (zoznamy a časti seriálov) a titulky sú zabudované.') : '',
       h('div.inline', { style: 'margin-top:.2rem' }, url, btn('Pridať addon', 'plus', add)), problem,
       ...builtin.ALL.flatMap(accountPart),
       heading('TMDB (objavovanie, hľadanie a slovenské popisy)'),

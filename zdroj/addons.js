@@ -3,7 +3,11 @@ import { fold } from './rules.js';
 import * as store from './store.js';
 import * as sosac from './sosac.js';
 
-export const CINEMETA = 'https://v3-cinemeta.strem.io/manifest.json';
+/** Cinemeta zabudovaná v Kine: zoznamy na Domov, hľadanie a časti seriálov. Kto má aj jej addon, používa ten. Prenesené z Cinemeta.swift. */
+const cinemetaList = (type, id, name, ...extra) => ({ type, id, name, extra: extra.map(name => ({ name })) });
+export const CINEMETA = { url: 'https://v3-cinemeta.strem.io/manifest.json', manifest: { id: 'com.linvo.cinemeta', name: 'Cinemeta', resources: ['catalog', 'meta'], types: ['movie', 'series'], idPrefixes: ['tt'], catalogs: [
+  cinemetaList('movie', 'top', 'Populárne', 'search', 'skip'), cinemetaList('series', 'top', 'Populárne', 'search', 'skip'), cinemetaList('movie', 'imdbRating', 'Odporúčané', 'skip'), cinemetaList('series', 'imdbRating', 'Odporúčané', 'skip')] } };
+const usesOwnCinemeta = () => !store.addons().some(a => a.manifest.id === CINEMETA.manifest.id);
 
 export class HTTPError extends Error { constructor(status) { super('HTTP ' + status); this.status = status; } }
 
@@ -121,15 +125,12 @@ const metaOf = async (addon, type, id) => {
   return r?.meta?.id ? cleanMeta(r.meta) : null;
 };
 const metaCache = new Map();
-/** Údaje o titule; Cinemeta je zdrojom seriálov, aj keď ju nikto nenainštaloval. */
+/** Údaje o titule a časti seriálu. */
 export async function meta(type, id) {
   const key = type + id, hit = metaCache.get(key);
   if (hit && Date.now() - hit.t < 30 * 60_000) return hit.v;
-  const list = store.addons().filter(a => supports(a.manifest, 'meta', type, id));
-  if (id.startsWith('tt') && !list.some(a => a.url === CINEMETA)) list.push({ url: CINEMETA });
-  // Tituly, ktoré ostali v histórii alebo v Mojom zozname po addone Sosáča.
-  if (sosac.isOwnID(id)) list.push(sosac.ADDON);
-  for (const addon of list) {
+  // Sosáč vždy, aj bez účtu: tituly z neho ostali v histórii a v Mojom zozname.
+  for (const addon of [...store.addons(), ...(usesOwnCinemeta() ? [CINEMETA] : []), sosac.ADDON].filter(a => supports(a.manifest, 'meta', type, id))) {
     const m = await metaOf(addon, type, id).catch(() => null);
     if (m) {
       if (metaCache.size > 60) metaCache.clear();
@@ -148,8 +149,8 @@ const streamList = async (addon, type, id) => {
 
 const TYPES = { movie: 'Filmy', series: 'Seriály', channel: 'Kanály', tv: 'TV' };
 export const typeLabel = t => TYPES[t] ?? t.charAt(0).toUpperCase() + t.slice(1);
-/** Zoznamy Sosáča dáva jeho addon. Kto ho nemá, ale je prihlásený do vstavaného Sosáča, má ich z neho. */
-const catalogAddons = () => [...store.addons(), ...(sosac.account.isReady && !store.addons().some(a => owns(a.manifest, 'sosac2_')) ? [sosac.ADDON] : [])];
+/** Zoznamy dávajú addony. Kto addon Cinemeta alebo Sosáč nemá, dostane ich zo vstavaných (zo Sosáča po prihlásení). */
+const catalogAddons = () => [...(usesOwnCinemeta() ? [CINEMETA] : []), ...store.addons(), ...(sosac.account.isReady && !store.addons().some(a => owns(a.manifest, 'sosac2_')) ? [sosac.ADDON] : [])];
 /** Katalógy na Domov a na hľadanie. */
 export const homeCatalogs = () => catalogAddons().flatMap(a => (a.manifest.catalogs ?? []).filter(isHome)
   .map(c => ({ addon: a, cat: c, id: `${a.manifest.id}/${c.type}/${c.id}`, title: `${c.name ?? c.id} · ${typeLabel(c.type)}` })));

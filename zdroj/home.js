@@ -3,6 +3,7 @@ import { h, btn, round, icon, shelf, stage as makeStage, wideCard, posterCard, d
 import * as store from './store.js';
 import * as addons from './addons.js';
 import * as tmdb from './tmdb.js';
+import * as builtin from './builtin.js';
 import { newEpisodes } from './sources.js';
 
 /** Zvolená platforma, žáner a poradie; pamätá sa, kým je stránka otvorená. */
@@ -229,7 +230,7 @@ define('home', (el, _, screen) => {
     refresh();
     const i = rows.findIndex(r => r.id === keep);
     if (i >= 0) select(i);
-    if (!hasKey() && !store.addons().length) start();
+    if (!hasKey() && !store.addons().length && !builtin.ready().length) start();
     else if (!shown) { const r = rows.find(x => x.items?.length); if (r) show(r.items[0], r); else if (!hasKey()) welcome(); }
   }
   function start() {

@@ -21,7 +21,6 @@ export const ADDON = { url: null, manifest: { id: 'kino.sosac', name: 'Sosáč',
 export const KEY = 'sosac';
 /** Ten istý súbor vie nájsť aj addon Sosáča. */
 export const isAddon = name => fold(name).toLowerCase().includes('sosac');
-export const isOwnID = id => id.startsWith(PREFIX);
 
 export async function catalogPage(cat, { search: q, skip = 0 } = {}) {
   const all = Object.values(await ask(cat.id, { ...(q ? { q } : {}), pocet: PAGE, stranka: Math.ceil(skip / PAGE) + 1 }) ?? {}), kind = cat.id.split('/')[0];
