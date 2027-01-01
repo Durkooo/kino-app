@@ -44,6 +44,23 @@ extension AppStorage where V == Bool { public init(wrappedValue: V, _ k: String,
 #endif
 public enum ColorScheme { case light, dark }
 public enum UserInterfaceSizeClass { case compact, regular }
+extension NotificationCenter { public struct Publisher {}; public func publisher(for n: Notification.Name, object: AnyObject? = nil) -> Publisher { Publisher() } }
+extension Binding { public static func constant(_ v: V) -> Binding<V> { fatalError() } }
+public struct VerticalEdge_: Sendable { public init() {} }
+public struct TimelineViewDefaultContext { public var date: Date { Date() } }
+public protocol TimelineSchedule {}
+public struct EveryMinuteTimelineSchedule: TimelineSchedule {}
+extension TimelineSchedule where Self == EveryMinuteTimelineSchedule { public static var everyMinute: Self { Self() } }
+public struct TimelineView<S: TimelineSchedule, C: View>: Prim { nonisolated public init(_ s: S, @ViewBuilder content: @escaping (TimelineViewDefaultContext) -> C) {} }
+public protocol DynamicViewContent: View {}
+extension ForEach: DynamicViewContent {}
+public struct Moved_<V: View>: DynamicViewContent, Prim {}
+extension DynamicViewContent { nonisolated public func onMove(perform: ((IndexSet, Int) -> Void)?) -> some DynamicViewContent { Moved_<Self>() } }
+extension MutableCollection { public mutating func move(fromOffsets s: IndexSet, toOffset d: Int) {} }
+#if IOS
+public enum EditMode { case inactive, active }
+extension EnvironmentValues { public var editMode: Binding<EditMode>? { get { nil } set {} } }
+#endif
 @MainActor @preconcurrency public struct DismissAction { public func callAsFunction() {} }
 public struct EnvironmentValues { public var scenePhase: ScenePhase { .active }; public var colorScheme: ColorScheme = .dark; public var isFocused: Bool { false }; public var displayScale: CGFloat = 2; public var dismiss: DismissAction { fatalError() }
 #if IOS

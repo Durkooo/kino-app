@@ -30,7 +30,10 @@ public class UIPress: NSObject { public enum PressType: Int { case upArrow, down
 public struct UIInterfaceOrientationMask: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }
   public static let landscape = Self(rawValue: 1), portrait = Self(rawValue: 2), allButUpsideDown = Self(rawValue: 3), all = Self(rawValue: 7) }
 @MainActor public class UIDevice: NSObject { public static let current = UIDevice(); public enum Idiom { case phone, pad, tv }
-  public var userInterfaceIdiom: Idiom { .phone } }
+  public var userInterfaceIdiom: Idiom { .phone }; public var model: String { "iPhone" }; public var systemName: String { "iOS" }; public var systemVersion: String { "17" } }
+#if IOS
+@MainActor public class UIPasteboard: NSObject { public class var general: UIPasteboard { UIPasteboard() }; public var string: String? }
+#endif
 @MainActor open class UIScene: UIResponder {}
 @MainActor public class UIWindowScene: UIScene { public var keyWindow: UIWindow? { nil }
   public class GeometryPreferences: NSObject { public class iOSPrefs: GeometryPreferences {}

@@ -27,7 +27,7 @@ exports.run = async (name, size, f, opt = {}) => {
   const start = Date.now();
   // Zaseknutá skúška sa po minúte ukončí sama.
   setTimeout(() => { console.log(`${name}: ZASEKNUTÉ po ${ok} kontrolách`, errors); process.exit(1); }, 60_000).unref();
-  try { await opt.before?.(t); await p.goto(opt.url ?? 'http://127.0.0.1:8123/', { waitUntil: 'load' }); await f(t); } catch (e) { errors.push('SKÚŠKA PADLA ' + e.message.split('\n').slice(0, 3).join(' ') + ' ' + (e.stack ?? '').split('\n').find(l => /beh_/.test(l))); await t.shot('pad'); }
+  try { await opt.before?.(t); await p.goto(opt.url ?? 'http://127.0.0.1:8123/', { waitUntil: 'load' }); await f(t); } catch (e) { errors.push('SKÚŠKA PADLA ' + e.message.split('\n').slice(0, 12).join(' ') + ' ' + (e.stack ?? '').split('\n').find(l => /beh_/.test(l))); await t.shot('pad'); }
   console.log(`${name} ${size}: ${ok} kontrol v poriadku, ${errors.length} chýb, ${((Date.now() - start) / 1000).toFixed(1)} s`); for (const e of [...errors, ...M.log]) console.log('   ✗ ' + e);
   await b.close();
   process.exitCode = errors.length || M.log.length ? 1 : 0;

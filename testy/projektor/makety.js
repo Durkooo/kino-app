@@ -62,6 +62,7 @@ function web(u) {
     stream('Webshare\n2160p', s(`${en}${part}.2160p.UHD.CZ.mkv`, '40'), 'film.mkv', { videoSize: 4e10 }),
     stream('Webshare\n1080p', s(`Uplne.Iny.Film.2001.1080p.CZ.mkv`, '5'), 'film.mkv', { videoSize: 5e9 }),
   ];
+  if (state.small) list.push(stream('Webshare\n720p', s(`${sk}${part}.720p.SK.dabing.mkv`, '2.4'), 'film.mkv', { videoSize: 2.4e9 }));
   return [200, { streams: +m[2] === 6 ? list.slice(2, 4) : +m[2] === 7 ? [] : list }];
 }
 function sosac(u) {

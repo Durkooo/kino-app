@@ -22,6 +22,28 @@ a ten ide do TestFlightu. Text `[ci skip]` v správe commitu build nespustí.
 - Do repozitára (je verejný) nikdy kľúče, tokeny, adresy addonov s osobnými parametrami ani odkazy na videá.
 - Robiť len to, čo bolo odsúhlasené; ďalšie nápady najprv ponúknuť.
 
+## Stav: šesť vylepšení prehrávania a Domova (1. 1. 2027)
+
+Používateľ vybral „Nasad 1,2,3,5,6,9“. Hotové na iPhone, Apple TV aj projektore.
+
+- Commity: `main` `166af71` (oba buildy prešli), `web` `01911ab` (na stránke, samoaktualizácia z `57228a7` overená).
+- **Film sa seká** (`Stutter.swift`, web `care.js`): tri zastavenia aspoň 1,5 s alebo spolu 12 s za päť minút, prvé 3 s po spustení a skoku sa nerátajú.
+  Vo VLC stojí čas prehrávača aj vtedy, keď obraz ide zo zásoby, preto zastavenie platí len so správou o dopĺňaní zásoby alebo od 6 s.
+  Na webe je tou správou `readyState < 3`. Menší súbor: rovnaký jazyk, najviac 0,8 veľkosti, bez veľkosti (Sosáč) nižšia kvalita.
+  Po prepnutí ide ďalšia časť seriálu tiež z menšieho.
+- **Nahlásené súbory** (`FileReports.swift`, web `reports`): kľúč `<videoId>#<FNV-1a 64 v base36 z identity>`, dôvody `title|sound|subtitles`, iCloud.
+  `RankedStream.identity` a web `identityOf` musia ostať rovnaké; `logika_starostlivost.mjs` porovnáva kľúč vypočítaný Swiftom. „Iný film“ vráti
+  pozíciu pred otvorením. „Zlé titulky“ pri titulkoch z internetu súbor nenahlásia, skúsia ďalšie.
+- **Správa o chybe** (`ErrorReport.swift`, `ReportView.swift`, web obrazovka `report`): posledných 6 filmov, 40 riadkov na film, bez hesiel a adries.
+  Z Apple TV ide na iPhone cez iCloud, projektor ju ukáže na obrazovke na odfotenie. Keď používateľ správu pošle, začať ňou.
+- **Koniec predplatného** (`Plans.swift`, web `planNotice`): týždeň pred koncom a týždeň po ňom, „Rozumiem“ ho schová. Na projektore ovládačom v Nastaveniach.
+- **Zoznamy na Domove** (`HomeLayout.swift`, web `lists`): poradie a skryté podľa ID `<addon>/<typ>/<zoznam>`.
+- **Skončí o …** (`EndTime`, web `endText`): detail aj prehrávač.
+- Prenos do projektora posiela navyše `lists` a `reports` (`ProjectorLink.payload`).
+- Skúšky: `t27` (umelý server na porte 18861), v `all.txt` `FileReports HomeLayout Plans`; projektor `beh_problemy.js sekanie|nahlasenie|domov`
+  a `logika_starostlivost.mjs`. Spolu 21 prechodov vo `vsetko.sh`.
+- Neoverené na zariadeniach: či prahy sekania sedia na skutočnom pripojení. Čo by sa malo zmeniť, povie správa o chybe („seká sa pri …“).
+
 ## Stav: Kino bez addonov, Cinemeta zabudovaná (1. 1. 2027)
 
 Používateľ sa prihlásil do Sosáča a chce addony zmazať a skúšať („stiahni si addony vymazem ich a vyskusame to“, potom „Zabudij cinematu priamo do appky“).
@@ -321,4 +343,5 @@ Už ponúknuté, nevybraté (nepredstavovať ako nové): označiť ako pozreté,
 úvodu, šetrenie dát mimo Wi-Fi, sťahovanie, ovládanie zo zamknutej obrazovky a slúchadiel, triedenie Môjho zoznamu, gestá na iPhone,
 rýchlosť prehrávania, detský režim, upozornenie na novú časť, pustenie na TV z iPhonu, hlasnejší zvuk, prehľad histórie, zapamätaný jazyk
 seriálu, ďalšie filtre na Domove, náhodný výber, ukážka, páči/nepáči sa, vlastné zoznamy, profily, vlastné pravidlá zdrojov, farba titulkov,
-Siri a skratky, widget a Top Shelf, pauza pri hovore, väčšia vyrovnávacia pamäť, priblíženie na celú obrazovku iPhonu.
+Siri a skratky, widget a Top Shelf, pauza pri hovore, väčšia vyrovnávacia pamäť, priblíženie na celú obrazovku iPhonu,
+záloha za Cinemetu z TMDB, pripomenutie deja, kto hrá pri pauze. Torrenty a Bombuj boli len otázky, nie súhlas.

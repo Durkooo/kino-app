@@ -12,3 +12,5 @@ struct FakeBytes: AsyncSequence { typealias Element = UInt8
   let task: URLSessionDataTask
   func makeAsyncIterator() -> AsyncIterator { AsyncIterator() } }
 extension URLSession { func bytes(for r: URLRequest) async throws -> (FakeBytes, URLResponse) { fatalError() } }
+
+func sysctlbyname(_ n: String, _ p: UnsafeMutableRawPointer?, _ s: UnsafeMutablePointer<Int>?, _ q: UnsafeMutableRawPointer?, _ r: Int) -> Int32 { 0 }

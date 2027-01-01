@@ -61,6 +61,7 @@ func accessibilityElement(children: AccessibilityChildBehavior = .ignore)
 func tracking(_ t: CGFloat)
 func lineSpacing(_ s: CGFloat)
 func fixedSize()
+func monospacedDigit()
 func blur(radius: CGFloat, opaque: Bool = false)
 func rotationEffect(_ a: Angle, anchor: UnitPoint = .center)
 func aspectRatio(_ r: CGFloat?, contentMode: ContentMode)
@@ -82,6 +83,7 @@ func onSubmit(of triggers: SubmitTriggers = .text, _ action: @escaping () -> Voi
 func contentMargins(_ edges: Edge.Set = .all, _ length: CGFloat?, for placement: ContentMarginPlacement = .automatic)
 func coordinateSpace(_ s: CoordinateSpace)
 func accessibilityAction<S: StringProtocol>(named: S, _ handler: @escaping () -> Void)
+func onReceive(_ p: NotificationCenter.Publisher, perform: @escaping (Notification) -> Void)
 func confirmationDialog<S: StringProtocol, A: View>(_ t: S, isPresented: Binding<Bool>, titleVisibility: Visibility = .automatic, @ViewBuilder actions: () -> A)
 '''.strip().split('\n')
 tv = '''
@@ -98,10 +100,12 @@ func navigationBarTitleDisplayMode(_ m: NavigationBarItem.TitleDisplayMode)
 func presentationDetents(_ d: Set<PresentationDetent>)
 func textInputAutocapitalization(_ a: TextInputAutocapitalization?)
 func keyboardType(_ k: UIKeyboardType)
+func listRowSeparator(_ v: Visibility, edges: VerticalEdge_ = VerticalEdge_())
 '''.strip().split('\n')
 import re
 def m(l):
-    return '  nonisolated public '+l+' -> some View { Mod_(self) }'
+    a, w, b = l.partition(' where ')
+    return '  nonisolated public '+a+' -> some View '+(w+b)+' { Mod_(self) }'
 print(open('swiftui_base.swift').read())
 print('extension View {'); print('\n'.join(map(m,mods_common)))
 print('  nonisolated public func task(priority: TaskPriority = .userInitiated, @_inheritActorContext _ a: @escaping @Sendable () async -> Void) -> some View { Mod_(self) }')
