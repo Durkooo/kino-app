@@ -4,6 +4,15 @@ Vetva `pomocne` nie je appka. Sú v nej poznámky, testy a rozpracovaný kód, a
 limitu alebo v novom kontajneri. Appka je vo vetve `main`, push na `main` spustí build v Xcode Cloud (iOS aj tvOS)
 a ten ide do TestFlightu. Text `[ci skip]` v správe commitu build nespustí.
 
+
+## Aktualizácia v projektore (1. 1. 2027, „Neda sa mi aktualizovat v projektore“)
+- Nainštalovaný balík je `79f9689`. Zo servera sa v skúške aktualizuje (aj po natvrdo vypnutom zariadení: `uloz_pad.js`), na projektore príčinu nepoznáme:
+  buď sa Kino naozaj nezavrelo, alebo zlyháva sťahovanie či spustenie. Starý `start.js` chyby nikde neukáže a na diaľku sa zmeniť nedá.
+- `web` `9cf9c44`: Nastavenia → **Aktualizovať Kino** (`zdroj/update.js`: nájde, stiahne, zapne, inak napíše dôvod; funguje aj v starom balíku, keď sa raz aktualizuje),
+  číslo verzie ako dátum, oznam o stiahnutej verzii, `start.js` si zapíše posledný výsledok (`kino-stav`, je v Správe o chybe), vie aj bez `crypto.subtle` (dĺžky `jb`, `cb` vo `verzia.json`),
+  stiahnutú verziu otvorí po návrate na Domov už po 30 s. Skúška `beh_verzia.js`.
+- Používateľ dostal postup: najprv úplne zavrieť, potom nová inštalácia `kino.wgt` z Macu. **Čaká sa na odpoveď**, čo uvidí; ak zlyhá aj tlačidlo, pýtať fotku hlášky.
+
 ## Ako pokračovať
 
 1. `git clone` repozitára (vetva `main`) do `/home/user/kino-app`.
@@ -147,6 +156,7 @@ Schválené slovami „Nasad 6,7 ale na 6 daj pred pustenim odpocet 5 sekund s t
 - 31. 12. 2026 bol repozitár chvíľu presunutý do účtu `BimboDurko` a hneď sa vrátil do `Durkooo`, kód sa pri tom nezmenil. Je znova verejný a Pages
   beží z vetvy `web`. Prepnutie na súkromný Pages vypne. Návrh, ak má byť `kino-app` súkromný: verejný repozitár `Durkooo.github.io` s priečinkom
   `kino-app/` len s hotovými súbormi, adresa ostane rovnaká. Neschválené.
+- 1. 1. 2027 používateľ hlási, že sa Kino v projektore neaktualizuje. Príčina nie je potvrdená (pozri „Aktualizácia v projektore“).
 - Používateľ má Kino v projektore už nainštalované (balík z vetvy `web`, `79f9689`). `aktualizacia.js` overila, že sa taký balík zo skutočnej stránky
   sám aktualizuje pri druhom otvorení; na projektore to potvrdené zatiaľ nie je.
 - Nahraté 31. 12. 2026: `main` `4037feb` (oba archívy, iOS aj tvOS, v poriadku), `web` `1a5b178`.

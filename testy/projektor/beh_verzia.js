@@ -1,0 +1,43 @@
+// Nová verzia na tlačidlo v Nastaveniach nainštalovanej appky: najnovšia, novšia, výpadok, plné úložisko, bez odtlačkov, nespustiteľná a starý balík. Použitie: beh_verzia.js
+const { chromium } = require('playwright'), fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto'), { execFileSync } = require('child_process');
+const M = require('./makety.js'), WEB = path.join(__dirname, '../web'), SITE = 'https://durkooo.github.io/kino-app/';
+const limit = setTimeout(() => { console.log('✗ verzia: čas vypršal'); process.exit(1); }, 70_000), begin = Date.now();
+let n = 0, bad = 0; const is = (what, a, b = true) => { n++; if (JSON.stringify(a) !== JSON.stringify(b)) { bad++; console.log(`✗ ${what}: ${JSON.stringify(a)} ≠ ${JSON.stringify(b)}`); } };
+const sum = t => crypto.createHash('sha256').update(t).digest('hex'), js = fs.readFileSync(WEB + '/kino.js', 'utf8'), css = fs.readFileSync(WEB + '/style.css', 'utf8'), base = JSON.parse(fs.readFileSync(WEB + '/verzia.json'));
+const fresh = fs.mkdtempSync(path.join(os.tmpdir(), 'verzia-')); execFileSync('unzip', ['-q', path.join(WEB, 'kino.wgt'), '-d', fresh]);
+async function run(name, { dir = fresh, add = 0, mode, code = js, quick = true }, test) {
+  const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'verzia-p-')), ctx = await chromium.launchPersistentContext(prof, { viewport: { width: 1920, height: 1080 } }), site = { n: base.n + add, js: code, css, mode };
+  await M.route(ctx); await ctx.route(u => u.protocol === 'file:', r => r.continue());
+  await ctx.addInitScript(([mode, quick]) => {
+    window.webapis = { appcommon: { AppCommonScreenSaverState: { SCREEN_SAVER_ON: 1, SCREEN_SAVER_OFF: 0 }, setScreenSaver() {} } }; window.tizen = { application: { getCurrentApplication: () => ({ exit() {} }) }, tvinputdevice: { registerKey() {} } };
+    if (mode === 'bez odtlačkov') Object.defineProperty(crypto, 'subtle', { value: undefined });
+    if (mode === 'plné') { const s = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k === 'kino-verzia') throw new DOMException('plné', 'QuotaExceededError'); s.call(this, k, v); }; }
+    // Sťahovanie na pozadí sa pri skúške tlačidla odloží, aby ho nepredbehlo.
+    if (!quick) return; const t = window.setTimeout; window.setTimeout = (f, ms, ...a) => ms === 5000 ? 0 : t(f, ms, ...a);
+  }, [mode, quick]);
+  await ctx.route(u => u.href.startsWith(SITE), r => { const f = new URL(r.request().url()).pathname.split('/').pop(); if (site.mode === 'výpadok') return r.abort(); const size = t => Buffer.byteLength(t), cut = site.mode === 'neúplná' || site.short;
+    r.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'text/plain; charset=utf-8', body: { 'verzia.json': JSON.stringify({ n: site.n, js: sum(site.js), css: sum(site.css), jb: size(site.js), cb: size(site.css) }), 'kino.js': cut ? site.js.slice(0, 9000) : site.js, 'style.css': site.css }[f] }); });
+  const p = ctx.pages()[0], errors = []; p.on('pageerror', e => errors.push(e.message));
+  const t = { p, site, errors, until: async (what, f, ms = 12000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await f().catch(() => false)) return; await p.waitForTimeout(60); } is(name + ': ' + what, false); },
+    version: () => p.evaluate(() => +document.documentElement.dataset.verzia), toast: () => p.evaluate(() => document.querySelector('.toast')?.textContent ?? ''), news: () => p.evaluate(() => [...document.querySelectorAll('.settings button')].find(b => b.textContent === 'Aktualizovať Kino')?.nextSibling?.textContent ?? null),
+    kept: () => p.evaluate(() => JSON.parse(localStorage['kino-verzia'] ?? 'null')?.n ?? null), state: () => p.evaluate(() => localStorage['kino-stav'] ?? ''),
+    open: async () => { await p.goto('file://' + dir + '/index.html'); await t.until('nakreslené', () => p.locator('.herotext .name').isVisible()); },
+    settings: async () => { await p.evaluate(() => { history.replaceState({ name: 'settings', params: {}, n: 0 }, ''); location.reload(); }); await t.until('nastavenia', async () => (await t.news()) !== null); },
+    press: async () => { await p.evaluate(() => [...document.querySelectorAll('.settings button')].find(b => b.textContent === 'Aktualizovať Kino').focus()); await p.keyboard.press('Enter'); } };
+  await t.open(); try { await test(t); } catch (e) { bad++; console.log('✗ ' + name + ': ' + e.message.split('\n')[0]); }
+  is(name + ': chyby', errors.filter(e => !/pokazené/.test(e)), []); await ctx.close(); fs.rmSync(prof, { recursive: true, force: true });
+}
+const all = [
+  () => run('najnovšia', {}, async t => { await t.settings(); is('číslo verzie', /^Máte verziu z \d+\. \d+\. o \d+:\d\d\. Nové sa sťahujú aj samy\.$/.test(await t.news())); await t.p.screenshot({ path: path.join(__dirname, 'verzia-1.png') });
+    await t.p.keyboard.press('ArrowDown'); is('šípkou z prenosu', await t.p.evaluate(() => document.activeElement.textContent), 'Aktualizovať Kino'); await t.press(); await t.until('je najnovšia', async () => /^Máte najnovšiu verziu/.test(await t.news())); is('nič sa neuložilo', await t.kept(), null); }),
+  () => run('novšia', { add: 60 }, async t => { await t.settings(); await t.press(); await t.until('beží nová', async () => (await t.version()) === base.n + 60); await t.until('oznámené', async () => /^Kino je aktualizované, verzia z/.test(await t.toast())); await t.until('ostáva v nastaveniach', async () => (await t.news()) !== null); await t.p.screenshot({ path: path.join(__dirname, 'verzia-2.png') }); await t.press(); await t.until('už najnovšia', async () => /najnovšiu/.test(await t.news())); }),
+  () => run('výpadok', { add: 60, mode: 'výpadok' }, async t => { await t.settings(); await t.press(); await t.until('vysvetlené', async () => /^Stránka s novou verziou neodpovedá \(.+\)\. Skontrolujte internet/.test(await t.news())); await t.p.screenshot({ path: path.join(__dirname, 'verzia-3.png') }); t.site.mode = 'neúplná'; await t.press(); await t.until('neúplná', async () => /nestiahla celá/.test(await t.news())); is('neuložená', await t.kept(), null); t.site.mode = null; await t.press(); await t.until('potom ide', async () => (await t.version()) === base.n + 60); }),
+  () => run('plné úložisko', { add: 60, mode: 'plné' }, async t => { t.site.mode = null; await t.settings(); await t.press(); await t.until('vysvetlené', async () => /nedala uložiť \(QuotaExceededError\)/.test(await t.news())); }),
+  () => run('bez odtlačkov', { add: 60, mode: 'bez odtlačkov' }, async t => { t.site.short = true; await t.settings(); await t.press(); await t.until('krátka neprejde', async () => /nestiahla celá/.test(await t.news())); t.site.short = false; await t.press(); await t.until('beží nová', async () => (await t.version()) === base.n + 60); }),
+  () => run('nespustiteľná', { add: 60, code: 'throw new Error("pokazené")' }, async t => { await t.settings(); await t.press(); await t.until('povedané', async () => /sa v tomto zariadení nespustila/.test(await t.toast())); is('beží predošlá', await t.version(), base.n); is('zapísané', /nespustila.*pokazené/.test(await t.state())); }),
+  () => run('sama na pozadí, bez odtlačkov', { add: 60, mode: 'bez odtlačkov', quick: false }, async t => { await t.until('stiahnutá', async () => (await t.kept()) === base.n + 60); is('zapísané', /aktualizácia .*: stiahnutá/.test(await t.state())); await t.until('oznámené', async () => /Nová verzia Kina je stiahnutá/.test(await t.toast()), 20000);
+    // Návrat na Domov po pol minúte nový obsah hneď otvorí.
+    await t.p.evaluate(() => { let s = 'hidden'; Object.defineProperty(document, 'visibilityState', { get: () => s }); document.dispatchEvent(new Event('visibilitychange')); const now = Date.now; Date.now = () => now() + 40000; s = 'visible'; document.dispatchEvent(new Event('visibilitychange')); }); await t.until('po návrate nová', async () => (await t.version()) === base.n + 60); }),
+  () => run('balík z projektora', { dir: path.join(__dirname, 'prvy-balik'), quick: false }, async t => { const old = await t.version(); await t.until('stiahnutá', async () => (await t.kept()) === base.n); await t.open(); is('po otvorení nová', [await t.version(), old < base.n], [base.n, true]); t.site.n = base.n + 60; await t.settings(); await t.press(); await t.until('aj tlačidlom', async () => (await t.version()) === base.n + 60); }),
+];
+(async () => { const q = all.slice(); await Promise.all([0, 1, 2].map(async () => { while (q.length) await q.shift()(); })); clearTimeout(limit); fs.rmSync(fresh, { recursive: true, force: true }); console.log(`${bad ? '✗' : '✓'} verzia: ${n} kontrol, ${bad} chýb, ${((Date.now() - begin) / 1000).toFixed(0)} s`); process.exit(bad ? 1 : 0); })();
