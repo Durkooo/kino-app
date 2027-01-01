@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 sum() { sha256sum "$1" | cut -d' ' -f1; }
 JS=$(sum kino.js); CSS=$(sum style.css); V=$(cat kino.js style.css | sha256sum | cut -c1-8)
 sed -i -E "s/(kino\.js|style\.css)\?v=[0-9a-f]+/\1?v=$V/g" index.html
-if ! grep -qs "\"$JS\".*\"$CSS\"" verzia.json; then echo "{\"n\":$(date +%s),\"js\":\"$JS\",\"css\":\"$CSS\"}" > verzia.json; fi
+if ! grep -qs "\"$JS\".*\"$CSS\"" verzia.json; then echo "{\"n\":$(date +%s),\"js\":\"$JS\",\"css\":\"$CSS\",\"jb\":$(wc -c < kino.js),\"cb\":$(wc -c < style.css)}" > verzia.json; fi
 N=$(sed -E 's/.*"n":([0-9]+).*/\1/' verzia.json)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 cp appka/config.xml appka/index.html appka/ikona.png kino.js style.css "$T"

@@ -7,6 +7,7 @@ import * as transfer from './transfer.js';
 import './home.js';
 import './detail.js';
 import { receive } from './pages.js';
+import * as update from './update.js';
 import './player.js';
 
 const tv = globalThis.tizen;
@@ -21,5 +22,6 @@ const sent = transfer.incoming();
 if (sent) history.replaceState({ name: 'home', params: {}, n: 0 }, '');
 start();
 if (sent) receive(sent); else addons.retryWaiting();
+update.watch();
 // Kto dlhšie nič nepustil, toho účet sa medzitým nepýtal, dokedy platí. Stačí raz za deň.
 setTimeout(() => { for (const s of builtin.ready()) if (Date.now() - (store.plans()[s.KEY]?.checked ?? 0) > 20 * 3_600_000) s.account.login().catch(() => {}); }, 5000);

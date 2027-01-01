@@ -4,6 +4,7 @@ import * as store from './store.js';
 import * as addons from './addons.js';
 import * as tmdb from './tmdb.js';
 import * as transfer from './transfer.js';
+import * as update from './update.js';
 import * as speed from './speed.js';
 import * as builtin from './builtin.js';
 import * as sources from './sources.js';
@@ -228,6 +229,16 @@ define('settings', (el, _, screen) => {
   };
   // Stav účtu sa zisťuje raz pri otvorení a po prenose, nie pri každom prekreslení.
   const states = new Map();
+  // Nová verzia nainštalovaného Kina: jedno tlačidlo ju nájde, stiahne aj zapne.
+  const news = h('span.dim', {}), setNews = (text, isBad) => { news.textContent = text; news.className = isBad ? 'error' : 'dim'; };
+  let isBusy = false;
+  const renew = async () => {
+    if (isBusy) return;
+    isBusy = true;
+    try { if (await update.fetchNew(setNews)) { setNews('Otváram novú verziu…'); update.apply(); return; } setNews(`Máte najnovšiu verziu (${update.label()}).`); } catch (e) { setNews(e.message, true); }
+    isBusy = false;
+  };
+  setNews(update.waiting() ? 'Nová verzia je stiahnutá, stačí ju zapnúť.' : `Máte verziu ${update.label()}. Nové sa sťahujú aj samy.`);
   const check = async source => {
     const mine = { account: source.account.stored(), state: null };
     states.set(source, mine);
@@ -248,6 +259,7 @@ define('settings', (el, _, screen) => {
     for (const s of builtin.ALL) if (s.account.stored() !== states.get(s)?.account) check(s);
     body.replaceChildren(...[
       btn('Preniesť z iPhonu', 'phone', () => go('transfer'), 'main'),
+      isApp() && h('div.inline', { style: 'margin-top:.25rem' }, btn('Aktualizovať Kino', 'again', renew), news),
       // Ovládačom sa upozornenie na Domove nedá označiť, odloží sa tu.
       ...planNotices().map(n => h('div.line', { style: 'margin-top:.3rem; max-width:15.6rem' }, icon('info'), h('div', {}, h('b', {}, n.title), h('span.sub', {}, n.text)), btn('Rozumiem', 'check', () => markRead(n)))),
       heading('Addony'),
@@ -322,7 +334,7 @@ define('report', el => {
   const speeds = Object.entries(store.speed()?.sources ?? {}).map(([n, v]) => `${n} ${speed.format(v)}`);
   const facts = [[`Kino ${version}`, isApp() ? 'appka' : 'prehliadač', tizen, chrome, `${screen.width}×${screen.height}`], [day(Date.now()), ...speeds],
     ['Účty: ' + builtin.ALL.map(s => `${builtin.nameOf(s)} ${!s.account.isReady ? 'neprihlásený' : store.plans()[s.KEY]?.isPaid === false ? 'bez predplatného' : 'prihlásený'}`).join(', ')],
-    ['Addony: ' + (store.addons().map(a => `${a.manifest.name} ${a.manifest.version ?? ''}`.trim()).join(', ') || 'žiadne')], [`TMDB kľúč: ${store.tmdbKey() ? 'áno' : 'nie'}`]].map(x => clean(x.filter(Boolean).join(' · ')));
+    ['Addony: ' + (store.addons().map(a => `${a.manifest.name} ${a.manifest.version ?? ''}`.trim()).join(', ') || 'žiadne')], [`TMDB kľúč: ${store.tmdbKey() ? 'áno' : 'nie'}`], [isApp() && `Verzia ${update.label()}`, isApp() && update.waiting() && 'novšia čaká', isApp() && update.lastState()]].map(x => clean(x.filter(Boolean).join(' · ')));
   // Každý film sa dá označiť, aby sa šípkami dalo prejsť až na koniec.
   const block = (title, rows) => h('div.block', { tabIndex: 0 }, title && h('b', {}, title), rows.map(r => h('p', {}, r)));
   const films = log.films().slice().reverse();
