@@ -57,7 +57,7 @@ a ten ide do TestFlightu. Text `[ci skip]` v správe commitu build nespustí.
 ## Zámena seriálov (Bluey × Blue Planet II)
 
 - Webshare hľadá voľne: na „Bluey S00E05“ vráti ako prvé „Blue Planet II S00E05“. Keď má titul v TMDB krátky názov („Blue“), súbor bol „neistý“ a pri seriáloch sa neistý púšťal sám.
-- Oprava vo webe aj v appke: iné číslo za názvom pri označenej časti = iný seriál (`FIT.conflict`); neistý súbor z vstavaného zdroja (hľadá podľa slov) sa nikdy nepustí sám (`isOwn`, v Swifte `isFoundByWords`), v zozname ostane. Z addonu áno, ten hľadá podľa čísla titulu.
+- Oprava vo webe (`92a6b31`) aj v appke (`main` `23caea6`): iné číslo za názvom pri označenej časti = iný seriál (`FIT.conflict`); neistý súbor z vstavaného zdroja (hľadá podľa slov) sa nikdy nepustí sám (`isOwn`, v Swifte `isFoundByWords`), v zozname ostane. Z addonu áno, ten hľadá podľa čísla titulu.
 - Bez označenia časti je číslo jej poradím („Planet Earth 03“), to ostáva neisté. Skúšky: `webtest/logika_serialy.mjs`, `tc/t31` (skutočné odpovede v `serialy.json`).
 
 ## Stav: témy, slovenské a české filmy, vek a IMDb – „Nasad 26,27,28,29“ (1. 1. 2027)
