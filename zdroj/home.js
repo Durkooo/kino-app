@@ -7,12 +7,13 @@ import * as builtin from './builtin.js';
 import { newEpisodes } from './sources.js';
 import { planNotices, markRead, timeChoices, hourText, isOver, finishable, endText } from './care.js';
 import * as themes from './themes.js';
+import * as topics from './topics.js';
 
 /** Zvolená platforma, žáner a poradie; pamätá sa, kým je stránka otvorená. */
 const chosen = { isMovie: true, provider: null, genre: null, sort: 'popular', byLanguage: false, until: null };
 const lists = new Map();
 export function discover(o) {
-  const key = JSON.stringify([o.isMovie, o.provider, o.genre, o.sort, o.byLanguage, o.until]), old = lists.get(key);
+  const key = JSON.stringify([o.isMovie, o.provider, o.genre, o.sort, o.byLanguage, o.until, o.topic?.id]), old = lists.get(key);
   // Zoznam s chybou sa pri ďalšom otvorení načíta znova. Čo sa do zvoleného času stihlo pred chvíľou, už nemusí.
   if (!old || old.error && !old.items.length || o.until && Date.now() - old.made > 15 * 60_000) lists.set(key, new tmdb.Discover(o));
   if (lists.size > 12) lists.delete(lists.keys().next().value);
@@ -22,6 +23,8 @@ store.onChange(what => { if (what === 'tmdb' || what === 'all') lists.clear(); }
 
 export const errorText = e => e?.status === 401 ? 'TMDB kľúč neprijalo. Skontrolujte ho v nastaveniach.' : 'Nepodarilo sa načítať. Skontrolujte internet.';
 export const open = (title, more = {}) => go('detail', { title, ...more });
+/** Zoradenie slovenských a českých filmov si Kino pamätá. */
+export const localSort = () => { const s = store.read('localSort', 'popular'); return tmdb.SORTS.some(([id]) => id === s) ? s : 'popular'; };
 
 const minutesLeft = s => s == null ? null : s < 60 ? 'ostáva menej než minúta' : `ostáva ${tmdb.timeText(Math.round(s / 60))}`;
 const partOf = t => t.season != null && t.episode != null ? `S${t.season}E${t.episode}` : null;
@@ -66,26 +69,31 @@ define('home', (el, _, screen) => {
 
   let turn = 0;
   async function show(t, row) {
-    const key = tmdb.keyOf(t) + (row?.id ?? '') + (t.theme?.id ?? '');
-    rows.forEach(r => { if (r.noteEl) r.noteEl.textContent = r === row && !t.theme ? t.note ?? '' : ''; });
+    // Výber alebo téma: karta má obrázok jedného filmu, text je o celom zozname.
+    const list = t.theme ? { line: [t.theme.note, t.note].filter(Boolean).join('  ·  '), text: themes.names(t.theme) } : t.topic ? { line: 'Obľúbené, najlepšie hodnotené aj najnovšie filmy', text: t.topic.text } : null;
+    const key = tmdb.keyOf(t) + (row?.id ?? '') + (t.theme?.id ?? t.topic?.id ?? '');
+    rows.forEach(r => { if (r.noteEl) r.noteEl.textContent = r === row && !list ? t.note ?? '' : ''; });
     if (shown === key) return;
     shown = key;
     const mine = ++turn, name = s => h('div.name', { style: `font-size:${nameSize(s, 1.05)}` }, s), about = s => s ? h('div.about', {}, s) : '';
     const draw = f => {
-      if (t.theme) { text.replaceChildren(name(t.name), h('div.facts', {}, [t.theme.note, t.note].filter(Boolean).join('  ·  ')), about(themes.names(t.theme))); return; }
+      if (list) { text.replaceChildren(name(t.name), h('div.facts', {}, list.line), about(list.text)); return; }
       const ends = isList() && chosen.until ? endText(t.remaining ?? f.runtime * 60) : null;
       text.replaceChildren(name(f.name), facts(f, { chosen: isList() ? chosen.genre : null }), ends ? h('div.until', {}, icon('clock'), ends) : '', about(f.overview));
     };
-    let f = tmdb.filled(t, tmdb.knownInfo(t));
+    const known = tmdb.knownInfo(t);
+    let f = tmdb.filled(t, known);
     draw(f);
     pic.show(f);
-    if (tmdb.knownInfo(t)) return;
     const i = await tmdb.info(t);
     if (mine !== turn || !i) return;
-    const wide = f.wide;
-    f = tmdb.filled(t, i);
-    draw(f);
-    if (f.wide !== wide) pic.show(f);
+    if (i !== known) {
+      const wide = f.wide;
+      f = tmdb.filled(t, i);
+      draw(f);
+      if (f.wide !== wide) pic.show(f);
+    }
+    if (!list && await tmdb.loadRating(i) && mine === turn) draw(tmdb.filled(t, i));
   }
   function welcome() {
     shown = 'welcome'; turn++;
@@ -138,7 +146,7 @@ define('home', (el, _, screen) => {
     const out = [], started = store.resumeItems().slice(0, 20);
     if (started.length) out.push({ id: 'resume', title: 'Pokračovať v pozeraní', items: started.map(resumed) });
     if (news.length) out.push({ id: 'episodes', title: 'Nové časti', items: news.map(n => ({ ...n.title, note: n.note, part: n })) });
-    if (hasKey()) out.push({ id: 'discover', kind: 'discover' });
+    if (hasKey()) out.push({ id: 'discover', kind: 'discover' }, { id: 'local', kind: 'discover', title: topics.LOCAL.title }, { id: 'topics', title: 'Filmy podľa témy', items: topics.CARDS });
     else out.push({ id: 'key', kind: 'note', title: 'Na objavovanie treba TMDB kľúč.', note: 'Prenesie sa z iPhonu spolu s addonmi, alebo ho zadajte v nastaveniach.' });
     out.push({ id: 'themes', title: 'Výbery', items: themes.cards() });
     if (!wantsCatalogs && hasKey()) return out;
@@ -152,6 +160,7 @@ define('home', (el, _, screen) => {
     if (t.part) return wideCard(t, { onover, onopen: () => open(t, { season: t.part.season, episode: t.part.episode }),
       tools: [['close', 'Skryť', () => { store.write('hiddenNews', [...store.read('hiddenNews', []), ...t.part.videoIds].slice(-400)); news = news.filter(n => n !== t.part); draw(); }]] });
     if (t.theme) return wideCard(t, { onover, label: t.name, onopen: () => go('theme', { id: t.theme.id }) });
+    if (t.topic) return wideCard(t, { onover, label: t.name, onopen: () => go('topic', { id: t.topic.id }) });
     return wideCard(t, { onover, onopen: () => open(t) });
   }
   /** Čo z riadka naozaj vidno: pozreté filmy sa dajú skryť, v rozpozeraných a vo výberoch ostávajú. */
@@ -159,11 +168,11 @@ define('home', (el, _, screen) => {
   function fillRow(row) {
     const el = row.el, first = () => { const t = itemsOf(row)[0]; if (rows[at] === row && t) show(t, row); };
     if (row.kind === 'discover') {
-      const list = discover(chosen);
-      row.items = list.items;
+      const isLocal = row.id === 'local', list = discover(isLocal ? { isMovie: true, sort: localSort(), topic: topics.LOCAL } : chosen);
+      row.items = list.items; row.sort = list.sort;
       const body = growingShelf(list, t => card(t, row), { empty: e => body.replaceWith(retry(e)) });
       Promise.resolve(list.loading).then(first);
-      el.append(sorts(), body);
+      el.replaceChildren(isLocal ? localSorts(row) : sorts(), body);
       return;
     }
     el.append(row.head = h('h2', {}, row.title, row.noteEl = h('small')));
@@ -171,6 +180,9 @@ define('home', (el, _, screen) => {
     if (row.items) { el.append(shelf(row.items.map(t => card(t, row)))); return; }
     load(row, first);
   }
+  const localSorts = row => h('div.chips', {}, h('h2', {}, row.title), tmdb.SORTS.map(([id, name]) => chip(name, localSort() === id, () => {
+    store.write('localSort', id); row.last = null; shown = null; fillRow(row); focus([...row.el.querySelectorAll('.chip')].find(b => b.classList.contains('on')));
+  })), h('div.gap'), chip('Celý zoznam', false, () => go('topic', { id: topics.LOCAL.id })));
   function load(row, first) {
     // Aj na načítavanom riadku musí byť výber, inak by šípky nemali odkiaľ pokračovať.
     const wait = h('div.note', { tabIndex: 0 }, spinner('Načítavam…'));
@@ -252,7 +264,7 @@ define('home', (el, _, screen) => {
     // Ostatné riadky ostanú, objavovanie sa zmenilo.
     const keep = kept ?? rows[at]?.id;
     kept = null;
-    rows = rows.filter(r => r.id !== 'discover');
+    rows = rows.filter(r => r.kind !== 'discover');
     refresh();
     const i = rows.findIndex(r => r.id === keep);
     if (i >= 0) select(i);
@@ -288,7 +300,10 @@ define('home', (el, _, screen) => {
     full.hidden = !document.documentElement.requestFullscreen && !document.documentElement.webkitRequestFullscreen;
     // Čas beží: čo sa pred filmom ešte stihlo, po ňom už nemusí.
     if (chosen.until && isOver(chosen.until)) { change({ until: null }); loadNews(); return; }
-    if (dirty || isList() && discover(chosen) !== drawn) { draw(); loadNews(); }
+    if (dirty || isList() && discover(chosen) !== drawn) { draw(); loadNews(); return; }
+    // Poradie sa dá zmeniť aj v celom zozname.
+    const local = rows.find(r => r.id === 'local');
+    if (local?.isFilled && local.sort !== localSort()) { shown = null; fillRow(local); }
   };
   draw();
   drawPlan();

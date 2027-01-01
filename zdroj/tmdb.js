@@ -4,6 +4,8 @@ import * as store from './store.js';
 import { getJSON, HTTPError, plain, parseName, episodeIn, namesOf, meta as addonMeta } from './addons.js';
 import { fold, tokens, plural } from './rules.js';
 import { minutesTo, SHORTEST } from './care.js';
+import * as age from './age.js';
+import * as topics from './topics.js';
 import { titleName, knownTitle, seriesParts, TitleMatcher } from './match.js';
 
 export const image = (path, size) => path ? (path.startsWith('/') ? `https://image.tmdb.org/t/p/${size}${path}` : path) : null;
@@ -80,10 +82,11 @@ export function minutes(text) {
   return total > 0 && total < 1000 ? total : null;
 }
 export function fromMeta(m) {
-  const own = !m.id.startsWith('tt'), known = namesOf(m.id, m.name);
+  // Titul s IMDb ID má hodnotenie odtiaľ, Sosáč má vlastné.
+  const own = !m.id.startsWith('tt'), known = namesOf(m.id, m.name), rating = ratingValue(m.imdbRating, own);
   return { id: m.id, tmdb: null, type: m.type === 'series' ? 'series' : 'movie', kind: m.type, name: known.titles[0], original: known.titles.at(-1), raw: m.name,
            year: known.year ?? (parseInt(m.releaseInfo ?? '') || null), poster: m.poster, wide: m.background ?? null,
-           rating: ratingValue(m.imdbRating, own), genres: [], addonGenres: m.genres ?? [], overview: m.description, runtime: minutes(m.runtime) };
+           rating: own ? rating : null, imdbRating: own ? null : rating, genres: [], addonGenres: m.genres ?? [], overview: m.description, runtime: minutes(m.runtime) };
 }
 export const fromSaved = m => ({ id: m.id, tmdb: null, type: m.type, name: namesOf(m.id, m.name).titles[0], original: null, raw: m.name,
                                  year: m.year ?? namesOf(m.id, m.name).year, poster: m.poster, wide: null, rating: null, genres: [], overview: null });
@@ -143,15 +146,16 @@ function details(d, isMovie) {
     names, aliases, year: yearOf(d), votes: d.vote_count ?? 0, collection: d.belongs_to_collection?.id ?? null, rating: ratingOf(d),
     runtime: d.runtime > 0 ? d.runtime : null, seasons: d.number_of_seasons ?? null, genres: (d.genres ?? []).map(g => g.id),
     wide: d.backdrop_path ?? clean(d.images?.backdrops, 1280), poster: image(d.poster_path, 'w342'), language: d.original_language ?? null,
-    imdb: imdb?.startsWith('tt') ? imdb : null,
+    imdb: imdb?.startsWith('tt') ? imdb : null, age: age.best(age.certifications(d)),
   };
 }
 
 const infoCache = new store.Cache('info', 250, 7);
 async function titlePage(id, isMovie) {
   const key = `${isMovie ? 'movie' : 'tv'}-${id}`, known = infoCache.get(key);
-  if (known) return known;
-  const d = await get(key.replace('-', '/'), { append_to_response: 'translations,alternative_titles,images,external_ids', include_image_language: 'null' });
+  // Záznam zo staršej verzie nemá vek.
+  if (known && 'age' in known) return known;
+  const d = await get(key.replace('-', '/'), { append_to_response: 'translations,alternative_titles,images,external_ids,' + (isMovie ? 'release_dates' : 'content_ratings'), include_image_language: 'null' });
   const i = details(d, isMovie);
   if (i.imdb) ids.set(key, i.imdb);
   infoCache.set(key, i);
@@ -218,12 +222,29 @@ export function knownInfo(t) {
 export function filled(t, i) {
   if (!i) return t;
   const out = { ...t };
-  for (const k of ['name', 'year', 'rating', 'runtime', 'seasons', 'overview', 'wide', 'language', 'poster']) out[k] = i[k] ?? t[k] ?? null;
+  for (const k of ['name', 'year', 'rating', 'runtime', 'seasons', 'overview', 'wide', 'language', 'poster', 'age']) out[k] = i[k] ?? t[k] ?? null;
   // Plagát ostáva ten zo zoznamu, aby sa pri otvorení nemenil.
   out.poster = t.poster ?? i.poster;
   if (i.genres?.length) out.genres = i.genres;
   out.tmdb = t.tmdb ?? i.tmdb;
+  out.imdbRating = (i.imdb && ratings.get(i.imdb)) ?? t.imdbRating ?? null;
   return out;
+}
+
+const ratings = new store.Cache('ratings', 800, 7), rated = new Map();
+/** Zistí hodnotenie z IMDb, má ho Cinemeta. Vráti, či pribudlo; filled() ho potom už doplní. */
+export function loadRating(i) {
+  const id = i?.imdb;
+  if (!id || ratings.get(id)) return Promise.resolve(false);
+  // Titul, ktorý hodnotenie nemá, sa od otvorenia Kina pýta len raz.
+  if (!rated.has(id)) rated.set(id, (async () => {
+    // Celý seriál by mal aj stovky častí, tento zoznam má len posledné.
+    const r = await getJSON('https://v3-cinemeta.strem.io/' + (i.type === 'movie' ? `meta/movie/${id}.json` : `catalog/series/last-videos/lastVideosIds=${id}.json`));
+    const m = r.meta ?? r.metasDetailed?.find(Boolean), v = m?.id === id ? ratingValue(m.imdbRating) : null;
+    if (v) ratings.set(id, v);
+    return !!v;
+  })().catch(() => { rated.delete(id); return false; }));
+  return rated.get(id);
 }
 
 /** IMDb ID titulu z TMDB (null = nemá ho alebo TMDB neodpovedal). */
@@ -355,11 +376,10 @@ export function basicMatcher(t, i = null, r = null) {
 export const SORTS = [['popular', 'Populárne'], ['rating', 'Najlepšie hodnotené'], ['newest', 'Najnovšie']];
 /** Zoznam filmov alebo seriálov podľa platformy, žánru a poradia. Strany pribúdajú volaním more(). */
 export class Discover {
-  constructor({ isMovie = true, provider = null, genre = null, sort = 'popular', byLanguage = false, until = null }) {
-    Object.assign(this, { isMovie, provider, genre, sort, byLanguage, made: Date.now(), minutes: until && isMovie ? Math.max(SHORTEST, minutesTo(until)) : null, items: [], page: 0, pages: 1, lang: 0, loading: null, error: null });
+  constructor({ isMovie = true, provider = null, genre = null, sort = 'popular', byLanguage = false, until = null, topic = null }) {
+    Object.assign(this, { isMovie, provider, genre, sort, byLanguage, topic, languages: topic?.languages ?? ['sk', 'cs', 'en'], made: Date.now(), minutes: until && isMovie ? Math.max(SHORTEST, minutesTo(until)) : null, items: [], page: 0, pages: 1, lang: 0, loading: null, error: null });
   }
-  static languages = ['sk', 'cs', 'en'];
-  get hasMore() { return this.page < this.pages || this.byLanguage && this.lang + 1 < Discover.languages.length; }
+  get hasMore() { return this.page < this.pages || this.byLanguage && this.lang + 1 < this.languages.length; }
   more() { return this.loading ??= this.fetch().finally(() => { this.loading = null; }); }
   async fetch() {
     this.error = null;
@@ -372,9 +392,10 @@ export class Discover {
   async fetchPage() {
     const { isMovie, sort } = this, date = isMovie ? 'primary_release_date' : 'first_air_date';
     const q = { ...SK, page: this.page + 1, sort_by: { popular: 'popularity.desc', rating: 'vote_average.desc', newest: date + '.desc' }[sort] };
-    if (this.byLanguage) q.with_original_language = Discover.languages[this.lang];
     if (sort === 'rating') q['vote_count.gte'] = 300;
     if (sort === 'newest') { q[date + '.lte'] = today(); q['vote_count.gte'] = 10; }
+    if (this.topic) Object.assign(q, topics.query(this.topic, sort));
+    if (this.byLanguage) q.with_original_language = this.languages[this.lang];
     if (this.genre) q.with_genres = this.genre;
     if (this.minutes) { q['with_runtime.gte'] = SHORTEST; q['with_runtime.lte'] = this.minutes; }
     if (this.provider) Object.assign(q, { with_watch_providers: this.provider, watch_region: 'SK', with_watch_monetization_types: 'flatrate' });

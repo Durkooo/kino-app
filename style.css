@@ -24,9 +24,11 @@ svg { width: 1em; height: 1em; fill: currentColor; flex: none; display: block; }
 .stage.poster img { object-fit: contain; object-position: 88% 50%; }
 
 .name { font-weight: 800; letter-spacing: -.03em; line-height: 1.02; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; padding-bottom: .06em; }
-.facts { display: flex; align-items: center; gap: .1rem; font-weight: 600; font-size: .28rem; white-space: nowrap; }
+.facts { display: flex; align-items: center; gap: .24rem; font-weight: 600; font-size: .28rem; white-space: nowrap; }
+.facts .rating { display: flex; align-items: center; gap: .1rem; }
 .facts svg { color: var(--star); font-size: .24rem; }
-.facts b { font-weight: 600; margin-right: .12rem; }
+.facts b { color: var(--star); font-weight: 800; font-size: .24rem; }
+.facts .age { padding: 0 .1rem; border-radius: .08rem; box-shadow: inset 0 0 0 .02rem rgb(255 255 255 / .62); font-weight: 700; font-size: .23rem; line-height: .34rem; }
 .about { font-weight: 400; font-size: .3rem; line-height: 1.32; display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* Tlačidlá: to, na ktorom je kurzor, je biele */
@@ -111,6 +113,8 @@ svg { width: 1em; height: 1em; fill: currentColor; flex: none; display: block; }
 .row .arrow { top: .16rem; bottom: .2rem; }
 .row .note { padding: .1rem var(--edge); color: rgb(255 255 255 / .8); }
 .row .chips { padding: .09rem var(--edge) 0; height: .78rem; }
+.row .chips h2 { padding: 0; margin-right: .2rem; line-height: .6rem; }
+.page .chips { margin-bottom: .34rem; }
 .listrow { position: absolute; left: 0; right: 0; top: 6.12rem; }
 .listrow > .chips { padding: 0 var(--edge) .1rem; }
 .gap { width: .3rem; }

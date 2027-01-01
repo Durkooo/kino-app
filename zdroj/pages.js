@@ -9,9 +9,10 @@ import * as builtin from './builtin.js';
 import * as sources from './sources.js';
 import * as spelling from './spelling.js';
 import * as themes from './themes.js';
+import * as topics from './topics.js';
 import { plural } from './rules.js';
 import { log, clean, planNotices, markRead } from './care.js';
-import { open, errorText } from './home.js';
+import { open, errorText, discover, localSort } from './home.js';
 
 /** Obrazovka s nadpisom, posúvaním a šípkou späť. */
 function page(el, title) {
@@ -162,6 +163,51 @@ define('theme', (el, { id }, screen) => {
   const draw = () => { count.textContent = themes.caption(t); grid.replaceChildren(...t.films.map((f, i) => posterCard(f, { onopen: () => open(f), note: t.isOrdered ? `${i + 1}. film · ${f.year}` : String(f.year) }))); };
   screen.cleanup(store.onChange(w => ['progress', 'list', 'all'].includes(w) && draw()));
   draw();
+});
+
+// MARK: Filmy podľa témy, slovenské a české filmy
+
+define('topic', (el, { id }) => {
+  const t = topics.byId(id), { body, scroll } = page(el, t?.title ?? 'Filmy podľa témy');
+  if (!t) { body.append(h('p', {}, 'Táto téma už v Kine nie je.')); return; }
+  const isLocal = t === topics.LOCAL, chips = h('div.chips'), grid = h('div.grid'), end = h('div');
+  let list, used = 0, byLanguage = false, sort = isLocal ? localSort() : 'popular';
+  body.append(h('p.dim', { style: 'margin-bottom:.3rem' }, t.text), chips, grid, end);
+  const chip = (name, on, f) => h('button.chip', { class: on ? 'on' : '', onclick: f }, name);
+  function choose(patch) {
+    ({ sort = sort, byLanguage = byLanguage } = patch);
+    if (isLocal) store.write('localSort', sort);
+    // Výber ostane na tlačidle, ktoré sa práve stlačilo.
+    const i = [...chips.children].indexOf(document.activeElement);
+    run();
+    if (i >= 0) focus(chips.children[i]);
+  }
+  async function more() {
+    const mine = list;
+    if (!mine.hasMore) return;
+    end.replaceChildren(spinner('Načítavam…'));
+    await mine.more();
+    if (mine === list) fill();
+  }
+  function fill() {
+    grid.append(...tmdb.wanted(list.items.slice(used)).map(poster));
+    used = list.items.length;
+    if (list.error) end.replaceChildren(h('p', {}, errorText(list.error) + ' '), btn('Skúsiť znova', 'again', more));
+    else if (!list.hasMore) end.replaceChildren(grid.children.length ? '' : h('p', {}, 'Nič sa nenašlo.'));
+    else check();
+  }
+  const check = () => { if (!list.loading && !list.error && list.hasMore && scroll.scrollTop + scroll.clientHeight * 2.2 > scroll.scrollHeight) more(); };
+  function run() {
+    chips.replaceChildren(...tmdb.SORTS.map(([s, name]) => chip(name, sort === s, () => choose({ sort: s }))),
+      ...(isLocal ? [h('div.gap'), chip('Najprv slovenské', byLanguage, () => choose({ byLanguage: !byLanguage }))] : []));
+    list = discover({ isMovie: true, sort, byLanguage, topic: t });
+    used = 0;
+    grid.replaceChildren(); end.replaceChildren();
+    scroll.scrollTop = 0;
+    if (list.items.length) fill(); else more();
+  }
+  scroll.addEventListener('scroll', check, { passive: true });
+  run();
 });
 
 // MARK: Nastavenia

@@ -2,6 +2,7 @@
 import * as store from './store.js';
 import * as tmdb from './tmdb.js';
 import { fold } from './rules.js';
+import * as age from './age.js';
 
 // MARK: Prvky
 
@@ -407,11 +408,12 @@ export function wideCard(t, { onopen, onover, progress, tools = [], label }) {
 }
 /** Plagát; pod ním názov a poznámka, ak majú byť. */
 export function posterCard(t, { onopen, onover, tools = [], under = true, note, progress }) {
-  const el = h('div.card.poster', {}, h('button', { onclick: onopen, ariaLabel: t.name }, picture([t.poster], t.name), marksOf(t), progressBar(progress), !under && progress == null && t.rating != null && h('div.rate', {}, '★ ' + tmdb.ratingText(t.rating))));
+  const rating = t.rating ?? t.imdbRating;
+  const el = h('div.card.poster', {}, h('button', { onclick: onopen, ariaLabel: t.name }, picture([t.poster], t.name), marksOf(t), progressBar(progress), !under && progress == null && rating != null && h('div.rate', {}, '★ ' + tmdb.ratingText(rating))));
   if (tools.length) el.append(h('div.tools', {}, tools.map(([name, label, f]) => round(name, label, f))));
   if (onover) hover(el, onover);
   if (!under) return el;
-  return h('div', {}, el, h('div.under', {}, h('b', {}, t.name), h('span', {}, note ?? [t.year, t.rating != null && '★ ' + tmdb.ratingText(t.rating)].filter(Boolean).join(' · '))));
+  return h('div', {}, el, h('div.under', {}, h('b', {}, t.name), h('span', {}, note ?? [t.year, rating != null && '★ ' + tmdb.ratingText(rating)].filter(Boolean).join(' · '))));
 }
 export const personCard = (p, onopen) => h('div.human', {}, h('div.card', {}, h('button', { onclick: onopen, ariaLabel: p.name }, picture([p.photo], p.name.split(' ').map(w => w[0]).join('').slice(0, 2)))),
   h('div.under', {}, h('b', {}, p.name), h('span', {}, p.role ?? '')));
@@ -501,5 +503,7 @@ export function stage(screen) {
   };
 }
 export const nameSize = (name, full) => (name.length <= 18 ? full : name.length <= 30 ? full * 0.8 : full * 0.63) + 'rem';
-export const facts = (t, o) => h('div.facts', {}, t.rating != null && [icon('star'), h('b', {}, tmdb.ratingText(t.rating))], h('span', {}, tmdb.factLine(t, o)));
+export const facts = (t, o) => h('div.facts', {}, t.rating != null && h('span.rating', { title: 'Hodnotenie' }, icon('star'), tmdb.ratingText(t.rating)),
+  t.imdbRating != null && h('span.rating', { title: 'Hodnotenie z IMDb' }, h('b', {}, 'IMDb'), tmdb.ratingText(t.imdbRating)),
+  h('span', {}, tmdb.factLine(t, o)), t.age != null && h('span.age', { title: age.spoken(t.age) }, age.label(t.age)));
 export { fold };

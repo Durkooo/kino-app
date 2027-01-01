@@ -64,8 +64,9 @@ define('detail', (el, { title, season, episode }, screen) => {
   // MARK: Kreslenie
 
   function draw() {
+    const isIMDb = (meta?.id ?? id)?.startsWith('tt');
     const shown = tmdb.filled({ ...T, runtime: T.runtime ?? tmdb.minutes(meta?.runtime), overview: T.overview ?? meta?.description, year: T.year ?? (parseInt(meta?.releaseInfo ?? '') || null),
-                                rating: T.rating ?? tmdb.ratingValue(meta?.imdbRating), addonGenres: T.addonGenres ?? meta?.genres }, info);
+                                rating: T.rating ?? (isIMDb ? null : tmdb.ratingValue(meta?.imdbRating, true)), imdbRating: T.imdbRating ?? (isIMDb ? tmdb.ratingValue(meta?.imdbRating) : null), addonGenres: T.addonGenres ?? meta?.genres }, info);
     name.replaceChildren(h('div.name', { style: `font-size:${nameSize(shown.name, 1.26)}` }, shown.name));
     const other = [info?.names?.at(-1), T.original, meta?.name].filter(Boolean).find(n => addons.plain(n) !== addons.plain(shown.name) && !addons.parseName(n).titles.some(x => addons.plain(x) === addons.plain(shown.name)));
     second.textContent = other ? addons.namesOf(id, other).titles.at(-1) : '';
@@ -143,11 +144,11 @@ define('detail', (el, { title, season, episode }, screen) => {
     if (waitingPlay) play(waitingPlay);
   }
   async function loadInfo() {
-    if (!info) {
-      info = await tmdb.info(title);
-      if (isGone) return;
-      if (info) { if (!tmdb.filled(T, null).wide || T.wide !== info.wide) pic.show(tmdb.filled(T, info)); draw(); }
-    }
+    const known = info;
+    info = await tmdb.info(title) ?? known;
+    if (isGone) return;
+    if (info !== known) { if (!tmdb.filled(T, known).wide || tmdb.filled(T, known).wide !== info.wide) pic.show(tmdb.filled(T, info)); draw(); }
+    tmdb.loadRating(info).then(isNew => { if (isNew && !isGone) draw(); });
     const f = info?.tmdb ? { tmdb: info.tmdb, isMovie: info.type === 'movie' } : null;
     if (!f) return;
     const a = await tmdb.around(f.tmdb, f.isMovie).catch(() => null);
