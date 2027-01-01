@@ -25,6 +25,8 @@ class HS(H):
         if p == '/urls': l = list(URLS); URLS.clear(); return self.out(l)
         if p == '/key': return self.out([KEY])
         if p.startswith(('/s/', '/j/', '/v/')): URLS.append(self.path)
+        if p == '/none/catalog/series/top/search=friends.json': return self.out({'metas': [{'id': 'tt0108778', 'type': 'series', 'name': 'Friends'}]})
+        if p == '/none/meta/series/tt0108778.json': return self.out({'meta': {'id': 'tt0108778', 'type': 'series', 'name': 'Friends', 'videos': [{'id': f'tt0108778:1:{e}', 'season': 1, 'number': e, 'name': 'x', 'released': '2001-01-01T00:00:00.000Z'} for e in (1, 2, 3)]}})
         if p.startswith('/s/'): return self.sosac(p[3:], q)
         if p.startswith('/j/'): return self.player(q, {})
         if p.startswith('/v/'):

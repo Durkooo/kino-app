@@ -107,28 +107,43 @@ func copies() {
   let s = foreign("EN - HD", ",\"subtitles\":[{\"url\":\"https://x.test/s\",\"lang\":\"CZ\"},{\"lang\":\"SK\"},7]"); check("titulky pri zdroji z addonu", s.subtitles?.items == [SubtitleItem(url: "https://x.test/s", lang: "CZ")]); check("necakany tvar titulkov zdroj nezahodi", foreign("EN - HD", ",\"subtitles\":\"x\"").subtitles?.items == [] && foreign("EN - HD").subtitles == nil)
 }
 
-@MainActor func sync() async {
+@MainActor func devices() async {
   let cloud = Cloud()
   @MainActor final class Device { let kvs = NSUbiquitousKeyValueStore(), d: UserDefaults; var store: AddonStore!
-    init(_ n: String) { d = UserDefaults(suiteName: n)!; d.removePersistentDomain(forName: n); kvs.local["addonURLs.v1"] = [String](); NSUbiquitousKeyValueStore.default = kvs; TestDefaults.current = d; store = AddonStore() }
+    init(_ n: String, cloud: Bool = true) { d = UserDefaults(suiteName: n)!; d.removePersistentDomain(forName: n); if cloud { kvs.local["addonURLs.v1"] = [String]() }; NSUbiquitousKeyValueStore.default = kvs; TestDefaults.current = d; store = AddonStore() }
     func on(_ f: (AddonStore) -> Void) { TestDefaults.current = d; f(store) }
     func sync(_ c: Cloud) async { TestDefaults.current = d; if kvs.sync(c) { NotificationCenter.default.post(name: NSUbiquitousKeyValueStore.didChangeExternallyNotification, object: kvs); try? await Task.sleep(nanoseconds: 100_000_000) } } }
+  func lists(_ s: AddonStore) -> [String: Int] { Dictionary(grouping: s.homeCatalogs, by: \.addon.id).mapValues(\.count) }
   let phone = Device("t26-phone"), tv = Device("t26-tv"), a = account()
-  check("bez uctu ziadne zoznamy Sosaca", phone.store.homeCatalogs.isEmpty && phone.store.catalogAddons.isEmpty)
+  check("bez uctu ziadne zoznamy Sosaca", lists(phone.store) == ["com.linvo.cinemeta": 4])
   phone.on { $0.setAccount(a, for: SO) }; await phone.sync(cloud); await tv.sync(cloud)
-  check("telka prevzala ucet aj zoznamy", tv.store.accounts == [SO: a] && tv.store.sources.map(\.id) == ["kino.sosac"] && tv.store.homeCatalogs.count == 13)
+  check("telka prevzala ucet aj zoznamy", tv.store.accounts == [SO: a] && tv.store.sources.map(\.id) == ["kino.sosac"] && lists(tv.store) == ["com.linvo.cinemeta": 4, "kino.sosac": 13])
   check("v iCloude nie je heslo", !cloud.data.values.contains { ($0.value as? Data).map { String(decoding: $0, as: UTF8.self).contains("heslo") } ?? false })
   TestDefaults.current = phone.d; TestDefaults.current.set("k", forKey: "tmdbCredential.v1")
   let rows = await phone.store.search("pratele"); check("hladanie: \(rows.map(\.title))", rows.map(\.title) == ["Sosáč · Seriály"] || rows.count == 1 && rows[0].items.map(\.id) == ["sosac2_10:serials"])
   let m = await phone.store.meta(type: "movie", id: "sosac2_2241:movies"); check("titul z historie", m?.releaseInfo == "1999")
   let s = SourceSearches.shared.search(for: matrix, addons: phone.store); for await _ in s.changes() {}
   check("spolocne hladanie: \(s.streams.items.map { $0.stream.title! })", s.streams.items.map { $0.stream.title! } == ["CZ - HD", "EN - HD - subtitles : CZ, SK"] && s.isComplete && s.notes.isEmpty)
-  phone.on { $0.setAccount(nil, for: SO) }; let old = await phone.store.meta(type: "movie", id: "sosac2_2241:movies"); check("historia po addone funguje aj bez uctu", old?.id == "sosac2_2241:movies" && phone.store.homeCatalogs.isEmpty)
+  phone.on { $0.setAccount(nil, for: SO) }; let old = await phone.store.meta(type: "movie", id: "sosac2_2241:movies"); check("historia po addone funguje aj bez uctu", old?.id == "sosac2_2241:movies" && lists(phone.store) == ["com.linvo.cinemeta": 4])
+  // Bez jediného addonu: časti seriálov ostanú a odstránený addon sa dá vrátiť.
+  let friendsMeta = await phone.store.meta(type: "series", id: "tt0108778"); check("casti serialu bez addonov: \(friendsMeta?.videos?.count ?? 0)", phone.store.addons.isEmpty && friendsMeta?.videos?.count == 3)
+  let next = await phone.store.nextEpisode(after: part("tt0108778", "Friends", 1, 1)); check("dalsia cast bez addonov", next?.episode == 2)
+  let found = await phone.store.search("friends"); check("hladanie cez vstavanu Cinemetu: \(found.map(\.title))", found.map(\.title) == ["Cinemeta · Seriály"] && found.first?.items.first?.id == "tt0108778")
+  let cine = InstalledAddon(manifestURL: URL(string: "https://cine.test/manifest.json")!, manifest: AddonManifest(id: Cinemeta.addon.id, name: "Cinemeta", resources: [ResourceDecl(name: "catalog")], catalogs: [CatalogDecl(type: "movie", id: "top", name: "Popular")]))
+  phone.on { $0.setForTest([cine]) }; check("s addonom sa zoznamy nezdvoja", lists(phone.store) == ["com.linvo.cinemeta": 1]); phone.on { $0.setForTest([]) }
+  let fresh = Device("t26-fresh", cloud: false); try? await Task.sleep(nanoseconds: 200_000_000); check("nove zariadenie nic neinstaluje a iCloud neprepise", fresh.store.addons.isEmpty && fresh.kvs.array(forKey: "addonURLs.v1") == nil && lists(fresh.store)["com.linvo.cinemeta"] == 4)
+  let other = InstalledAddon(manifestURL: URL(string: "https://web.test/abc/manifest.json")!, manifest: AddonManifest(id: "web.share", name: "Webshare", resources: [ResourceDecl(name: "stream")]))
+  phone.on { $0.setForTest([other]); $0.remove(other) }; check("odstraneny addon ostal v zalohe", phone.store.addons.isEmpty && phone.store.removed == [other] && (phone.kvs.array(forKey: "addonURLs.v1") as? [String]) == [])
+  check("zaloha prezije restart", { TestDefaults.current = phone.d; NSUbiquitousKeyValueStore.default = phone.kvs; return AddonStore().removed == [other] }())
+  check("zaloha nejde do iCloudu", !phone.kvs.local.values.contains { "\($0)".contains("web.test") })
+  phone.on { $0.restore(other) }; check("vrateny addon", phone.store.addons == [other] && phone.store.removed.isEmpty && (phone.kvs.array(forKey: "addonURLs.v1") as? [String]) == ["https://web.test/abc/manifest.json"])
+  phone.on { $0.restore(other) }; check("vrateny len raz", phone.store.addons.count == 1)
+  phone.on { $0.remove(other); $0.forget(other) }; check("zabudnuta adresa", phone.store.removed.isEmpty && phone.d.data(forKey: "removedAddons.v1").map { String(decoding: $0, as: UTF8.self) } == "[]")
   let o = try! JSONSerialization.jsonObject(with: ProjectorLink.payload(addons: [], tmdb: "", sosac: a, watchlist: [], progress: [], watched: [])) as! [String: Any]; check("prenos na televizor", o["sosac"] as? [String: String] == ["login": "premium", "key": key] && o["webshare"] == nil)
 }
 
 TestDefaults.current = UserDefaults(suiteName: "t26")!; TestDefaults.current.removePersistentDomain(forName: "t26"); TestDefaults.current.set("k", forKey: "tmdbCredential.v1")
-await signingIn(); await catalogs(); await finding(); await playing(); copies(); await sync()
+await signingIn(); await catalogs(); await finding(); await playing(); copies(); await devices()
 // Prihlásenie smie byť len v adrese samotného videa, ktorú dal server.
 let urls = await list("/urls"), leaks = urls.filter { !$0.hasPrefix("/v/") && ($0.contains(key) || $0.contains("login=") || $0.contains("premium")) }; check("prihlasenie v adrese otazok: \(leaks.count) z \(urls.count)", leaks.isEmpty && urls.count > 20)
 print(bad == 0 ? "VSETKO OK" : "CHYBY: \(bad)"); exit(bad == 0 ? 0 : 1)

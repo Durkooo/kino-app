@@ -121,7 +121,7 @@ func accounts() async {
   check("stary ucet neprepise stav noveho", FS.savedCredit == nil); await tell("x=1")
 }
 
-@MainActor func sync() async {
+@MainActor func devices() async {
   let cloud = Cloud()
   @MainActor final class Device { let kvs = NSUbiquitousKeyValueStore(), d: UserDefaults; var store: AddonStore!
     init(_ n: String) { d = UserDefaults(suiteName: n)!; d.removePersistentDomain(forName: n); kvs.local["addonURLs.v1"] = [String](); start() }
@@ -155,13 +155,13 @@ func accounts() async {
   // spolocne hladanie
   phone.on { $0.setAccount(a, for: FS) }; TestDefaults.current.set("k", forKey: "tmdbCredential.v1"); _ = await log()
   let s = SourceSearches.shared.search(for: matrix, addons: phone.store); for await _ in s.changes() {}
-  let l = await log(); check("zdroje FastShare v zozname: \(s.streams.items.count), \(l)", s.streams.items.count == 5 && s.streams.items.allSatisfy { $0.addonName == "FastShare" && BuiltInSource.owner(of: $0.id) == FS } && s.streams.hiddenTooBig == 1 && s.isComplete && s.notes.isEmpty)
-  check("poradie: \(s.streams.items.map { $0.lang.badge + " " + $0.summary })", s.streams.items.map(\.lang) == [.sk, .cz, .cz, .cz, .en] && s.streams.items[0].quality == VideoQuality.hd)
+  let l = await log(); check("zdroje FastShare v zozname: \(s.streams.items.count), \(l), nejasne \(s.streams.unsure.map { $0.stream.behaviorHints?.filename ?? $0.stream.title ?? "-" })", s.streams.items.count == 4 && s.streams.unsure.count == 1 && s.streams.items.allSatisfy { $0.addonName == "FastShare" && BuiltInSource.owner(of: $0.id) == FS } && s.streams.hiddenTooBig == 1 && s.isComplete && s.notes.isEmpty)
+  check("poradie: \(s.streams.items.map { $0.lang.badge + " " + $0.summary })", s.streams.items.map(\.lang) == [.sk, .cz, .cz, .en] && s.streams.items[0].quality == VideoQuality.hd)
   check("ten isty titul sa nehlada dvakrat", SourceSearches.shared.search(for: matrix, addons: phone.store) === s)
   phone.on { $0.setAccount(account("neobmedzene", "zle"), for: FS) }; let w = SourceSearches.shared.search(for: matrix, addons: phone.store); for await _ in w.changes() {}
   check("iny ucet hlada odznova: \(w.notes)", w !== s && w.streams.items.isEmpty && w.notes == ["FastShare: nesprávne meno alebo heslo"] && w.isComplete)
   check("odmietnuty ucet strazca dabingu vynecha", phone.store.workingSources.isEmpty && phone.store.sources.count == 1)
-  phone.on { $0.setAccount(a, for: FS) }; let v = SourceSearches.shared.search(for: matrix, addons: phone.store); for await _ in v.changes() {}; check("opraveny ucet hned najde", v !== w && v.streams.items.count == 5)
+  phone.on { $0.setAccount(a, for: FS) }; let v = SourceSearches.shared.search(for: matrix, addons: phone.store); for await _ in v.changes() {}; check("opraveny ucet hned najde", v !== w && v.streams.items.count == 4)
   let g = await AddonStore.streams(from: FastShare.addon, for: matrix); check("dabing sa v nom najde", Dubbing.language(in: [StreamGroup(addon: FastShare.addon, streams: g.streams)], for: TitleMatcher(matrix)) == .sk)
 }
 
@@ -188,5 +188,5 @@ func meter() async {
   use(account("kredit")); do { _ = try await FS.download(of: item(size: 5e9)).configuration; check("kredit sa meranim nemina", false) } catch { let t = (error as? SourceProblem)?.sentence ?? "-"; check("kredit sa meranim nemina: \(t)", t.contains("míňal by sa kredit")) }
   use(nil); do { _ = try await FS.download(of: item(size: 5e9)).configuration; check("bez uctu", false) } catch { check("bez uctu", (error as? SourceProblem) == .signedOut) }
 }
-texts(); try await decoding(); await finding(); await accounts(); await meter(); await trial(); await sync()
+texts(); try await decoding(); await finding(); await accounts(); await meter(); await trial(); await devices()
 print(bad == 0 ? "VSETKO OK" : "CHYBY: \(bad)"); exit(bad == 0 ? 0 : 1)

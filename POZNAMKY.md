@@ -22,6 +22,19 @@ a ten ide do TestFlightu. Text `[ci skip]` v správe commitu build nespustí.
 - Do repozitára (je verejný) nikdy kľúče, tokeny, adresy addonov s osobnými parametrami ani odkazy na videá.
 - Robiť len to, čo bolo odsúhlasené; ďalšie nápady najprv ponúknuť.
 
+## Stav: Kino bez addonov, Cinemeta zabudovaná (1. 1. 2027)
+
+Používateľ sa prihlásil do Sosáča a chce addony zmazať a skúšať („stiahni si addony vymazem ich a vyskusame to“, potom „Zabudij cinematu priamo do appky“).
+
+- Commity: `main` `67dac09`, `web` `57228a7`.
+- `Cinemeta.swift` (web: `CINEMETA` v `addons.js`): zoznamy „Populárne“ a „Odporúčané“, hľadanie, časti seriálov. Server ostáva Cinemety (`v3-cinemeta.strem.io`), len netreba jej addon.
+  Kto má addon nainštalovaný, používa ten (`usesOwnCinemeta`). Predtým appka po jeho zmazaní ukázala seriály bez častí. Nové zariadenie už addon samo neinštaluje.
+- Záloha namiesto „stiahnutia“: odstránený addon ostane v zariadení aj s adresou (`removedAddons.v1`, len UserDefaults, nie iCloud), Nastavenia → Addony → Odstránené → Vrátiť / Zabudnúť adresu.
+  Projektor zálohu nemá, addony sa doň znova prenesú z iPhonu.
+- Zoznamy Cinemety presmerúva server na `cinemeta-catalogs.strem.io`, ten v prostredí povolený nie je, preto naostro neoverené (v appke idú tou istou cestou ako cez addon).
+- POZOR v skúškach: funkcia `sync()` v `main.swift` sa prekryla so systémovou `sync()` a kontroly iCloudu v `t22`, `t25`, `t26` sa potichu nespúšťali. Teraz `devices()`,
+  počty kontrol 100, 87 a 97. Upozornenia iCloudu majú v skúškach `queue: nil`, inak sa beh zasekne.
+
 ## Stav: Sosáč zabudovaný v Kine (1. 1. 2027)
 
 Schválené slovami „Ano, zabuduj aj sosac“. Addony ostávajú. Torrenty ani Bombuj schválené nie sú (boli to len otázky „Vieme…?“, odporúčanie: nerobiť).

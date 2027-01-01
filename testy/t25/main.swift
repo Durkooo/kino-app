@@ -119,7 +119,7 @@ func copies() {
   let big = RankedStreams.build(from: [StreamGroup(addon: a, streams: [foreign("Matrix 1999 2160p CZ.mkv", "30")]), StreamGroup(addon: Webshare.addon, streams: [own("Matrix 1999 2160p CZ.mkv", 30)])], for: m); check("skryte sa neratia dvakrat", big.hiddenTooBig == 1)
 }
 
-@MainActor func sync() async {
+@MainActor func devices() async {
   let cloud = Cloud()
   @MainActor final class Device { let kvs = NSUbiquitousKeyValueStore(), d: UserDefaults; var store: AddonStore!
     init(_ n: String) { d = UserDefaults(suiteName: n)!; d.removePersistentDomain(forName: n); kvs.local["addonURLs.v1"] = [String](); NSUbiquitousKeyValueStore.default = kvs; TestDefaults.current = d; store = AddonStore() }
@@ -138,5 +138,5 @@ func copies() {
 }
 
 TestDefaults.current = UserDefaults(suiteName: "t25")!; TestDefaults.current.removePersistentDomain(forName: "t25"); TestDefaults.current.set("k", forKey: "tmdbCredential.v1")
-await crypt(); await finding(); await signingIn(); await playing(); copies(); await sync()
+await crypt(); await finding(); await signingIn(); await playing(); copies(); await devices()
 print(bad == 0 ? "VSETKO OK" : "CHYBY: \(bad)"); exit(bad == 0 ? 0 : 1)
