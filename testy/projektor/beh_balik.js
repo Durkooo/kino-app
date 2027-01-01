@@ -34,7 +34,7 @@ let site = { n: base.n, js, css }, broken = false; const asked = [];
   // Bez kľúča a s katalógom, ktorý neodpovedá, sa šípkami dá prejsť ďalej aj späť a katalóg skúsiť znova.
   const row = () => p.evaluate(() => { const a = document.activeElement, r = a.closest('.row'); return [r?.querySelector('h2')?.childNodes[0]?.data ?? null, a.closest('.card') ? 'karta' : a.textContent]; });
   M.state.dead = /catalog\/movie\/top/; await p.evaluate(a => { localStorage.removeItem('kino.tmdb'); localStorage['kino.addons'] = JSON.stringify(a); }, M.ADDONS); await p.reload(); await ready(); await p.waitForTimeout(500);
-  is('na riadku o kľúči', (await row())[1], 'Otvoriť nastavenia'); await press('ArrowDown'); await until('nedostupný katalóg', async () => (await row())[1] === 'Skúsiť znova'); const dead = (await row())[0];
+  is('na riadku o kľúči', (await row())[1], 'Otvoriť nastavenia'); await press('ArrowDown'); await until('výbery idú aj bez kľúča', async () => JSON.stringify(await row()) === '["Výbery","karta"]'); await press('ArrowDown'); await until('nedostupný katalóg', async () => (await row())[1] === 'Skúsiť znova'); const dead = (await row())[0];
   await press('ArrowDown'); await until('ďalší riadok', async () => (await row())[1] === 'karta'); is('je to iný riadok', (await row())[0] !== dead); await press('ArrowUp'); is('späť na nedostupný', await row(), [dead, 'Skúsiť znova']);
   M.state.dead = null; await press('Enter'); await until('načítaný', async () => (await row())[1] === 'karta'); is('ten istý riadok', (await row())[0], dead); await p.evaluate(() => { localStorage['kino.tmdb'] = JSON.stringify('skusobny'); });
   // Nová verzia sa stiahne na pozadí a použije sa pri ďalšom otvorení.

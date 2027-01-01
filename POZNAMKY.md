@@ -22,6 +22,35 @@ a ten ide do TestFlightu. Text `[ci skip]` v správe commitu build nespustí.
 - Do repozitára (je verejný) nikdy kľúče, tokeny, adresy addonov s osobnými parametrami ani odkazy na videá.
 - Robiť len to, čo bolo odsúhlasené; ďalšie nápady najprv ponúknuť.
 
+## Stav: osem vylepšení „Nasad 3,5,6,8,11,13,14,18“ (1. 1. 2027)
+
+Hotové na iPhone, Apple TV aj projektore. Commity: `main` `c0bf568` (oba buildy prešli), `web` `560e4cf` (na stránke, samoaktualizácia z `01911ab` overená).
+
+- **3 Ďalší diel filmu** (`FilmSequel.swift`, `SequelOffer`, web `tmdb.sequel`): podľa filmovej série TMDB, najbližší neskorší diel, ktorý vyšiel a nebol pozretý;
+  ponúkne sa len so zdrojom, karta v závere a otázka na konci. Sám sa nespustí.
+- **5 Skryť pozreté**: prepínač v Nastaveniach (zoznamy na Domove), prenáša sa aj do projektora (`hideWatched`). V hľadaní, v Mojom zozname a vo výberoch filmy ostanú.
+  Web: `tmdb.identify()` doplní k histórii TMDB ID, bez neho by sa prenesené filmy na plagátoch nespoznali.
+- **6 Stihnem do…** (`TimeLimit.swift`, web `care.js` `timeChoices|finishable`): TMDB `with_runtime`, rozpozerané filmy so stihnuteľným zvyškom sú prvé. Len filmy.
+- **8 Výbery** (`Themes.swift`, `ThemeList.swift`, web `themes.js`, `themelist.js`): zoznam je v kóde, robí ho `vybery/vyrob.py` zo `zoznam.txt` a `serie.txt` (Swift aj web naraz).
+  Štyri filmy sa nedali skontrolovať (presmerovanie na nepovolený server): tt0099175, tt0113453, tt0082576, tt0399216. Oscary 2026 doplnené z PBS a Rotten Tomatoes.
+- **11 Späť na 1:12:30** (`JumpBack.swift`, web `jump.js`): skok aspoň 60 s, ponuka 2 minúty, séria skokov do 20 s sa vracia na miesto pred prvým.
+- **13 Poloha titulkov** (`SubtitleOverlay`, web `--subs`): titulky z internetu kreslí Kino, dajú sa dať aj do čierneho pásu. Vložené titulky posúva VLC `--sub-margin`
+  len v obraze a treba reštart prehrávača na tom istom mieste.
+- **14 Pokojný zvuk** (`NightSound.swift`, web `night.js`): verejné rozhranie libvlc 3 kompresor nemá, ide ekvalizér (stred predzosilnenia 12 dB) a meranie hlasitosti po 0,4 s,
+  preto prvý okamih výbuchu (do 0,4 s) ostane hlasný. Projektor: WebAudio kompresor (−30 dB, koleno 10, pomer 8, zisk 0,62; `zvuk/meraj.js`: výbuch −10 až −13 dB, reč 0 dB).
+  Funguje len so zdrojom, ktorého server povolí čítanie (CORS; `canRead`), inak Kino povie, že sa nedá. FastShare CORS nemá, ostatné sa odtiaľto overiť nedali.
+  Keď je zvuk po zapojení 12 s úplne tichý, Kino sa samo vráti k obyčajnému. Zapojený zvuk sa od videa odpojiť nedá, preto `renewVideo()`.
+- **18 Preklepy** (`Spelling.swift`, web `spelling.js`): keď TMDB presný názov nemá, kandidáti z Cinemety (preklepy zvláda) a zo skrátených slov, podobnosť od 0,7.
+- Skúšky: `t29`, v `all.txt` `Themes ThemeList TimeLimit`; projektor `beh_novinky.js domov|sipky|hladanie|hrac|diel|zvuk|nemy`, `zive_vybery.js` (skutočná stránka). Spolu 28 prechodov.
+- Neoverené na zariadeniach: skutočný zvuk v noci, `--sub-margin`, či Tizen pustí zvuk videa do WebAudio.
+
+## Otázka: Kino na televízor LG (1. 1. 2027)
+
+Používateľ má aj LG 43UR78006LK (rok 2023, pôvodne webOS 23) a pýtal sa, či tam Kino pôjde. Bola to otázka, nie súhlas na stavbu.
+webOS 23 má Chromium 94, webOS 24 Chromium 108 (dokumentácia LG); web Kino je zostavené pre 108 a používa `inert` (102) a `AbortSignal.timeout` (103),
+pre webOS 23 by teda bolo treba nižší cieľ a náhrady. Tlačidlo Späť (461) už Kino pozná. Balík `.ipk`, inštalácia cez Developer Mode (bezplatný účet LG,
+1000 hodín, dá sa predlžovať, po vypršaní appky zmiznú) a Dev Manager pre Mac. Prvý krok bez inštalácie: otvoriť stránku Kina v prehliadači televízora.
+
 ## Stav: šesť vylepšení prehrávania a Domova (1. 1. 2027)
 
 Používateľ vybral „Nasad 1,2,3,5,6,9“. Hotové na iPhone, Apple TV aj projektore.
@@ -344,4 +373,6 @@ Už ponúknuté, nevybraté (nepredstavovať ako nové): označiť ako pozreté,
 rýchlosť prehrávania, detský režim, upozornenie na novú časť, pustenie na TV z iPhonu, hlasnejší zvuk, prehľad histórie, zapamätaný jazyk
 seriálu, ďalšie filtre na Domove, náhodný výber, ukážka, páči/nepáči sa, vlastné zoznamy, profily, vlastné pravidlá zdrojov, farba titulkov,
 Siri a skratky, widget a Top Shelf, pauza pri hovore, väčšia vyrovnávacia pamäť, priblíženie na celú obrazovku iPhonu,
-záloha za Cinemetu z TMDB, pripomenutie deja, kto hrá pri pauze. Torrenty a Bombuj boli len otázky, nie súhlas.
+záloha za Cinemetu z TMDB, pripomenutie deja, kto hrá pri pauze, „Čo povedal?“,
+pokračovanie o 10 s skôr, kapitoly, kedy bude film doma, pripraviť na večer, poslať tip na film, zámok dotyku, sledovať herca či režiséra, film pre dvoch,
+náhodná časť seriálu, „už v dobrej kvalite“, kde je film predplatený, sprievodca prvým spustením, čo je nové, rýchle voľby na ikone. Torrenty a Bombuj boli len otázky, nie súhlas.

@@ -1,0 +1,134 @@
+# id | skupina | nazov | oznacenie
+@vianoce|Vianoce|Vianočné filmy
+Sám doma|Home Alone|1990
+Sám doma 2: Stratený v New Yorku|Home Alone 2: Lost in New York|1992
+Láska nebeská|Love Actually|2003
+Elf|Elf|2003
+Prázdniny|The Holiday|2006
+Polárny expres|The Polar Express|2004
+Grinch|How the Grinch Stole Christmas|2000
+Grinch (animovaný)|The Grinch|2018
+Klaus|Klaus|2019
+Vianočné prázdniny|National Lampoon's Christmas Vacation|1989
+Smrtonosná pasca|Die Hard|1988
+Gremlini|Gremlins|1984
+Strihoruký Edward|Edward Scissorhands|1990
+Predvianočná nočná mora|The Nightmare Before Christmas|1993
+Život je krásny|It's a Wonderful Life|1946
+Vianočná koleda|A Christmas Carol|2009
+Santa Claus|The Santa Clause|1994
+Veľká vianočná jazda|Arthur Christmas|2011
+Legendárna parta|Rise of the Guardians|2012
+Ľadové kráľovstvo|Frozen|2013
+Vianočné kroniky|The Christmas Chronicles|2018
+Zázrak na 34. ulici|Miracle on 34th Street|1994
+Kým si spal|While You Were Sleeping|1995
+Štvoro Vianoc|Four Christmases|2008
+Rolničky, kam sa pozrieš|Jingle All the Way|1996
+Rodinný typ|The Family Man|2000
+Chlapec menom Vianoce|A Boy Called Christmas|2021
+Vianoce naruby|Christmas with the Kranks|2004
+Spirited|Spirited|2022
+Red One|Red One|2024
+Violent Night|Violent Night|2022
+@rozpravky|Vianoce|Slovenské a české rozprávky
+Tři oříšky pro Popelku|Three Wishes for Cinderella|1973
+Perinbaba|The Feather Fairy|1985
+Mrazík|Frosty|1965
+Soľ nad zlato|Salt & Gold|1983
+S čerty nejsou žerty|Give the Devil His Due|1985
+Princezna se zlatou hvězdou|The Princess with the Golden Star|1959
+Pyšná princezna|The Proud Princess|1952
+Byl jednou jeden král|There Was Once a King...|1955
+Šíleně smutná princezna|The Insanely Sad Princess|1968
+Princ a Večernice|The Prince and the Evening Star|1979
+Třetí princ|The Third Prince|1983
+O princezně Jasněnce a létajícím ševci|Princess Jasnenka and the Flying Shoemaker|1987
+Kráľ Drozdia brada|King Thrushbeard|1984
+Sedem jednou ranou|The Brave Little Tailor|1989
+Nesmrtelná teta|The Immortal Aunt|1993
+Anděl Páně|An Angel of the Lord|2005
+Anděl Páně 2|Andel Páne 2|2016
+Lotrando a Zubejda|Ruffiano and Sweeteeth|1997
+Jak si zasloužit princeznu|How to Deserve a Princess|1995
+@oscar|Oscary|Oscar za najlepší film
+Jedna bitka za druhou|One Battle After Another|2025
+Anora|Anora|2024
+Oppenheimer|Oppenheimer|2023
+Všetko, všade, naraz|Everything Everywhere All at Once|2022
+V rytme srdca|CODA|2021
+Krajina nomádov|Nomadland|2020
+Parazit|Parasite|2019
+Zelená kniha|Green Book|2018
+Podoba vody|The Shape of Water|2017
+Moonlight|Moonlight|2016
+Spotlight|Spotlight|2015
+Birdman|Birdman or (The Unexpected Virtue of Ignorance)|2014
+12 rokov otrokom|12 Years a Slave|2013
+Argo|Argo|2012
+Umelec|The Artist|2011
+Kráľova reč|The King's Speech|2010
+Smrť čaká všade|The Hurt Locker|2008
+Milionár z chatrče|Slumdog Millionaire|2008
+Táto krajina nie je pre starých|No Country for Old Men|2007
+Skrytá identita|The Departed|2006
+Crash|Crash|2004
+Million Dollar Baby|Million Dollar Baby|2004
+Pán prsteňov: Návrat kráľa|The Lord of the Rings: The Return of the King|2003
+Chicago|Chicago|2002
+Čistá duša|A Beautiful Mind|2001
+Gladiátor|Gladiator|2000
+Americká krása|American Beauty|1999
+Zamilovaný Shakespeare|Shakespeare in Love|1998
+Titanic|Titanic|1997
+Anglický pacient|The English Patient|1996
+Statočné srdce|Braveheart|1995
+Forrest Gump|Forrest Gump|1994
+Schindlerov zoznam|Schindler's List|1993
+Nezmieriteľní|Unforgiven|1992
+Mlčanie jahniat|The Silence of the Lambs|1991
+Tanec s vlkmi|Dances with Wolves|1990
+Slečna Daisy a jej šofér|Driving Miss Daisy|1989
+Rain Man|Rain Man|1988
+Posledný cisár|The Last Emperor|1987
+Čata|Platoon|1986
+Spomienky na Afriku|Out of Africa|1985
+Amadeus|Amadeus|1984
+Cena za nežnosť|Terms of Endearment|1983
+Gándhí|Gandhi|1982
+Ohnivé vozy|Chariots of Fire|1981
+Obyčajní ľudia|Ordinary People|1980
+Kramerová verzus Kramer|Kramer vs. Kramer|1979
+Lovec jeleňov|The Deer Hunter|1978
+Annie Hallová|Annie Hall|1977
+Rocky|Rocky|1976
+Prelet nad kukučím hniezdom|One Flew Over the Cuckoo's Nest|1975
+Krstný otec II|The Godfather Part II|1974
+Podraz|The Sting|1973
+Krstný otec|The Godfather|1972
+@oscar-animovany|Oscary|Oscar za najlepší animovaný film
+KPop Demon Hunters|KPop Demon Hunters|2025
+Flow|Flow|2024
+Chlapec a volavka|The Boy and the Heron|2023
+Pinocchio Guillerma del Tora|Guillermo del Toro's Pinocchio|2022
+Encanto|Encanto|2021
+Duša|Soul|2020
+Toy Story 4|Toy Story 4|2019
+Spider-Man: Paralelné svety|Spider-Man: Into the Spider-Verse|2018
+Coco|Coco|2017
+Zootropolis|Zootopia|2016
+V hlave|Inside Out|2015
+Veľká šestka|Big Hero 6|2014
+Ľadové kráľovstvo|Frozen|2013
+Odvážna|Brave|2012
+Rango|Rango|2011
+Toy Story 3|Toy Story 3|2010
+Hore|Up|2009
+WALL·E|WALL·E|2008
+Ratatouille|Ratatouille|2007
+Happy Feet|Happy Feet|2006
+Wallace a Gromit: Prekliatie králikolaka|Wallace & Gromit: The Curse of the Were-Rabbit|2005
+Úžasňákovci|The Incredibles|2004
+Hľadá sa Nemo|Finding Nemo|2003
+Cesta do fantázie|Spirited Away|2001
+Shrek|Shrek|2001

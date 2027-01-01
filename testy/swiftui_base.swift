@@ -179,8 +179,12 @@ public struct GeometryReader<C: View>: Prim { nonisolated public init(@ViewBuild
 public struct SubmitTriggers { public static let text = Self(), search = Self() }
 public struct SecureField: Prim { nonisolated public init<X: StringProtocol>(_ s: X, text: Binding<String>) {} }
 public struct TextField: Prim { nonisolated public init<X: StringProtocol>(_ s: X, text: Binding<String>) {} }
+public struct Toggle<L: View>: Prim { nonisolated public init(isOn: Binding<Bool>, @ViewBuilder label: () -> L) {} }
+extension Toggle where L == Text { nonisolated public init<S: StringProtocol>(_ t: S, isOn: Binding<Bool>) { self.init(isOn: isOn) { Text("") } } }
 public enum AsyncImagePhase { case empty, success(Image), failure(any Error) }
 public struct AsyncImage<C: View>: Prim { nonisolated public init(url: URL?, scale: CGFloat = 1, @ViewBuilder content: @escaping (AsyncImagePhase) -> C) {} }
+public struct _Loaded<I: View, P: View>: Prim { nonisolated init() {} }
+extension AsyncImage { nonisolated public init<I: View, P: View>(url: URL?, scale: CGFloat = 1, @ViewBuilder content: @escaping (Image) -> I, @ViewBuilder placeholder: @escaping () -> P) where C == _Loaded<I, P> { self.init(url: url, scale: scale) { _ in _Loaded<I, P>() } } }
 @MainActor @preconcurrency public protocol UIViewRepresentable: View where Body == Never { associatedtype UIViewType: UIView; associatedtype Coordinator = Void
   func makeUIView(context: Context) -> UIViewType; func updateUIView(_ v: UIViewType, context: Context); func makeCoordinator() -> Coordinator
   static func dismantleUIView(_ v: UIViewType, coordinator: Coordinator); typealias Context = UIViewRepresentableContext<Self> }
@@ -215,7 +219,7 @@ extension View { nonisolated public func modifier<M: ViewModifier>(_ m: M) -> so
 
 public struct AccessibilityTraits: SetAlgebra {
     public init() {}
-    public static let isSelected = AccessibilityTraits()
+    public static let isSelected = AccessibilityTraits(); public static let isHeader = AccessibilityTraits()
     public static let isButton = AccessibilityTraits()
     public func contains(_ member: AccessibilityTraits) -> Bool { false }
     public func union(_ other: AccessibilityTraits) -> AccessibilityTraits { self }

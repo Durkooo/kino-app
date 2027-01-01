@@ -34,6 +34,7 @@ public struct UIInterfaceOrientationMask: OptionSet, Sendable { public let rawVa
 #if IOS
 @MainActor public class UIPasteboard: NSObject { public class var general: UIPasteboard { UIPasteboard() }; public var string: String? }
 #endif
+@MainActor public class UIScreen: NSObject { public class var main: UIScreen { UIScreen() }; public var nativeBounds: CGRect { .zero } }
 @MainActor open class UIScene: UIResponder {}
 @MainActor public class UIWindowScene: UIScene { public var keyWindow: UIWindow? { nil }
   public class GeometryPreferences: NSObject { public class iOSPrefs: GeometryPreferences {}

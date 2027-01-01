@@ -13,6 +13,7 @@ run(tag, size, async t => {
   // Šípka na okraji posunie karty a na konci sa načíta ďalšia strana.
   await t.click('.row:not([inert]) .arrow.next'); await t.wait(700); await t.click('.row:not([inert]) .arrow.next');
   await t.until('ďalšia strana', async () => (await t.count('.row:not([inert]) .card')) >= 40);
+  await t.click('.pager button', 1); await t.until('výbery', async () => (await t.text('.row:not([inert]) h2'))?.startsWith('Výbery') && (await t.count('.row:not([inert]) .card')) === 48);
   await t.click('.pager button', 1);
   await t.until('katalóg', async () => (await t.count('.row:not([inert]) .card')) === 25);
   await t.click('.pager button', 1); await t.until('Sosáč', async () => (await t.text('.row:not([inert]) h2')) === 'Nové filmy · Filmy' && (await t.count('.row:not([inert]) .card')) === 31);

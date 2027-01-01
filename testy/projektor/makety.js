@@ -12,16 +12,20 @@ const day = d => new Date(Date.now() + d * 864e5).toISOString();
 const imdb = (id, tv) => 'tt' + (tv ? 8 : 7) + String(id).padStart(6, '0');
 const VID = 'http://127.0.0.1:8123/skuska/';
 
+const discovered = exports.discovered = [];
 function tmdb(u) {
   const p = u.pathname.replace('/3/', ''), q = u.searchParams, n = +(q.get('page') ?? 1);
   if (q.get('api_key') !== 'skusobny') return [401, { status_message: 'zle' }];
   let m;
-  if (p.startsWith('discover/')) { const tv = p.endsWith('tv'); if (q.get('with_genres') === '37') return [200, { page: 1, total_pages: 1, results: [] }]; return [200, page(n, tv, (q.get('with_watch_providers') ? 30 : 0) + (q.get('sort_by').startsWith('vote') ? 11 : 0) + (q.get('with_genres') ? 5 : 0))]; }
+  if (p.startsWith('discover/')) { discovered.push(`${p.slice(9)} ${n} ${q.get('with_runtime.gte') ?? '-'}-${q.get('with_runtime.lte') ?? '-'} ${q.get('with_genres') ?? '-'}`); const tv = p.endsWith('tv'); if (q.get('with_genres') === '37') return [200, { page: 1, total_pages: 1, results: [] }]; return [200, page(n, tv, (q.get('with_watch_providers') ? 30 : 0) + (q.get('sort_by').startsWith('vote') ? 11 : 0) + (q.get('with_genres') ? 5 : 0))]; }
+  if (p === 'search/multi' && q.get('query').startsWith('xq')) return [200, { results: [] }];
+  if (p === 'search/multi' && q.get('query').startsWith('strat')) return [200, { results: page(1).results.slice(0, 7) }];
   if (p === 'search/multi') return [200, { results: [{ id: 903, media_type: 'person', name: 'Ivan Kováč', profile_path: '/h4.jpg', known_for: [film(3)] }, ...page(1).results.slice(0, 7), ...page(1, true).results.slice(0, 5)] }];
   if (p.startsWith('search/')) return [200, { results: page(1, p.endsWith('tv')).results.filter(f => (f.title ?? f.name) === q.get('query') || (f.original_title ?? f.original_name) === q.get('query')) }];
   if ((m = /^find\/tt([78])(\d+)$/.exec(p))) { const f = film(+m[2], m[1] === '8'); return [200, m[1] === '8' ? { movie_results: [], tv_results: [f] } : { movie_results: [f], tv_results: [] }]; }
   if ((m = /^(movie|tv)\/(\d+)\/external_ids$/.exec(p))) return [200, { imdb_id: imdb(+m[2], m[1] === 'tv') }];
   if ((m = /^person\/(\d+)\/combined_credits$/.exec(p))) return [200, { cast: page(1).results.map(f => ({ ...f, character: 'Niekto' })), crew: [] }];
+  if (p.startsWith('find/')) return [200, { movie_results: [], tv_results: [] }];
   if (p.startsWith('collection/')) return [200, { name: 'Tichý (séria)', parts: [film(1), film(9), film(17)] }];
   if ((m = /^(movie|tv)\/(\d+)$/.exec(p))) {
     const tv = m[1] === 'tv', f = film(+m[2], tv), t = (l, x) => ({ iso_639_1: l, data: x });
@@ -35,7 +39,7 @@ function cinemeta(u) {
   const m = /^\/meta\/(movie|series)\/tt[78](\d+)\.json$/.exec(u.pathname);
   if (u.pathname === '/manifest.json') return [200, manifests.cinemeta];
   if (u.pathname.startsWith('/catalog/')) return [200, { metas: Array.from({ length: 24 }, (_, i) => ({ id: imdb(100 + i), type: 'movie', name: film(100 + i).original_title, poster: `https://images.metahub.space/poster/small/${imdb(100 + i)}/img`, releaseInfo: '2019', imdbRating: '7.1' })) }];
-  if (!m) return [404, {}];
+  if (!m) return [u.pathname.startsWith('/meta/') ? 200 : 404, {}];
   const tv = m[1] === 'series', f = film(+m[2], tv), id = imdb(+m[2], tv);
   return [200, { meta: { id, type: m[1], name: f.original_title ?? f.original_name, poster: `https://images.metahub.space/poster/small/${id}/img`, releaseInfo: tv ? '2021–2025' : String(f.release_date).slice(0, 4), runtime: '118 min', imdbRating: '7.4', genres: ['Drama'], description: 'English.',
     videos: tv ? [0, 1, 2].flatMap(s => Array.from({ length: s ? 8 : 2 }, (_, i) => ({ id: `${id}:${s}:${i + 1}`, season: s, number: i + 1, name: `Časť o niečom ${i + 1}`, released: day(s === 2 ? (i - 5) * 7 : -900 + i * 7), thumbnail: `https://image.tmdb.org/t/p/w500/e${s}${i}.jpg`, overview: LOREM }))) : undefined } }];
@@ -46,7 +50,7 @@ const manifests = {
   sosac: { id: 'sosac', version: '2', name: 'SosacTV2', resources: ['catalog', 'meta', 'stream'], types: ['movie', 'series'], idPrefixes: ['sosac2_'], catalogs: [{ type: 'movie', id: 'nove', name: 'Nové filmy', extra: [{ name: 'skip' }] }, { type: 'movie', id: 'hladaj', name: 'Hľadanie', extra: [{ name: 'search', isRequired: true }] }] },
 };
 const sosacMeta = i => { const f = film(i); return { id: 'sosac2_m' + i, type: 'movie', name: `${f.title} CZ - (${f.original_title}) - CZ - (${f.release_date.slice(0, 4)})`, poster: `https://image.tmdb.org/t/p/w342/p${i}.jpg`, imdbRating: '78' }; };
-const stream = (name, title, file, more = {}) => ({ name, title, url: VID + file, behaviorHints: { filename: title.split('\n')[0], ...more } });
+const stream = (name, title, file, more = {}) => ({ name, title, url: (state.far ? VID.replace('127.0.0.1', 'localhost') : VID) + file, behaviorHints: { filename: title.split('\n')[0], ...more } });
 const state = { broken: false, dead: null };
 function web(u) {
   if (u.pathname === '/manifest.json') return [200, manifests.web];
@@ -126,7 +130,7 @@ const SRT = '1\r\n00:00:00,200 --> 00:00:04,000\r\n<i>Prvý titulok</i>\r\ndruh�
 const log = [];
 exports.state = state; exports.log = log; exports.imdb = imdb; exports.film = film; exports.manifests = manifests;
 exports.ADDONS = [{ url: 'https://v3-cinemeta.strem.io/manifest.json', manifest: manifests.cinemeta }, { url: 'https://web.test/manifest.json', manifest: manifests.web }, { url: 'https://sosac.test/cs/manifest.json?userId=x', manifest: manifests.sosac }];
-exports.route = async ctx => ctx.route(u => u.hostname !== '127.0.0.1', async r => {
+exports.route = async ctx => ctx.route(u => u.hostname !== '127.0.0.1' && u.hostname !== 'localhost', async r => {
   const u = new URL(r.request().url()), send = ([status, body]) => r.fulfill({ status, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(body) });
   const pic = (w, h) => r.fulfill({ contentType: 'image/svg+xml', headers: { 'Access-Control-Allow-Origin': '*' }, body: svg(w, h, u.pathname.split('/').pop() + u.pathname.split('/')[4]) });
   if (state.slow) await new Promise(f => setTimeout(f, state.slow));

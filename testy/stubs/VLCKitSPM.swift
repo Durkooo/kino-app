@@ -12,9 +12,16 @@ public let VLCMediaTracksInformationFrameRate: String = "VLCMediaTracksInformati
 public let VLCMediaTracksInformationFrameRateDenominator: String = "VLCMediaTracksInformationFrameRateDenominator"
 public enum VLCMediaPlayerState: Int { case stopped, opening, buffering, ended, error, playing, paused, esAdded }
 public enum VLCMediaPlaybackSlaveType { case subtitle, audio }
-public protocol VLCMediaPlayerDelegate: AnyObject { func mediaPlayerStateChanged(_ n: Notification) }
+public protocol VLCMediaPlayerDelegate: AnyObject { func mediaPlayerStateChanged(_ n: Notification); func mediaPlayerLoudnessChanged(_ n: Notification) }
+public class VLCMediaLoudness: NSObject { public var loudnessValue: Double { 0 } }
+public class VLCAudioEqualizer: NSObject {
+ public class Band: NSObject { public var amplification: Float = 0; public var frequency: Float { 0 }; public var index: UInt32 { 0 } }
+ public override init() {}; public var preAmplification: Float = 0; public var bands: [Band] { [] }
+}
 public class VLCMediaPlayer: NSObject {
  public override init() {}
+ public init!(options: [Any]!) {}
+ public var equalizer: VLCAudioEqualizer?; public var momentaryLoudness: VLCMediaLoudness? { nil }; public var videoSize: CGSize { .zero }
  public var drawable: Any?; public var media: VLCMedia?; public weak var delegate: VLCMediaPlayerDelegate?
  public var time: VLCTime! ; public var state: VLCMediaPlayerState { .playing }; public var isPlaying: Bool { true }
  public func play() {}; public func pause() {}; public func stop() {}
