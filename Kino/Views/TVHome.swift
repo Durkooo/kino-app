@@ -110,7 +110,7 @@ struct TVHome: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .ignoresSafeArea()
         .onExitCommand { back() }
-        .task(id: CatalogsKey(addons: addons.addons.map(\.id), shown: showsCatalogs)) {
+        .task(id: CatalogsKey(addons: addons.catalogAddons.map(\.id), shown: showsCatalogs)) {
             if showsCatalogs { await catalogs.load(addons.homeCatalogs) }
         }
         .onChange(of: StageKey(isList: isList, own: ownIDs, first: model.results.first.map { "\(model.isMovie) \($0.id)" }), initial: true) { _, _ in

@@ -79,6 +79,7 @@ enum AddonClient {
     }
 
     static func page(_ addon: InstalledAddon, _ cat: CatalogDecl, search: String? = nil, skip: Int = 0) async throws -> CatalogPage {
+        if addon.id == Sosac.addon.id { return try await Sosac.page(cat, search: search, skip: skip) }
         var extras: [(String, String)] = []
         if let q = search { extras.append(("search", q)) }
         if skip > 0 { extras.append(("skip", String(skip))) }
@@ -91,11 +92,13 @@ enum AddonClient {
     }
 
     static func meta(_ addon: InstalledAddon, type: String, id: String) async throws -> MetaItem {
+        if addon.id == Sosac.addon.id { return try await Sosac.meta(id) }
         guard let url = resourceURL(addon, resource: "meta", type: type, id: id) else { throw URLError(.badURL) }
         return try await get(MetaResponse.self, url).meta
     }
 
     static func streams(_ addon: InstalledAddon, type: String, id: String) async throws -> [StreamItem] {
+        if addon.id == Sosac.addon.id { return try await Sosac.streams(id) }
         guard let url = resourceURL(addon, resource: "stream", type: type, id: id) else { throw URLError(.badURL) }
         return try await get(StreamResponse.self, url).streams.compactMap(\.value)
     }

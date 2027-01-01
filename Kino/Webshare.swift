@@ -7,6 +7,7 @@ enum Webshare: FileService {
                                       manifest: AddonManifest(id: "kino.webshare", name: "Webshare",
                                                               resources: [ResourceDecl(name: "stream")], types: ["movie", "series"]))
     static let unpaid = SourceProblem.noVIP
+    static let advice = "Skontrolujte na webshare.cz, či účtu platí VIP."
     /// Každé prihlásenie je pre server nové zariadenie. Neplatné sa spozná podľa pomalého odkazu.
     static let validity: Double = 60 * 60
 
@@ -29,7 +30,7 @@ enum Webshare: FileService {
 
     static func login(_ a: SourceAccount) async throws -> SourceLogin {
         do {
-            let digest = hex(Insecure.MD5.hash(data: Data("\(a.login):Webshare:\(a.password)".utf8)))
+            let digest = ServiceConnection.hex(Insecure.MD5.hash(data: Data("\(a.login):Webshare:\(a.password)".utf8)))
             let answer = try await ask("login", [("username_or_email", a.login), ("password", a.password), ("digest", digest), ("keep_logged_in", "1")])
             guard let token = answer.value("token"), !token.isEmpty else { throw SourceProblem.unavailable("odpovedi na prihlásenie appka nerozumie") }
             let user = try await ask("user_data", [("wst", token)])
@@ -46,10 +47,8 @@ enum Webshare: FileService {
 
     /// SHA1(MD5-crypt(heslo))
     static func fingerprint(of password: String, salt: String) -> String {
-        hex(Insecure.SHA1.hash(data: Data(md5Crypt(Array(password.utf8), salt: salt).utf8)))
+        ServiceConnection.hex(Insecure.SHA1.hash(data: Data(md5Crypt(Array(password.utf8), salt: salt).utf8)))
     }
-
-    private static func hex(_ digest: some Sequence<UInt8>) -> String { digest.map { String(format: "%02x", $0) }.joined() }
 
     /// `$1$soľ$odtlačok`, tak ako `openssl passwd -1`.
     static func md5Crypt(_ password: [UInt8], salt: String) -> String {

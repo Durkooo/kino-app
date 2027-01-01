@@ -673,7 +673,7 @@ private struct PhoneCatalogs: View {
         .navigationTitle("Katalógy addonov")
         .navigationDestination(item: $opened) { DetailView(item: $0) }
         .navigationDestination(item: $openedCatalog) { CatalogListView(row: $0) }
-        .task(id: addons.addons.map(\.id)) { await catalogs.load(addons.homeCatalogs) }
+        .task(id: addons.catalogAddons.map(\.id)) { await catalogs.load(addons.homeCatalogs) }
     }
 }
 #endif

@@ -7,6 +7,7 @@ enum FastShare: FileService {
                                       manifest: AddonManifest(id: "kino.fastshare", name: "FastShare",
                                                               resources: [ResourceDecl(name: "stream")], types: ["movie", "series"]))
     static let unpaid = SourceProblem.noCredit
+    static let advice = "Skontrolujte na fastshare.cz, či má účet neobmedzené sťahovanie alebo dosť kreditu."
 
     static func login(_ a: SourceAccount) async throws -> SourceLogin {
         let data = try await ask("login", [("login", a.login), ("password", a.password)])

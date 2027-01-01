@@ -51,7 +51,7 @@ struct RootView: View {
         .environmentObject(discover)
         .environmentObject(catalogs)
         .task { watchlist.attach(library: library) }
-        .task(id: IdentifyKey(credential: tmdb.credential, hasAddons: !addons.addons.isEmpty, active: phase == .active)) {
+        .task(id: IdentifyKey(credential: tmdb.credential, hasAddons: !addons.catalogAddons.isEmpty, active: phase == .active)) {
             // Najprv nech sa načíta, čo je na obrazovke.
             try? await Task.sleep(nanoseconds: 5_000_000_000)
             if !Task.isCancelled && phase == .active { await watchlist.identify(credential: tmdb.credential, addons: addons) }

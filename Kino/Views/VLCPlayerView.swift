@@ -7,6 +7,8 @@ struct VLCPlayerView: View {
     let target: PlaybackTarget
     let lang: StreamLang
     let subtitleAddons: [InstalledAddon]
+    /// Titulky, ktoré prišli spolu so zdrojom.
+    let ownSubtitles: [SubtitleItem]
     let filename: String?
     let headers: [String: String]
     let startAt: Double
@@ -721,9 +723,9 @@ struct VLCPlayerView: View {
         vlc.delayKey = "subtitleDelay.\(target.videoId)"
         let saved = UserDefaults.standard.double(forKey: vlc.delayKey ?? "")
         if saved != 0 { vlc.subtitleDelay = saved }
-        let t = target, u = url, f = filename, h = headers, a = subtitleAddons
+        let t = target, u = url, f = filename, h = headers, own = ownSubtitles, a = subtitleAddons
         vlc.findSubtitles = {
-            await SubtitleService.find(type: t.type, id: t.videoId, url: u, filename: f, headers: h, addons: a)
+            await SubtitleService.find(type: t.type, id: t.videoId, url: u, filename: f, headers: h, own: own, addons: a)
         }
         vlc.load(url: url, startAt: startAt, headers: headers, subtitleSize: subtitleSize)
         if let notice { Task { @MainActor in vlc.flash(notice) } }

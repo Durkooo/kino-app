@@ -2,13 +2,14 @@ import Foundation
 
 /// Zdroj zabudovaný priamo v Kine, na ktorý treba vlastný účet. V zozname zdrojov sa správa ako addon, medzi nainštalované však nepatrí.
 enum BuiltInSource: String, CaseIterable, Identifiable {
-    case webshare, fastShare
+    case webshare, sosac, fastShare
 
     var id: String { rawValue }
 
-    var service: any FileService.Type {
+    var service: any SourceService.Type {
         switch self {
         case .webshare: return Webshare.self
+        case .sosac: return Sosac.self
         case .fastShare: return FastShare.self
         }
     }
@@ -22,31 +23,64 @@ enum BuiltInSource: String, CaseIterable, Identifiable {
     static func owner(of id: String) -> BuiltInSource? { allCases.first { id.hasPrefix($0.addon.id + "#") } }
 }
 
-/// Úložisko súborov, v ktorom sa hľadá podľa názvu.
-protocol FileService {
+protocol SourceService {
     static var addon: InstalledAddon { get }
     /// Prečo sa s prihláseným účtom nedá prehrávať.
     static var unpaid: SourceProblem { get }
+    /// Ako sa predplatné volá.
+    static var plan: String { get }
+    /// Čo spraviť, keď server video odmietne.
+    static var advice: String { get }
     /// Ako dlho sa prihlásenie pamätá.
     static var validity: Double { get }
     /// Čo z mena a hesla sa uloží.
     static func account(name: String, password: String) async throws -> SourceAccount
     static func login(_ account: SourceAccount) async throws -> SourceLogin
-    static func search(_ query: String) async throws -> [StoredFile]
-    /// Doplní, čo hľadanie o súboroch neprezradilo.
-    static func detailed(_ files: [StoredFile], for title: TitleMatcher) async -> [StoredFile]
-    /// - Parameter address: `StoredFile.address`
+    /// - Parameter credit: počká na prihlásenie, ktoré beží popri hľadaní; nil = nezistil sa.
+    static func streams(for target: PlaybackTarget, credit: @escaping @Sendable () async -> SourceCredit?) async -> SourceBridge.Result
+    /// Film na skúšku prehrávania, v poradí, v akom sa majú súbory skúšať.
+    static func samples(_ credit: SourceCredit) async -> (files: [StreamItem], failed: Bool)
+    /// - Parameter address: `StreamItem.url`
     static func ticket(for address: String, login: SourceLogin) async throws -> PlayTicket
     /// Na vlastné sťahovanie appky, teda na skúšky.
     static func downloads(_ login: SourceLogin) -> URLSessionConfiguration
 }
 
-extension FileService {
+extension SourceService {
+    static var plan: String { "VIP" }
     /// Relácia vydrží dlhšie, ale kredit sa medzitým mení.
     static var validity: Double { 5 * 60 }
     static func account(name: String, password: String) async throws -> SourceAccount { SourceAccount(login: name, password: password) }
-    static func detailed(_ files: [StoredFile], for title: TitleMatcher) async -> [StoredFile] { files }
     static func downloads(_ login: SourceLogin) -> URLSessionConfiguration { .ephemeral }
+}
+
+/// Úložisko súborov, v ktorom sa hľadá podľa názvu.
+protocol FileService: SourceService {
+    static func search(_ query: String) async throws -> [StoredFile]
+    /// Doplní, čo hľadanie o súboroch neprezradilo.
+    static func detailed(_ files: [StoredFile], for title: TitleMatcher) async -> [StoredFile]
+}
+
+extension FileService {
+    static func detailed(_ files: [StoredFile], for title: TitleMatcher) async -> [StoredFile] { files }
+
+    /// Súbory, ktoré sa s účtom dajú prehrať, najvýstižnejšie prvé.
+    static func streams(for target: PlaybackTarget, credit: @escaping @Sendable () async -> SourceCredit?) async -> SourceBridge.Result {
+        let found = await FileSearch.find(target, in: self)
+        let credit = await credit()
+        let affordable = found.files.filter { credit?.covers($0.size) ?? true }
+        if credit?.isEmpty == true || affordable.isEmpty && !found.files.isEmpty { return SourceBridge.Result(note: unpaid.note) }
+
+        let list = await detailed(FileSearch.pick(affordable, found.title), for: found.title)
+        let note = found.failed ? "neodpovedal pri hľadaní „\(target.fullTitle)“" : "„\(target.fullTitle)“ sa nenašlo"
+        return SourceBridge.Result(streams: list.map(\.stream), note: list.isEmpty ? note : nil, failed: found.failed)
+    }
+
+    static func samples(_ credit: SourceCredit) async -> (files: [StreamItem], failed: Bool) {
+        let found = await FileSearch.find(Dubbing.control, in: self)
+        let files = found.files.filter { ($0.size ?? 0) > 300e6 && credit.covers($0.size) }.sorted { ($0.size ?? 0) < ($1.size ?? 0) }
+        return (files.map(\.stream), found.failed)
+    }
 }
 
 // MARK: - Účet
@@ -54,7 +88,7 @@ extension FileService {
 /// Ukladá sa do zariadenia a do iCloudu používateľa, odkiaľ ho prevezme Apple TV.
 struct SourceAccount: Codable, Hashable {
     var login: String
-    /// Webshare namiesto hesla prijíma aj jeho odtlačok, ukladá sa teda len ten.
+    /// Webshare a Streamuj.tv namiesto hesla prijímajú aj jeho odtlačok, ukladá sa teda len ten.
     var password: String
 }
 
@@ -63,21 +97,21 @@ struct SourceCredit: Codable, Hashable {
     var unlimited: Bool
     /// V bajtoch.
     var bytes: Double
-    /// Koľko dní ešte platí VIP. Na FastShare sa neuvádza.
+    /// Koľko dní ešte platí predplatné, 0 = neuviedlo sa. Na FastShare predplatné nie je.
     var days: Int?
 
     func covers(_ size: Double?) -> Bool { unlimited || bytes > max(size ?? 0, 0) }
     /// Najmenší film má niekoľko stoviek MB.
     var isEmpty: Bool { !covers(100e6) }
 
-    var label: String {
-        if let days, unlimited { return days > 0 ? "VIP ešte " + plural(days, "deň", "dni", "dní") : "VIP" }
+    func label(_ plan: String) -> String {
+        if let days, unlimited { return days > 0 ? "\(plan) ešte " + plural(days, "deň", "dni", "dní") : plan }
         return unlimited ? "Neobmedzené sťahovanie" : "Kredit " + VideoQuality.format(bytes)
     }
 }
 
 enum SourceProblem: Error, Hashable {
-    case signedOut, badLogin, noCredit, noVIP, unavailable(String)
+    case signedOut, badLogin, noCredit, noVIP, noPremium, unavailable(String)
     /// Týka sa jediného súboru, ostatné môžu ísť.
     case file(String)
 
@@ -88,6 +122,7 @@ enum SourceProblem: Error, Hashable {
         case .badLogin: return "nesprávne meno alebo heslo"
         case .noCredit: return "účet nemá neobmedzené sťahovanie ani dosť kreditu"
         case .noVIP: return "účet nemá VIP, bez neho je sťahovanie na film pomalé"
+        case .noPremium: return "účet na Streamuj.tv nemá premium, bez neho pustí len časť filmu"
         case .unavailable(let why), .file(let why): return why
         }
     }
@@ -196,27 +231,25 @@ struct PlayTicket {
 }
 
 extension BuiltInSource {
-    /// Súbory k filmu alebo časti seriálu, ktoré sa s účtom dajú prehrať, najvýstižnejšie prvé.
+    /// Čo sa s účtom dá prehrať k filmu alebo časti seriálu.
     func streams(for target: PlaybackTarget) async -> SourceBridge.Result {
         guard target.type == "movie" || target.season != nil && target.episode != nil else {
             return SourceBridge.Result(note: "hľadať sa dajú len filmy a časti seriálov")
         }
-        async let login = signIn()
-        let found = await FileSearch.find(target, in: service)
-        var credit: SourceCredit?
-        switch await login {
-        case .success(let l): credit = l.credit
+        let login = Task { await signIn() }
+        let found = await service.streams(for: target) {
+            switch await login.value {
+            case .success(let l): return l.credit
+            case .failure(let p): return p.isAccount ? SourceCredit(unlimited: false, bytes: 0) : nil
+            }
+        }
         // Účet, s ktorým sa nič neprehrá, nie je výpadok: opakované hľadanie by dopadlo rovnako.
+        switch await login.value {
+        case .success(let l): return l.credit.isEmpty ? SourceBridge.Result(note: service.unpaid.note) : found
         case .failure(let p) where p.isAccount: return SourceBridge.Result(note: p.note)
         // Prihlásenie sa pri prehrávaní skúsi znova.
-        case .failure: break
+        case .failure: return found
         }
-        let affordable = found.files.filter { credit?.covers($0.size) ?? true }
-        if credit?.isEmpty == true || affordable.isEmpty && !found.files.isEmpty { return SourceBridge.Result(note: service.unpaid.note) }
-
-        let list = await service.detailed(FileSearch.pick(affordable, found.title), for: found.title)
-        let note = found.failed ? "neodpovedal pri hľadaní „\(target.fullTitle)“" : "„\(target.fullTitle)“ sa nenašlo"
-        return SourceBridge.Result(streams: list.map(\.stream), note: list.isEmpty ? note : nil, failed: found.failed)
     }
 
     private func signIn() async -> Result<SourceLogin, SourceProblem> {
@@ -242,7 +275,7 @@ extension BuiltInSource {
     func status() async -> AddonStatus {
         do {
             let c = try await SourceSession.of(self).login(fresh: true).credit
-            return c.isEmpty ? AddonStatus(level: .warning, text: service.unpaid.sentence) : AddonStatus(level: .ok, text: c.label)
+            return c.isEmpty ? AddonStatus(level: .warning, text: service.unpaid.sentence) : AddonStatus(level: .ok, text: c.label(service.plan))
         } catch {
             return Self.problem(error)
         }
@@ -262,14 +295,13 @@ extension BuiltInSource {
         let login: SourceLogin
         do { login = try await SourceSession.of(self).login(fresh: true) } catch { return Self.problem(error) }
         guard !login.credit.isEmpty else { return Self.problem(service.unpaid) }
-        let found = await FileSearch.find(Dubbing.control, in: service)
-        let files = found.files.filter { ($0.size ?? 0) > 300e6 && login.credit.covers($0.size) }.sorted { ($0.size ?? 0) < ($1.size ?? 0) }
-        guard !files.isEmpty else {
+        let found = await service.samples(login.credit)
+        guard !found.files.isEmpty else {
             return Self.problem(SourceProblem.unavailable(found.failed ? "hľadanie neodpovedá" : "skúšobný film Matrix sa nenašiel"))
         }
         var first: AddonStatus?
         // Jeden súbor môže byť zmazaný alebo na pokazenom serveri.
-        for f in files.prefix(3) {
+        for f in found.files.prefix(3) {
             let r = await probe(f, login)
             if r.level == .ok { return r }
             first = first ?? r
@@ -278,15 +310,15 @@ extension BuiltInSource {
     }
 
     /// Začiatok súboru a kúsok zo stredu, tak ako ich pýta prehrávač.
-    private func probe(_ f: StoredFile, _ login: SourceLogin) async -> AddonStatus {
+    private func probe(_ f: StreamItem, _ login: SourceLogin) async -> AddonStatus {
         let ticket: PlayTicket
-        do { ticket = try await service.ticket(for: f.address, login: login) } catch { return Self.problem(error) }
+        do { ticket = try await service.ticket(for: f.url ?? "", login: login) } catch { return Self.problem(error) }
         let config = service.downloads(login)
         config.timeoutIntervalForRequest = 15
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
 
-        func piece(from offset: Int64) async throws -> (code: Int, isPage: Bool) {
+        func piece(from offset: Int64) async throws -> (code: Int, isPage: Bool, size: Int64?) {
             var req = URLRequest(url: ticket.url)
             req.setValue("bytes=\(offset)-", forHTTPHeaderField: "Range")
             let (bytes, resp) = try await session.bytes(for: req)
@@ -297,10 +329,11 @@ extension BuiltInSource {
                 if data.count >= 65_536 { break }
             }
             guard let first = data.first else { throw SourceProblem.unavailable("server súboru nič neposlal") }
-            return ((resp as? HTTPURLResponse)?.statusCode ?? 0, resp.mimeType?.hasPrefix("text/") == true || first == UInt8(ascii: "<"))
+            let http = resp as? HTTPURLResponse
+            return (http?.statusCode ?? 0, resp.mimeType?.hasPrefix("text/") == true || first == UInt8(ascii: "<"),
+                    http?.value(forHTTPHeaderField: "Content-Range")?.split(separator: "/").last.flatMap { Int64($0) })
         }
-        let account = self == .webshare ? "Skontrolujte na webshare.cz, či účtu platí VIP."
-            : "Skontrolujte na fastshare.cz, či má účet neobmedzené sťahovanie alebo dosť kreditu."
+        let account = service.advice
         do {
             let t0 = Date()
             let start = try await piece(from: 0)
@@ -313,7 +346,7 @@ extension BuiltInSource {
             default: return AddonStatus(level: .problem, text: "Server súboru vrátil chybu \(start.code).")
             }
             if start.isPage { return AddonStatus(level: .problem, text: "Namiesto filmu prišla webová stránka. \(account)") }
-            let middle = try? await piece(from: Int64((f.size ?? 0) / 2))
+            let middle = try? await piece(from: (start.size ?? Int64(f.behaviorHints?.videoSize?.value ?? 0)) / 2)
             guard start.code == 206, middle?.code == 206, middle?.isPage == false else {
                 return AddonStatus(level: .warning, text: "Film prišiel za \(time), ale nedá sa v ňom pretáčať.")
             }
@@ -344,6 +377,8 @@ enum ServiceConnection {
     static func form(_ params: [(String, String)]) -> String {
         params.map { "\($0)=\($1.addingPercentEncoding(withAllowedCharacters: safe) ?? "")" }.joined(separator: "&")
     }
+
+    static func hex(_ digest: some Sequence<UInt8>) -> String { digest.map { String(format: "%02x", $0) }.joined() }
 
     /// Chyba obsahuje celú adresu, teda pri FastShare aj heslo. Ďalej ide len jej druh.
     static func problem(_ e: Error) -> SourceProblem {

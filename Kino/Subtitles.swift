@@ -7,8 +7,9 @@ enum SubtitleService {
     private static let czechCodes: Set<String> = ["cze", "ces", "cz", "cs", "czech", "čeština", "cestina"]
 
     /// Slovenské a za nimi české titulky, v poradí od najvhodnejších podľa addonu.
+    /// - Parameter own: titulky, ktoré patria priamo k tomuto videu; v rámci jazyka sú prvé.
     static func find(type: String, id: String, url: URL, filename: String?,
-                     headers: [String: String], addons: [InstalledAddon]) async -> [OnlineSubtitle] {
+                     headers: [String: String], own: [SubtitleItem] = [], addons: [InstalledAddon]) async -> [OnlineSubtitle] {
         let hash = await OSHash.compute(url: url, headers: headers)
         var extras: [(String, String)] = []
         if let h = hash {
@@ -37,7 +38,7 @@ enum SubtitleService {
             return all.sorted { $0.0 < $1.0 }.flatMap(\.1)
         }
 
-        return sort(lists)
+        return sort(own + lists)
     }
 
     static func sort(_ items: [SubtitleItem], perLanguage: Int = 8) -> [OnlineSubtitle] {

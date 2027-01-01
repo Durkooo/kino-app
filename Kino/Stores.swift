@@ -126,7 +126,7 @@ final class AddonStore: ObservableObject {
         return s
     }
 
-    /// Odkiaľ sa hľadajú zdroje: addony a vstavané zdroje s účtom. Tie medzi `addons` nepatria, neinštalujú sa ani nemajú katalógy.
+    /// Odkiaľ sa hľadajú zdroje: addony a vstavané zdroje s účtom. Tie medzi `addons` nepatria, neinštalujú sa.
     var sources: [InstalledAddon] {
         addons.filter { $0.manifest.resources.contains { $0.name == "stream" } } + BuiltInSource.allCases.filter { accounts[$0] != nil }.map(\.addon)
     }
@@ -138,13 +138,18 @@ final class AddonStore: ObservableObject {
 
     // MARK: Načítanie dát zo všetkých addonov
 
+    /// Zoznamy Sosáča dáva jeho addon. Kto ho nemá, ale je prihlásený do vstavaného Sosáča, má ich z neho.
+    var catalogAddons: [InstalledAddon] {
+        accounts[.sosac] == nil || addons.contains { $0.manifest.owns(Sosac.prefix) } ? addons : addons + [Sosac.addon]
+    }
+
     /// Všetky katalógy, ktoré sa dajú ukázať na Domove.
     var homeCatalogs: [CatalogSource] {
-        addons.flatMap { a in (a.manifest.catalogs ?? []).filter(\.isHomeCatalog).map { CatalogSource(addon: a, catalog: $0) } }
+        catalogAddons.flatMap { a in (a.manifest.catalogs ?? []).filter(\.isHomeCatalog).map { CatalogSource(addon: a, catalog: $0) } }
     }
 
     func search(_ query: String) async -> [CatalogRow] {
-        let jobs: [(Int, InstalledAddon, CatalogDecl)] = addons.flatMap { addon in
+        let jobs: [(Int, InstalledAddon, CatalogDecl)] = catalogAddons.flatMap { addon in
             (addon.manifest.catalogs ?? []).filter(\.isSearchCatalog).map { (addon, $0) }
         }.enumerated().map { ($0.offset, $0.element.0, $0.element.1) }
 
@@ -166,6 +171,8 @@ final class AddonStore: ObservableObject {
         for addon in addons where addon.manifest.supports(resource: "meta", type: type, id: id) {
             if let m = try? await AddonClient.meta(addon, type: type, id: id) { return m }
         }
+        // Tituly, ktoré ostali v histórii alebo v Mojom zozname po addone Sosáča.
+        if Sosac.addon.manifest.owns(id) { return try? await Sosac.meta(id) }
         return nil
     }
 
@@ -254,17 +261,7 @@ final class AddonStore: ObservableObject {
 
     nonisolated static func streams(from addon: InstalledAddon, for target: PlaybackTarget) async -> SourceBridge.Result {
         if let own = BuiltInSource.of(addon) { return await own.streams(for: target) }
-        let type = target.type, id = target.videoId
-        var failed = false
-        if addon.manifest.supports(resource: "stream", type: type, id: id) {
-            let s = try? await AddonClient.streams(addon, type: type, id: id)
-            if let s, !s.isEmpty { return SourceBridge.Result(streams: s) }
-            failed = s == nil
-        }
-        guard id.hasPrefix("tt") else { return SourceBridge.Result(failed: failed) }
-        var r = await SourceBridge.resolve(addon: addon, target: target)
-        if failed { r.failed = true }
-        return r
+        return await SourceBridge.all(from: addon, for: target)
     }
 }
 

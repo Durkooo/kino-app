@@ -53,7 +53,7 @@ final class WatchlistManager {
     /// Titulom z histórie a zo zoznamu doplní chýbajúce ID: k IMDb ID to z TMDB, aby ich značky spoznali na plagátoch,
     /// a titulom zo Sosáča IMDb ID, aby pri nich fungovalo všetko ostatné. Každému raz, výsledok sa pamätá.
     func identify(credential: String, addons: AddonStore) async {
-        guard let library, !credential.isEmpty, !addons.addons.isEmpty, !identifying else { return }
+        guard let library, !credential.isEmpty, !addons.catalogAddons.isEmpty, !identifying else { return }
         identifying = true
         defer { identifying = false }
 

@@ -241,7 +241,7 @@ struct RankedStreams {
     var others: [RankedStream] = []
     /// SD zdroje, ktoré sa nezobrazujú, ale poslúžia, keď HD nejdú.
     var hiddenSD: [RankedStream] = []
-    /// Súbory z addonu Webshare, ktoré našiel aj vstavaný Webshare. V zozname stačia raz, tu čakajú ako náhrada.
+    /// Čo z addonu Webshare alebo Sosáč našiel aj vstavaný zdroj. V zozname to stačí raz, tu to čaká ako náhrada.
     var copies: [RankedStream] = []
     /// Pri seriáli stačí na spustenie označenie časti, pri filme musí sedieť názov.
     var isSeries = false
@@ -263,8 +263,18 @@ struct RankedStreams {
         (best(like: hint)?.score ?? 0) >= 14
     }
 
-    /// Kto pozeral cez addon Webshare, pokračuje tým istým súborom aj cez vstavaný zdroj a naopak.
-    private static func isSameAddon(_ a: String, _ b: String) -> Bool { a == b || Webshare.isAddon(a) && Webshare.isAddon(b) }
+    /// Kto pozeral cez addon Webshare alebo Sosáč, pokračuje tým istým súborom aj cez vstavaný zdroj a naopak.
+    private static func isSameAddon(_ a: String, _ b: String) -> Bool {
+        a == b || Webshare.isAddon(a) && Webshare.isAddon(b) || Sosac.isAddon(a) && Sosac.isAddon(b)
+    }
+
+    /// Podľa čoho sa spozná ten istý súbor v addone aj vo vstavanom zdroji: Webshare má názov súboru, Sosáč „CZ - HD“.
+    private static func twin(_ s: StreamItem, from addon: InstalledAddon) -> String? {
+        let name = addon.manifest.name
+        if Webshare.isAddon(name) { return s.fileName?.lowercased() }
+        guard Sosac.isAddon(name), let title = s.title ?? s.name else { return nil }
+        return "sosac " + title.components(separatedBy: " - ").prefix(2).joined(separator: " - ").lowercased()
+    }
 
     private func best(like hint: SourceHint?) -> (stream: RankedStream, score: Int)? {
         // Súbor, ktorý si používateľ pri titule už vybral, platí vždy, aj nahrávka z kina.
@@ -300,13 +310,14 @@ struct RankedStreams {
         out.isSeries = title?.isSeries ?? false
         var tmp: [(Int, RankedStream)] = [], copies: [(Int, RankedStream)] = []
         var n = 0
-        // Čo našiel vstavaný Webshare: názov súboru a veľkosť. Miesto v poradí mu ostáva po addone.
-        let own = Dictionary(groups.filter { $0.addon.id == Webshare.addon.id }.flatMap(\.streams).compactMap { s in
-            s.fileName.map { ($0.lowercased(), s.behaviorHints?.videoSize?.value) }
+        // Čo našiel vstavaný Webshare a Sosáč, aj s veľkosťou. Miesto v poradí im ostáva po addone.
+        let ownIDs = [Webshare.addon.id, Sosac.addon.id]
+        let own = Dictionary(groups.filter { ownIDs.contains($0.addon.id) }.flatMap { g in
+            g.streams.compactMap { s in twin(s, from: g.addon).map { ($0, s.behaviorHints?.videoSize?.value) } }
         }) { a, _ in a }
         var places: [String: Int] = [:]
         for g in groups {
-            let isOwn = g.addon.id == Webshare.addon.id, isAddon = !isOwn && Webshare.isAddon(g.addon.manifest.name)
+            let isOwn = ownIDs.contains(g.addon.id)
             for (i, s) in g.streams.enumerated() {
                 n += 1
                 guard s.isPlayable else { out.hiddenUnsupported += 1; continue }
@@ -317,8 +328,8 @@ struct RankedStreams {
                 // Čo názov neprezradil, vie samotné video.
                 if let known = s.lang, lang == .unknown || known <= .cz && known < lang { lang = known }
                 let size = s.behaviorHints?.videoSize?.value ?? VideoQuality.size(in: parts)
-                let key = s.fileName?.lowercased() ?? ""
-                let isCopy = isAddon && own[key].map { known in
+                let key = twin(s, from: g.addon) ?? ""
+                let isCopy = !isOwn && own[key].map { known in
                     guard let known, let size else { return true }
                     return abs(known - size) < known * 0.1
                 } ?? false

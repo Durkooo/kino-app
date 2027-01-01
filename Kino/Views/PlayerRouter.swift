@@ -47,7 +47,7 @@ struct PlayerRouter: View {
     @State private var notice: String?
     @StateObject private var sleep = SleepTimer()
 
-    // Vstavané zdroje: pred každým spustením treba prihlásenie, na Webshare aj nový odkaz na video.
+    // Vstavané zdroje: pred každým spustením treba prihlásenie, na Webshare a Sosáči aj nový odkaz na video.
     @State private var ticket: (session: UUID, play: PlayTicket)?
     @State private var signInIsSlow = false
     /// Súbor zlyhal, relácia už možno neplatí.
@@ -124,6 +124,7 @@ struct PlayerRouter: View {
             signInScreen(s, source).exitCommand { dismiss() }
         } else if let url = granted?.url ?? s.stream.url.flatMap(URL.init(string:)) {
             VLCPlayerView(url: url, target: s.target, lang: s.lang, subtitleAddons: addons.addons,
+                          ownSubtitles: s.stream.subtitles?.items ?? [],
                           filename: s.stream.behaviorHints?.filename,
                           headers: granted?.headers ?? s.stream.behaviorHints?.proxyHeaders?.request ?? [:],
                           startAt: startPosition(of: s),

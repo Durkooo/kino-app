@@ -30,7 +30,7 @@ struct AccountView: View {
             let s = await addons.check(source)
             if !Task.isCancelled { status = s }
         }
-        .alert("Odhlásiť sa z \(source.name)?", isPresented: $asksToSignOut) {
+        .alert("Odhlásiť \(source.name)?", isPresented: $asksToSignOut) {
             Button("Odhlásiť sa", role: .destructive) { addons.setAccount(nil, for: source) }
             Button("Zrušiť", role: .cancel) {}
         } message: {
@@ -42,13 +42,13 @@ struct AccountView: View {
 
     @ViewBuilder private var form: some View {
         Section("Prihlásenie") {
-            TextField(source == .webshare ? "Prihlasovacie meno alebo e-mail" : "Prihlasovacie meno", text: $name)
+            TextField(nameLabel, text: $name)
                 .textContentType(.username)
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
                 #endif
                 .autocorrectionDisabled()
-            SecureField("Heslo", text: $password)
+            SecureField(source == .sosac ? "Heslo na Streamuj.tv" : "Heslo", text: $password)
                 .textContentType(.password)
                 .onSubmit { if canSignIn { signIn() } }
             Button(signingIn ? "Prihlasujem…" : "Prihlásiť sa") { signIn() }
@@ -62,12 +62,27 @@ struct AccountView: View {
             switch source {
             case .webshare:
                 note("Treba vlastný účet na webshare.cz s VIP. Kino potom hľadá na Webshare samo a nepotrebuje naň žiadny addon.")
-                note("Heslo sa neukladá. Kino si nechá len jeho odtlačok v appke a vo vašom iCloude, odkiaľ ho prevezmú vaše ostatné zariadenia. Prihlásiť sa treba znova až po zmene hesla.")
+                fingerprintNote
+            case .sosac:
+                note("Filmy zo Sosáča sú uložené na Streamuj.tv. Treba preto účet na streamuj.tv s premium, ten istý ako v addone Sosáča. Účet na sosac.tv netreba.")
+                fingerprintNote
             case .fastShare:
                 note("Treba vlastný účet na fastshare.cz s neobmedzeným sťahovaním alebo kreditom. Súbory z neho sa potom ukážu medzi ostatnými zdrojmi.")
                 note("Prihlásenie sa ukladá v appke a vo vašom iCloude, odkiaľ ho prevezmú vaše ostatné zariadenia. Zvoľte si heslo, ktoré nepoužívate nikde inde.")
             }
         }
+    }
+
+    private var nameLabel: String {
+        switch source {
+        case .webshare: return "Prihlasovacie meno alebo e-mail"
+        case .sosac: return "Prihlasovacie meno na Streamuj.tv"
+        case .fastShare: return "Prihlasovacie meno"
+        }
+    }
+
+    private var fingerprintNote: some View {
+        note("Heslo sa neukladá. Kino si nechá len jeho odtlačok v appke a vo vašom iCloude, odkiaľ ho prevezmú vaše ostatné zariadenia. Prihlásiť sa treba znova až po zmene hesla.")
     }
 
     private func note(_ text: String) -> some View {

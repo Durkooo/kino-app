@@ -121,6 +121,8 @@ struct MetaItem: Codable, Hashable, Identifiable {
     var genres: [String]?
     var imdbRating: String?
     var videos: [Video]?
+    /// Ďalšie názvy, podľa ktorých sa titul dá nájsť. Má ich len vstavaný Sosáč.
+    var aliases: [String] = []
 
     enum CodingKeys: String, CodingKey {
         case id, type, name, poster, background, logo, description, releaseInfo, runtime, genres, imdbRating, videos
@@ -164,6 +166,8 @@ struct StreamItem: Codable, Hashable {
     var infoHash: String?
     var externalUrl: String?
     var behaviorHints: Hints?
+    /// Titulky presne k tomuto videu.
+    var subtitles: StreamSubtitles?
     // Údaje zo samotného videa, majú ich len vstavané zdroje. Addony ich neposielajú, tam platí to, čo je v texte.
     /// `VideoQuality`
     var quality: Int?
@@ -173,7 +177,7 @@ struct StreamItem: Codable, Hashable {
     var lang: StreamLang?
 
     private enum CodingKeys: String, CodingKey {
-        case name, title, description, url, ytId, infoHash, externalUrl, behaviorHints
+        case name, title, description, url, ytId, infoHash, externalUrl, behaviorHints, subtitles
     }
 
     struct Hints: Codable, Hashable {
@@ -245,9 +249,25 @@ struct OnlineSubtitle: Identifiable, Hashable {
     var label: String { "\(lang == .sk ? "Slovenské" : "České") \(number)" }
 }
 
-struct SubtitleItem: Decodable {
+struct SubtitleItem: Codable, Hashable {
     let url: String
     let lang: String?
+}
+
+/// Nečakaný tvar nesmie zahodiť celý zdroj.
+struct StreamSubtitles: Codable, Hashable {
+    let items: [SubtitleItem]
+
+    init(items: [SubtitleItem]) { self.items = items }
+
+    init(from decoder: Decoder) throws {
+        items = ((try? decoder.singleValueContainer().decode([Lossy<SubtitleItem>].self)) ?? []).compactMap(\.value)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(items)
+    }
 }
 
 struct SubtitleResponse: Decodable {

@@ -15,6 +15,21 @@ enum SourceBridge {
         await resolve(addon: addon, target: target).streams
     }
 
+    /// Zdroje z addonu, najprv pod ID, ktoré titul má, potom podľa názvu.
+    static func all(from addon: InstalledAddon, for target: PlaybackTarget) async -> Result {
+        let type = target.type, id = target.videoId
+        var failed = false
+        if addon.manifest.supports(resource: "stream", type: type, id: id) {
+            let s = try? await AddonClient.streams(addon, type: type, id: id)
+            if let s, !s.isEmpty { return Result(streams: s) }
+            failed = s == nil
+        }
+        guard id.hasPrefix("tt") else { return Result(failed: failed) }
+        var r = await resolve(addon: addon, target: target)
+        if failed { r.failed = true }
+        return r
+    }
+
     static func resolve(addon: InstalledAddon, target: PlaybackTarget) async -> Result {
         // Titul otvorený z katalógu tohto addonu: jeho ID už poznáme, netreba ho hľadať.
         for own in await TitleLinks.shared.own(of: target) where addon.manifest.owns(own.id) {
@@ -55,8 +70,8 @@ enum SourceBridge {
         }
         guard let hit = hit ?? looseMatch(in: results, names: names, year: year) else {
             let y = year.map { " (\($0))" } ?? ""
-            return Result(note: failed ? "addon neodpovedal pri hľadaní „\(target.title)“"
-                                       : "„\(target.title)“\(y) sa v addone nenašlo", failed: failed)
+            return Result(note: failed ? "neodpovedal pri hľadaní „\(target.title)“"
+                                       : "„\(target.title)“\(y) sa nenašlo", failed: failed)
         }
 
         return await sources(of: hit, isEpisode: false, addon: addon, target: target)
@@ -122,7 +137,7 @@ enum SourceBridge {
         let want = Set(names.map(normalize)).subtracting([""])
         let candidates = items.filter { item in
             let p = parse(item.name)
-            guard p.titles.contains(where: { want.contains(normalize($0)) }) else { return false }
+            guard (p.titles + item.aliases).contains(where: { want.contains(normalize($0)) }) else { return false }
             if let year, let y = p.year { return abs(year - y) <= 1 }
             return true
         }
@@ -136,7 +151,7 @@ enum SourceBridge {
         let want = names.map(normalize).filter { $0.count >= 5 }
         return items.first { item in
             let p = parse(item.name)
-            return p.year == year && p.titles.map(normalize).contains { n in
+            return p.year == year && (p.titles + item.aliases).map(normalize).contains { n in
                 want.contains { n.hasPrefix($0) || $0.hasPrefix(n) && n.count >= 5 }
             }
         }
