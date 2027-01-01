@@ -410,6 +410,8 @@ struct TitleMatcher {
         // Rok pri časti býva aj rokom série, preto prekáža len starší než celý seriál.
         if let first = wanted.years.min(), years.contains(where: { $0 < first - 1 }) { return .other }
         if a.fit == .exact { return f.season == nil ? .unsure : .right }
+        // „Blue Planet III S01E01“ nie je „Blue Planet II“. Bez označenia časti môže byť číslo za názvom jej poradím: „Planet Earth 03“.
+        if a.fit == .conflict, f.season != nil { return .other }
         return others.contains { best(f, $0).fit == .exact } ? .other : .unsure
     }
 

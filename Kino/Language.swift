@@ -197,6 +197,8 @@ struct RankedStream: Identifiable {
     let fromCinema: Bool
     /// Na nameranú rýchlosť pripojenia je súbor priveľký.
     var isHeavy = false
+    /// Našiel ho vstavaný zdroj, ktorý hľadá podľa slov. Addony hľadajú podľa čísla titulu.
+    var isFoundByWords = false
 
     /// Hlavný riadok v zozname: „Full HD · 8,4 GB · 5.1 · titulky CZ“
     var summary: String {
@@ -305,7 +307,8 @@ struct RankedStreams {
         if let hint, !hint.label.isEmpty,
            let same = (items + unsure + others).first(where: { Self.isSameAddon($0.addonName, hint.addon) && $0.hint.label == hint.label }) { return (same, 100) }
         var items = self.items.filter { !$0.fromCinema }
-        if items.isEmpty, isSeries { items = unsure.filter { !$0.fromCinema } }
+        // Neistý súbor nájdený podľa slov by bol najskôr iný seriál, taký sa sám nepustí.
+        if items.isEmpty, isSeries { items = unsure.filter { !$0.fromCinema && !$0.isFoundByWords } }
         guard let hint else { return items.first.map { ($0, 0) } }
         func score(_ s: RankedStream) -> Int {
             // Rovnaký jazyk je viac než plynulosť, tá zas viac než rovnaký addon a kvalita.
@@ -377,7 +380,8 @@ struct RankedStreams {
                                         audio: AudioFormat.detect(parts),
                                         subtitles: LangDetector.subtitleLanguages(parts),
                                         fromCinema: CinemaRecording.detect(parts),
-                                        isHeavy: speed?.isHeavy(size: size, from: g.addon.manifest.name, length: length) ?? false)
+                                        isHeavy: speed?.isHeavy(size: size, from: g.addon.manifest.name, length: length) ?? false,
+                                        isFoundByWords: BuiltInSource.of(g.addon) != nil)
                 if reported.reason(item.identity) != nil {
                     if !isCopy { out.reported.append(item) }
                 } else if isCopy {
